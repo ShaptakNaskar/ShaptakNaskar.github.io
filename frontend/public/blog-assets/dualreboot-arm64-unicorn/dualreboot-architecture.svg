@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" width="1000" height="560" role="img" aria-labelledby="dualreboot-architecture-title dualreboot-architecture-desc">
+<title id="dualreboot-architecture-title">How DualReBoot runs a 32-bit engine in a 64-bit-only app</title>
+<desc id="dualreboot-architecture-desc">Diagram. Left: the ARM64 app process with the original Java wallpaper code, a new ARM64 JNI library, a host bridge and a GLES 2 shader pipeline. Right: a Unicorn guest with the original ARMv7 engine, import trampolines and guest memory. JNI calls go from host into the guest; GL, libc and asset calls come back out.</desc>
+<rect width="1000" height="560" rx="18" fill="#0b1120"/>
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/></marker></defs>
+<text x="40" y="42" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="22" fill="#e2e8f0" text-anchor="start" font-weight="700">How DualReBoot runs a 32-bit engine in a 64-bit-only app</text>
+<rect x="30" y="70" width="400" height="460" rx="16" fill="#0f1a2c" stroke="#2dd4bf" stroke-width="2"/>
+<text x="50" y="98" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#2dd4bf" text-anchor="start" font-weight="700">ARM64 app process (what Android sees)</text>
+<rect x="50" y="120" width="360" height="62" rx="12" fill="#111a2e" stroke="#23304a" stroke-width="1.5"/>
+<text x="230" y="157" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="13" fill="#e2e8f0" text-anchor="middle" font-weight="400">Original Java: wallpaper service, settings, EGL</text>
+<rect x="50" y="210" width="360" height="62" rx="12" fill="#111a2e" stroke="#23304a" stroke-width="1.5"/>
+<text x="230" y="247" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="13" fill="#e2e8f0" text-anchor="middle" font-weight="400">New ARM64 JNI library: all 18 native methods</text>
+<rect x="50" y="300" width="360" height="62" rx="12" fill="#111a2e" stroke="#23304a" stroke-width="1.5"/>
+<text x="230" y="337" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="13" fill="#e2e8f0" text-anchor="middle" font-weight="400">Host bridge: libc subset, assets, JNI strings</text>
+<rect x="50" y="390" width="360" height="62" rx="12" fill="#111a2e" stroke="#23304a" stroke-width="1.5"/>
+<text x="230" y="427" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="13" fill="#e2e8f0" text-anchor="middle" font-weight="400">GLES 2 shaders replaying fixed-function GL</text>
+<line x1="230" y1="182" x2="230" y2="206" stroke="#94a3b8" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="230" y1="272" x2="230" y2="296" stroke="#94a3b8" stroke-width="2" marker-end="url(#ah)"/>
+<line x1="230" y1="362" x2="230" y2="386" stroke="#94a3b8" stroke-width="2" marker-end="url(#ah)"/>
+<text x="230" y="500" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="13" fill="#94a3b8" text-anchor="middle" font-weight="400">Surface → GPU</text>
+<line x1="230" y1="452" x2="230" y2="484" stroke="#94a3b8" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="590" y="150" width="380" height="300" rx="16" fill="#16122a" stroke="#a78bfa" stroke-width="2"/>
+<text x="610" y="178" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#a78bfa" text-anchor="start" font-weight="700">Unicorn guest: 128 MiB address space</text>
+<rect x="610" y="200" width="340" height="62" rx="12" fill="#111a2e" stroke="#23304a" stroke-width="1.5"/>
+<text x="780" y="227" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="13" fill="#e2e8f0" text-anchor="middle" font-weight="600">Original ARMv7 engine library</text>
+<text x="780" y="247" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#94a3b8" text-anchor="middle" font-weight="400">emulated Cortex-A15 with VFP</text>
+<rect x="610" y="280" width="340" height="62" rx="12" fill="#111a2e" stroke="#23304a" stroke-width="1.5"/>
+<text x="780" y="307" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="13" fill="#e2e8f0" text-anchor="middle" font-weight="600">Import trampolines</text>
+<text x="780" y="327" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#94a3b8" text-anchor="middle" font-weight="400">hook each call back to the host</text>
+<rect x="610" y="360" width="340" height="62" rx="12" fill="#111a2e" stroke="#23304a" stroke-width="1.5"/>
+<text x="780" y="387" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="13" fill="#e2e8f0" text-anchor="middle" font-weight="600">Guest heap and stack</text>
+<text x="780" y="407" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#94a3b8" text-anchor="middle" font-weight="400">plus a synthetic JNIEnv table</text>
+<line x1="410" y1="241" x2="606" y2="231" stroke="#94a3b8" stroke-width="2" marker-end="url(#ah)"/>
+<text x="508" y="222" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#94a3b8" text-anchor="middle" font-weight="400">Update(), LoadFile()…</text>
+<line x1="608" y1="311" x2="414" y2="331" stroke="#94a3b8" stroke-width="2" marker-end="url(#ah)"/>
+<text x="508" y="346" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#94a3b8" text-anchor="middle" font-weight="400">gl*, malloc, assets</text>
+<text x="40" y="546" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#94a3b8" text-anchor="start" font-weight="400">Based on DualReBoot docs/TECHNICAL-DEEP-DIVE.md. Guest pointers are 32-bit guest addresses, never host pointers.</text>
+</svg>

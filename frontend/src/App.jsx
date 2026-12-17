@@ -28,6 +28,7 @@ function App() {
     { name: 'Skills', hash: '#skills' },
     { name: 'Projects', hash: '#projects' },
     { name: 'Gists', hash: '#gists' },
+    { name: 'Blog', hash: '#blogs' },
     { name: 'Games', path: '/games' },
     { name: 'Content', hash: '#links' },
     { name: 'Contact', hash: '#contact' },

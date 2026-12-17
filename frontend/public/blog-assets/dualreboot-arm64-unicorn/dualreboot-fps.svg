@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" role="img" aria-labelledby="dualreboot-fps-title dualreboot-fps-desc">
+<title id="dualreboot-fps-title">DualReBoot panning FPS, one change at a time</title>
+<desc id="dualreboot-fps-desc">Horizontal bar chart. Baseline 42.84 FPS; caching GL targets 55.71 (kept); natural bx lr returns 60.68 (kept); uniform cache 57.50 (reverted); native math subset 59.86 (kept); restricted executable memory 67.67 (kept); virtual TLB 46.83 (reverted).</desc>
+<rect width="960" height="520" rx="18" fill="#0b1120"/>
+<text x="40" y="42" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="22" fill="#e2e8f0" text-anchor="start" font-weight="700">DualReBoot panning FPS, one change at a time</text>
+<text x="40" y="66" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#94a3b8" text-anchor="start" font-weight="400">Nothing Phone (2), Android 16, Noon scene, touch-driven preview sweep (higher is better)</text>
+<line x1="330.0" x2="330.0" y1="92" y2="450" stroke="#23304a"/>
+<text x="330.0" y="470" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#94a3b8" text-anchor="middle" font-weight="400">0</text>
+<line x1="434.0" x2="434.0" y1="92" y2="450" stroke="#23304a"/>
+<text x="434.0" y="470" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#94a3b8" text-anchor="middle" font-weight="400">15</text>
+<line x1="538.0" x2="538.0" y1="92" y2="450" stroke="#23304a"/>
+<text x="538.0" y="470" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#94a3b8" text-anchor="middle" font-weight="400">30</text>
+<line x1="642.0" x2="642.0" y1="92" y2="450" stroke="#23304a"/>
+<text x="642.0" y="470" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#94a3b8" text-anchor="middle" font-weight="400">45</text>
+<line x1="746.0" x2="746.0" y1="92" y2="450" stroke="#23304a"/>
+<text x="746.0" y="470" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#94a3b8" text-anchor="middle" font-weight="400">60</text>
+<line x1="850.0" x2="850.0" y1="92" y2="450" stroke="#23304a"/>
+<text x="850.0" y="470" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#94a3b8" text-anchor="middle" font-weight="400">75</text>
+<text x="316" y="130" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#e2e8f0" text-anchor="end" font-weight="400">Baseline ARM64 bridge</text>
+<rect x="330" y="110" width="297.0" height="28" rx="6" fill="#94a3b8" opacity="0.95"/>
+<text x="637.0240000000001" y="130" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="13" fill="#94a3b8" text-anchor="start" font-weight="600">42.84  (reference)</text>
+<text x="316" y="180" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#e2e8f0" text-anchor="end" font-weight="400">Cache 51 GL function targets</text>
+<rect x="330" y="160" width="386.3" height="28" rx="6" fill="#2dd4bf" opacity="0.95"/>
+<text x="726.2560000000001" y="180" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="13" fill="#2dd4bf" text-anchor="start" font-weight="600">55.71  (kept)</text>
+<text x="316" y="230" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#e2e8f0" text-anchor="end" font-weight="400">Let guest bx lr stubs return</text>
+<rect x="330" y="210" width="420.7" height="28" rx="6" fill="#2dd4bf" opacity="0.95"/>
+<text x="760.7146666666666" y="230" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="13" fill="#2dd4bf" text-anchor="start" font-weight="600">60.68  (kept)</text>
+<text x="316" y="280" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#e2e8f0" text-anchor="end" font-weight="400">Uniform upload cache</text>
+<rect x="330" y="260" width="398.7" height="28" rx="6" fill="#f87171" opacity="0.75"/>
+<text x="738.6666666666667" y="280" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="13" fill="#f87171" text-anchor="start" font-weight="600">57.50  (reverted)</text>
+<text x="316" y="330" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#e2e8f0" text-anchor="end" font-weight="400">Native math subset</text>
+<rect x="330" y="310" width="415.0" height="28" rx="6" fill="#2dd4bf" opacity="0.95"/>
+<text x="755.0293333333334" y="330" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="13" fill="#2dd4bf" text-anchor="start" font-weight="600">59.86  (kept, no FPS gain)</text>
+<text x="316" y="380" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#e2e8f0" text-anchor="end" font-weight="400">Restrict executable guest memory</text>
+<rect x="330" y="360" width="469.2" height="28" rx="6" fill="#2dd4bf" opacity="0.95"/>
+<text x="809.1786666666667" y="380" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="13" fill="#2dd4bf" text-anchor="start" font-weight="600">67.67  (kept)</text>
+<text x="316" y="430" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#e2e8f0" text-anchor="end" font-weight="400">Virtual TLB mode</text>
+<rect x="330" y="410" width="324.7" height="28" rx="6" fill="#f87171" opacity="0.75"/>
+<text x="664.688" y="430" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="13" fill="#f87171" text-anchor="start" font-weight="600">46.83  (reverted)</text>
+<text x="40" y="498" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#94a3b8" text-anchor="start" font-weight="400">Source: DualReBoot docs/PERFORMANCE.md, isolated sequential single-run experiments (not a randomized benchmark).</text>
+</svg>
