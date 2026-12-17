@@ -27,7 +27,7 @@ function App() {
   const navLinks = [
     { name: 'Skills', hash: '#skills' },
     { name: 'Projects', hash: '#projects' },
-    { name: 'Blogs', hash: '#blogs' },
+    { name: 'Gists', hash: '#gists' },
     { name: 'Games', path: '/games' },
     { name: 'Content', hash: '#links' },
     { name: 'Contact', hash: '#contact' },

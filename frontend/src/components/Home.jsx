@@ -3,7 +3,7 @@ import Terminal from './Terminal';
 import Skills from './Skills';
 import ProjectGrid from './ProjectGrid';
 import WebAppGrid from './WebAppGrid';
-import BlogList from './BlogList';
+import GistGrid from './GistGrid';
 import MilestonePopup from './MilestonePopup';
 import { motion } from 'framer-motion';
 import { Github, Mail, Send, Linkedin, Youtube, FileText, Download, Gamepad2, Sparkles } from 'lucide-react';
@@ -141,17 +141,17 @@ function Home() {
                 <ProjectGrid />
             </section>
 
-            {/* Blog Section */}
-            <section id="blogs">
+            {/* Gists Section */}
+            <section id="gists">
                 <motion.h2
                     initial={{ opacity: 0 }}
                     whileInView={{ opacity: 1 }}
                     viewport={{ once: true }}
                     className="text-3xl font-bold mb-12 text-center"
                 >
-                    <span className="bg-clip-text text-transparent bg-gradient-to-r from-teal-600 to-purple-600 dark:from-primary dark:to-white">My Blogs</span>
+                    <span className="bg-clip-text text-transparent bg-gradient-to-r from-teal-600 to-purple-600 dark:from-primary dark:to-white">Scripts & Gists</span>
                 </motion.h2>
-                <BlogList />
+                <GistGrid />
             </section>
 
             {/* Games Teaser */}

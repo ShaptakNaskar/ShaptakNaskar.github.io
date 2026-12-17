@@ -17,8 +17,8 @@ const fetchLines = [
     ['kernel', 'NT internals · linux'],
     ['uptime', 'fixing PCs since 2015'],
     ['shell', 'bash · fish · PowerShell'],
-    ['languages', 'JavaScript · Python · Dart · Bash'],
-    ['stack', 'MERN · Flutter · Tailwind CSS'],
+    ['languages', 'JS · Python · Dart · C++ · C# · Kotlin · Rust'],
+    ['stack', 'MERN · Flutter · Qt 6 · .NET · Tauri'],
     ['ai', 'OpenAI · Groq Whisper v3 · GPT-OSS-120B'],
     ['tools', 'git · adb · vite · vercel · exiftool'],
     ['resolution', 'full stack → bare metal'],
@@ -34,13 +34,13 @@ const skillCategories = [
         icon: Code2,
         title: 'Languages',
         comment: '// daily drivers',
-        skills: ['JavaScript', 'Python', 'Dart', 'HTML/CSS', 'Bash'],
+        skills: ['JavaScript', 'Python', 'Dart', 'C++', 'C#', 'Kotlin', 'Rust', 'HTML/CSS', 'Bash'],
     },
     {
         icon: Layers,
         title: 'Frameworks & Stack',
         comment: '// MERN & more',
-        skills: ['React', 'Node.js', 'Express', 'MongoDB', 'Flutter', 'Tailwind CSS'],
+        skills: ['React', 'Node.js', 'Express', 'MongoDB', 'Flutter', 'Jetpack Compose', 'Qt 6', '.NET', 'Tauri', 'Tailwind CSS'],
     },
     {
         icon: Sparkles,
@@ -64,7 +64,7 @@ const skillCategories = [
         icon: Wrench,
         title: 'Tools & Platforms',
         comment: '// the toolbox',
-        skills: ['Git & GitHub', 'Vercel', 'Vite', 'ADB', 'ExifTool', 'Socket.IO'],
+        skills: ['Git & GitHub', 'GitHub Actions', 'Docker', 'Cloudflare Workers', 'systemd', 'Vercel', 'Vite', 'ADB', 'Ghidra', 'Socket.IO'],
     },
 ];
 

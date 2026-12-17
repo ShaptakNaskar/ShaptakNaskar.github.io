@@ -1,0 +1,5 @@
+GistName,GistSummary,GistLink,Tags
+My-Subs Blu-ray HI Downloader,"A Tampermonkey userscript that adds direct and whole-season bulk download buttons for Blu-ray hearing-impaired subtitles on my-subs.co, with live per-episode progress.",https://gist.github.com/ShaptakNaskar/660f304fc7264f893d55f0787396dee8,JavaScript;Userscript
+Business Card to vCard,"A single-page, AI-powered tool that scans a business card photo and turns it into an importable vCard contact file.",https://gist.github.com/ShaptakNaskar/f665871bf49fe0c337bee6f3b76f9ff7,HTML;AI;OCR
+SHA256 Checksum Scripts,"PowerShell scripts that recursively generate a SHA256SUMS file for a folder tree and verify every file against it later.",https://gist.github.com/ShaptakNaskar/095a39ef0a587d9a21f33f498d02c9a1,PowerShell;Windows
+Steam Desktop Shortcuts,"Creates desktop and Start Menu shortcuts for every installed Steam game, each with the game's real icon.",https://gist.github.com/ShaptakNaskar/7239ef27e3516dd71799cb149c751371,PowerShell;Steam;Windows

@@ -94,6 +94,33 @@ app.get('/api/webapps', async (req, res) => {
     });
 });
 
+app.get('/api/gists', (req, res) => {
+  const gists = [];
+  const csvPath = path.join(__dirname, 'gists.csv');
+
+  if (!fs.existsSync(csvPath)) {
+    return res.status(404).json({ error: 'Gists CSV not found' });
+  }
+
+  fs.createReadStream(csvPath)
+    .pipe(csv())
+    .on('data', (row) => {
+      gists.push({
+        GistName: row.GistName || '',
+        GistSummary: row.GistSummary || '',
+        GistLink: row.GistLink || '#',
+        Tags: row.Tags ? row.Tags.split(';').map(t => t.trim()).filter(Boolean) : []
+      });
+    })
+    .on('end', () => {
+      res.json(gists);
+    })
+    .on('error', (err) => {
+      console.error('Error reading Gists CSV:', err);
+      res.status(500).json({ error: 'Failed to read gists' });
+    });
+});
+
 // API endpoint to fetch and increment visitor count
 const PortfolioHit = require('./models/PortfolioHit');
 
