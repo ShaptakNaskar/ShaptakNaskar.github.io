@@ -87,6 +87,13 @@ skeleton; the build script gives it bones and weights, and `pose()` places them 
 as they turn, boots to the pegs, one boot down at rest, head level and turned to where the road goes. Anything
 new that rides should set `bike: true` in `sim/vehicles.js`.
 
+## Music
+
+`audio/radio.js` plays the songs in `public/zendrive/music`, picked by the hour, streamed only once driving. If
+three in a row fail, the generated score in `audio.js` takes over; it also plays in the menu, or by choice. To
+add a song: a licence that allows redistribution (CC0 or CC BY, not Pixabay's, since this repository is public),
+level it with `ffmpeg -af loudnorm=I=-18:TP=-2:LRA=9 -b:a 112k`, list it in `SONGS`, and credit it in Settings.
+
 ## Phones
 
 Sideways, the speed goes in the top left corner: top centre is where the road ahead and oncoming cars are. When
@@ -125,3 +132,6 @@ Balloon" by cddtreborn, "Fishing Boat" by masterjack20 (repainted), "shipwreck l
 Scrambler: "Motorcycle - Custom Bike" by kreems, badge removed. Rider: "Wayne Thief" by savounited, given a
 skeleton, gloves and a helmet, jacket print removed. Both CC BY 4.0. More dash lettering, OFL: Chakra Petch,
 Josefin Sans, Oswald, Saira, B612.
+Songs: Kevin MacLeod (incompetech.com), CC BY 4.0, http://creativecommons.org/licenses/by/4.0/ : "Chill Wave",
+"Newer Wave", "I Feel You", "Cold Funk", "Dream Culture", "Space 1990-B", "Night in Venice", "Ethernight Club".
+Levelled and compressed.

@@ -2,6 +2,7 @@
 // crickets and a slow generative score that follows the time of day.
 import { ENGINE_WORKLET } from './engineWorklet.js';
 import { clamp, damp, lerp, smoothstep } from '../sim/noise.js';
+import { createRadio } from './radio.js';
 import { TACH } from '../sim/car.js';
 
 const midi = n => 440 * 2 ** ((n - 69) / 12);
@@ -15,7 +16,8 @@ const SCALE = [0, 2, 4, 6, 7, 9, 11];
  */
 export function heardLoad(throttle, revs) { const r = clamp((revs - 0.12) / 0.8, 0, 1), fed = smoothstep(0, 0.12, throttle); return clamp(1 - (1 - throttle) ** 2 * (1 - (0.16 + 0.26 * fed) * r), 0, 1); }
 
-export function createAudio(settings) {
+export function createAudio(settings, onSong = () => {}) {
+  const radio = createRadio(onSong); let tuned = false;
   let ctx = null, ready = false, disposed = false, nodes = null; const smooth = { skid: 0, surf: 0.3, off: 0, scrape: 0, wind: 0 };
   let nextChord = 0, chordIndex = 0, nextNote = 0, nextGull = 4, nextChirp = 0, noteWalk = 9, lastGear = 1;
 
@@ -26,7 +28,7 @@ export function createAudio(settings) {
 
   /** Browsers only allow sound after a gesture, so this runs on the first one. */
   async function unlock() {
-    if (disposed) return; if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    if (disposed) return; radio.bless(); if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
     ctx = new AudioContext({ latencyHint: 'interactive' }); const master = ctx.createDynamicsCompressor(); master.threshold.value = -14; master.ratio.value = 3.5; master.attack.value = 0.006; master.release.value = 0.22; const out = gain(0, ctx.destination); master.connect(out);
     const effects = gain(settings.effects, master), world = gain(settings.ambience, master), music = gain(settings.music, master), pink = noiseBuffer(6, true), white = noiseBuffer(4, false), room = reverb(4.2, 2.6), wet = gain(0.5, music); room.connect(wet);
     // Rushing air and rubber are felt low down. Two poles at 1.1 kHz plus a shelf
@@ -40,7 +42,7 @@ export function createAudio(settings) {
     nodes = { out, master, effects, world, music, room, engine, engineGain, white,
       wind: bed(pink, 'lowpass', 300, 0.3, soft), buffet: bed(pink, 'lowpass', 110, 0.5, soft, 0.6), tyre: bed(pink, 'lowpass', 240, 0.4, soft, 0.9), gravel: bed(pink, 'bandpass', 620, 0.5, soft, 1.2), skid: bed(white, 'bandpass', 640, 3.2, soft), skid2: bed(white, 'bandpass', 930, 4.5, soft), scrape: bed(white, 'bandpass', 2700, 3.5, effects, 0.8),
       surf: bed(pink, 'lowpass', 620, 0.3, world, 0.8), wash: bed(white, 'bandpass', 2400, 0.4, world, 0.7), breeze: bed(pink, 'bandpass', 900, 0.4, world, 0.6), rain: bed(pink, 'lowpass', 900, 0.2, gentle, 1.15), drum: bed(pink, 'bandpass', 420, 0.6, world, 1.4), spray: bed(pink, 'lowpass', 760, 0.3, soft, 1.3), pass: bed(pink, 'lowpass', 420, 0.5, soft, 0.9), hum: bed(pink, 'bandpass', 105, 3.5, soft, 0.8) };
-    nodes.surf.p.pan.value = 0.35; nodes.wash.p.pan.value = 0.45; out.gain.setTargetAtTime(settings.master, ctx.currentTime, 0.5); nextChord = ctx.currentTime + 1.2; nextNote = ctx.currentTime + 6; ready = true;
+    nodes.surf.p.pan.value = 0.35; nodes.wash.p.pan.value = 0.45; out.gain.setTargetAtTime(settings.master, ctx.currentTime, 0.5); nextChord = ctx.currentTime + 1.2; nextNote = ctx.currentTime + 6; radio.connect(ctx, gain(0.75, music)); ready = true;
   }
 
   function voice(freq, t, length, level, kind) {
@@ -74,7 +76,9 @@ export function createAudio(settings) {
     const wx = game.weather, r = wx ? wx.rain : 0; set(nodes.rain.g.gain, r * (inside ? 0.20 : 0.55), 0.4); set(nodes.rain.f.frequency, inside ? 520 : 820 + 200 * r, 0.4); set(nodes.drum.g.gain, r * (inside ? 0.85 : 0.12), 0.4); set(nodes.spray.g.gain, quiet * (wx ? wx.wet : 0) * Math.min(1, v / 30) * 0.24, 0.2);
     let close = null, best = 60; if (!still) for (const c of game.traffic?.cars ?? []) { const d = Math.hypot(c.x - m.x, c.z - m.z); if (d < best) { best = d; close = c; } } const by = close ? (1 - best / 60) ** 2.2 : 0, rel = close ? Math.abs(close.v * close.dir - v) : 0; set(nodes.pass.g.gain, by * Math.min(1, rel / 38) * 0.95, 0.05); set(nodes.pass.f.frequency, 260 + rel * 9, 0.08); set(nodes.hum.g.gain, by * 0.9, 0.08); if (close) { const a = Math.atan2(close.x - m.x, close.z - m.z) - m.yaw; set(nodes.pass.p.pan, clamp(-Math.sin(a), -0.85, 0.85), 0.06); set(nodes.hum.p.pan, clamp(-Math.sin(a), -0.7, 0.7), 0.06); }
     if (t > nextGull) { nextGull = t + 7 + Math.random() * 16; if (night < 0.2 && r < 0.1) gull(t + 0.05); } if (t > nextChirp) { nextChirp = t + 0.22 + Math.random() * 0.5; if (night > 0.4 && r < 0.1) chirp(t + 0.02, 0.010 * night * (1 - fast * 0.8)); }
-    score(t, night, fast); set(nodes.music.gain, settings.music * (still ? 0.75 : 1), 0.4);
+    // Songs from the first drive on, or from the first press of N; the game's own quiet music before that, by choice, or if no song will play.
+    if (game.state !== 'menu') tuned = true; const songs = tuned && settings.tunes === 'songs' && settings.music > 0.001 && radio.working; radio.update(dt, songs, night); if (songs) { nextChord = Math.max(nextChord, t + 0.5); nextNote = Math.max(nextNote, t + 2); } else score(t, night, fast);
+    set(nodes.music.gain, settings.music * (still ? 0.75 : 1), 0.4);
   }
   return {
     unlock, update, get running() { return ready && ctx.state === 'running'; }, impact: s => thump(clamp(s / 8, 0.15, 0.9), 64, 0.26, 0.9),
@@ -87,6 +91,6 @@ export function createAudio(settings) {
     splash() { thump(0.7, 48, 0.6, 1.6); },
     shutter() { thump(0.12, 420, 0.05, 1.4); },
     apply() { if (!ready) return; const t = ctx.currentTime; nodes.out.gain.setTargetAtTime(settings.master, t, 0.1); nodes.effects.gain.setTargetAtTime(settings.effects, t, 0.1); nodes.world.gain.setTargetAtTime(settings.ambience, t, 0.1); },
-    suspend() { ctx?.suspend(); }, resume() { ctx?.resume(); }, dispose() { disposed = true; ready = false; ctx?.close(); },
+    suspend() { radio.hush(true); ctx?.suspend(); }, resume() { radio.hush(false); ctx?.resume(); }, nextSong() { if (tuned) radio.next(); else tuned = true; }, get song() { return radio.song; }, dispose() { disposed = true; radio.dispose(); ready = false; ctx?.close(); },
   };
 }

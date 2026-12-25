@@ -8,16 +8,20 @@ original prototype, kept for history. An untouched copy of its last version is i
 - Gate 1, released 2026-12-25: coast, one car, any hour, free drive, photo mode.
 - Gate 2, in progress.
   - Done: 9 vehicles, one of them a motorcycle with a rider, weather, traffic, garage, overlooks with a coin viewer, gearboxes, a dash for every car,
-    phone buttons for reset and cruise, tilt steering.
+    phone buttons for reset and cruise, tilt steering, a radio with eight songs.
   - Not started: Night City and other landscapes, races and leaderboard, journal, key bindings.
   - To check: whether the odometer is shared with the rest of the site.
 - Gate 3: sweep every combination.
+
+**Paused 2026-12-25.** Everything up to and including the radio is live. Start again with item 1 below.
+Waiting on: the friend with the iPhone (does Detail: Low help, does it stutter at once or after minutes), tilt
+steering on a real iPhone, the blind gearbox test (`?box=a` is new, `?box=b` is old), and which songs do not fit.
 
 Asked for by players (2026-12-25), deferred, suggested order:
 
 1. iPhone 15 Pro Max drops frames. Not measured on a real iPhone. Ask whether Detail: Low helps, and whether it
    starts at once or after a few minutes (heat). Phones start on Medium at up to 2.2 million pixels.
-2. Songs, and engine sounds from real recordings. Both need tracks and recordings with a free licence.
+2. Engine sounds from real recordings, with a free licence. (Songs are done.)
 3. Tunnel with echo, and a six-lane highway: planned together with Night City.
 
 Temporary: `?box=b` drives the old gearbox for the blind test. Delete `sim/boxTest.js` when that is over.

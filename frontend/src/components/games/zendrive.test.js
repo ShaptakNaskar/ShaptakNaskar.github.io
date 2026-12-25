@@ -357,3 +357,10 @@ test('no comment has swallowed code that was meant to run', async () => {
   for (const f of readdirSync(root, { recursive: true })) if (/\.jsx?$/.test(f)) readFileSync(root + f, 'utf8').split('\n').forEach((line, i) => { const m = /(?:[;{},]|^)\s*\/\/ (.*)$/.exec(line); if (m && /[\w)\]]\([^)]*\);|\w+\.\w+(\.\w+)* [-+*/]?= |;\s*[}\w]+.*;\s*$/.test(m[1])) bad.push(`${f}:${i + 1} ${m[1].slice(0, 90)}`); });
   assert.deepEqual(bad, []);
 });
+
+test('the radio suits the hour, does not repeat itself, and every song is on disk and credited', async () => {
+  const { SONGS, ARTIST, pickSong } = await import('./ZenDrive/audio/radio.js'), { existsSync, statSync, readFileSync } = await import('node:fs'), { fileURLToPath } = await import('node:url'), at = f => fileURLToPath(new URL(f, import.meta.url)), credits = readFileSync(at('./ZenDrive/ui/SettingsDialog.jsx'), 'utf8');
+  assert.ok(credits.includes(ARTIST) && credits.includes('CC BY 4.0'));
+  for (const s of SONGS) { const f = at(`../../../public/zendrive/music/${s.file}.mp3`); assert.ok(existsSync(f), `${s.file} is missing`); assert.ok(statSync(f).size < 4.5e6 && statSync(f).size > 1e6, `${s.file} is ${statSync(f).size} bytes`); assert.ok(credits.includes(s.title), `${s.title} is not credited`); }
+  for (const night of [0, 1]) { const played = [], heard = new Set(); for (let i = 0; i < 200; i++) { const s = pickSong(played, night); assert.ok(s.when === 'any' || s.when === (night ? 'night' : 'day'), `${s.title} at the wrong hour`); assert.ok(!played.slice(-3).includes(s), `${s.title} again so soon`); played.push(s); heard.add(s.file); } assert.ok(heard.size >= 5); }
+});

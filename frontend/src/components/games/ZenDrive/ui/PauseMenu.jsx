@@ -7,7 +7,7 @@ const time = s => { const m = Math.floor(s / 60); return m >= 60 ? `${Math.floor
 /** Distance to the next pull-off on the sea side. */
 function overlook(game, mph) { const s = game.car.surface.s; let k = Math.max(0, Math.floor((s - START_S) / 4200)), v = game.terrain.viewpoint(k); while (v.s <= s + 12) v = game.terrain.viewpoint(++k); const m = v.s - s; return mph ? `${(m / 1609.34).toFixed(1)} mi` : m < 1000 ? `${Math.round(m / 50) * 50} m` : `${(m / 1000).toFixed(1)} km`; }
 
-export function PauseMenu({ game, settings, device, onResume, onPhoto, onSettings, onHome, onLeave }) {
+export function PauseMenu({ game, settings, device, onResume, onPhoto, onSettings, onHome, onLeave, song, onNextSong }) {
   const first = useRef(null), mph = settings.units === 'mph', s = game.stats; useEffect(() => { first.current?.focus({ preventScroll: true }); }, []);
   return (
     <section className="zd-panel zd-menu zd-pause" aria-label="Paused">
@@ -15,6 +15,7 @@ export function PauseMenu({ game, settings, device, onResume, onPhoto, onSetting
       <nav>
         <button type="button" ref={first} className="zd-primary" onClick={onResume}>Keep driving</button>
         <button type="button" onClick={onPhoto}>Take a photo</button>
+        {song && <button type="button" onClick={onNextSong}>Next song <small>{song.title}</small></button>}
         <button type="button" onClick={onSettings}>Settings</button>
         <button type="button" onClick={onHome}>Back to the overlook</button>
         <button type="button" onClick={onLeave}>Leave</button>

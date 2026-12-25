@@ -10,6 +10,7 @@ import { PauseMenu } from './ui/PauseMenu.jsx';
 import { PhotoMode } from './ui/PhotoMode.jsx';
 import { SettingsDialog } from './ui/SettingsDialog.jsx';
 import { Viewer } from './ui/Viewer.jsx';
+import { NowPlaying } from './ui/NowPlaying.jsx';
 import { TouchControls } from './ui/TouchControls.jsx';
 import './ui/zendrive.css';
 
@@ -18,10 +19,10 @@ const webgl = () => { try { return !!document.createElement('canvas').getContext
 export default function ZenDrive() {
   const canvas = useRef(null), game = useRef(null), sound = useRef(null), controls = useRef(null), dialog = useRef(null), navigate = useNavigate();
   const [settings, setSettings] = useState(loadSettings), live = useRef(settings);
-  const [screen, setScreen] = useState('loading'), [load, setLoad] = useState({ p: 0, text: 'Starting' }), [error, setError] = useState(null), [ready, setReady] = useState(null), [device, setDevice] = useState('keyboard');
+  const [screen, setScreen] = useState('loading'), [load, setLoad] = useState({ p: 0, text: 'Starting' }), [error, setError] = useState(null), [ready, setReady] = useState(null), [device, setDevice] = useState('keyboard'), [song, setSong] = useState(null);
 
   useEffect(() => {
-    let gone = false, engine = null, saved = 0; const input = createInput(), audio = createAudio(live.current); controls.current = input; sound.current = audio; input.onDevice = d => setDevice(d);
+    let gone = false, engine = null, saved = 0; const input = createInput(), audio = createAudio(live.current, s => { if (!gone) setSong(s && { ...s }); }); controls.current = input; sound.current = audio; input.onDevice = d => setDevice(d);
     const unlock = () => audio.unlock(); addEventListener('pointerdown', unlock); addEventListener('keydown', unlock);
     const commit = () => { if (!engine) return; const d = engine.stats.trip - saved; if (d > 1) { addOdometer(d); saved = engine.stats.trip; } };
     const hidden = () => { if (document.hidden) { commit(); if (engine?.state === 'drive') engine.setState('pause'); audio.suspend(); } else audio.resume(); }; document.addEventListener('visibilitychange', hidden); addEventListener('pagehide', commit);
@@ -36,6 +37,7 @@ export default function ZenDrive() {
         if (type === 'state') { setScreen(data.to); input.flush(); if (data.from === 'drive') commit(); if (data.to === 'menu') saved = 0; }
         else if (type === 'impact') audio.impact(data); else if (type === 'splash') audio.splash(); else if (type === 'thunder') audio.thunder(data); else if (type === 'honk') audio.horn(data.car, made); else if (type === 'near') audio.whoosh(); else if (type === 'sighted') audio.chime(); else if (type === 'cruise') audio.tick();
         else if (type === 'frame') {
+          if (input.take('song') && live.current.tunes === 'songs') audio.nextSong(); // on every screen, before anything clears the keys
           if (made.state === 'drive') {
             if (input.take('camera')) { made.cycleCamera(); audio.tick(); } if (input.take('pause')) { made.setState('pause'); audio.tick(); } if (input.take('photo')) made.openPhoto(); if (input.take('look') && made.openViewer()) audio.tick(); if (input.take('reset')) made.resetCar(); if (input.take('cruise')) made.toggleCruise(); if (input.take('lights')) { made.toggleLights(); audio.tick(); }
             if (input.take('gearUp') && live.current.transmission === 'manual') made.car.shift(1); if (input.take('gearDown') && live.current.transmission === 'manual') made.car.shift(-1); if (input.take('hud')) { const v = { ...live.current, hud: !live.current.hud }; live.current.hud = v.hud; setSettings(v); }
@@ -70,7 +72,8 @@ export default function ZenDrive() {
       {ready && <>
         <Hud game={ready} visible={screen === 'drive' && settings.hud} settings={settings} device={device} />
         {screen === 'menu' && <MainMenu game={ready} settings={settings} odometer={readOdometer()} onDrive={drive} onChange={change} onSettings={() => dialog.current.showModal()} onLeave={() => navigate('/games')} onTick={() => sound.current?.tick()} />}
-        {screen === 'pause' && <PauseMenu game={ready} settings={settings} device={device} onResume={() => go('drive')} onPhoto={photo} onSettings={() => dialog.current.showModal()} onHome={home} onLeave={() => navigate('/games')} />}
+        {screen === 'pause' && <PauseMenu game={ready} settings={settings} device={device} onResume={() => go('drive')} onPhoto={photo} onSettings={() => dialog.current.showModal()} onHome={home} onLeave={() => navigate('/games')} song={settings.tunes === 'songs' ? song : null} onNextSong={() => sound.current?.nextSong()} />}
+        <NowPlaying song={settings.tunes === 'songs' && settings.music > 0.001 ? song : null} visible={(screen === 'drive' && settings.hud) || (screen === 'menu' && device !== 'touch')} device={device} onNext={() => sound.current?.nextSong()} />
         {screen === 'photo' && <PhotoMode game={ready} onShutter={() => sound.current?.shutter()} onExit={() => go(ready.photoFrom === 'pause' ? 'pause' : 'drive')} />}
         {screen === 'viewer' && <Viewer game={ready} settings={settings} device={device} onBack={() => ready.closeViewer()} />}
         {screen === 'drive' && device === 'touch' && <TouchControls game={ready} input={controls} tilt={settings.tilt} onTilt={v => change({ tilt: v })} onPause={() => go('pause')} onCamera={() => ready.cycleCamera()} />}
