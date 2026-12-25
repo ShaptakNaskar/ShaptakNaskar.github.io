@@ -1,7 +1,7 @@
 <!doctype html><style>html,body{margin:0;height:100%;background:#000}canvas{width:100vw;height:100vh;display:block}</style><canvas id=c></canvas><script type=module>
 import { createEngine } from '/src/components/games/ZenDrive/engine.js';
 const q=new URLSearchParams(location.search);
-const settings={quality:q.get('q')||'high',paint:q.get('paint')||'signal',hour:+(q.get('h')||17.2),timeFlow:0,seed:+(q.get('seed')||7),curves:q.get('curves')||'normal',transmission:'automatic',cameraMotion:1,brightness:1,motionBlur:1,adaptive:false};
+const settings={quality:q.get('q')||'high',paint:q.get('paint')||'signal',hour:+(q.get('h')||17.2),timeFlow:0,seed:+(q.get('seed')||7),curves:q.get('curves')||'normal',weather:q.get('w')||'clear',traffic:q.get('t')||'none',transmission:'automatic',cameraMotion:1,brightness:1,motionBlur:1,adaptive:false};
 const input={state:{throttle:0,brake:0,steer:0,handbrake:false},update(){},rumble(){}};
 try{const g=await createEngine(document.getElementById('c'),{settings,input,onError:e=>console.error('ENGINE',e.stack)});window.g=g;window.input=input;const sh=await import("/src/components/games/ZenDrive/gfx/shared.js");window.U=sh.U;
  if(q.get('s')){g.goTo(+q.get('s'));g.state='drive';g.rig.mode=q.get('cam')||'chase';g.rig.blend=1;} if(q.get('shot')){g.rig.shot=+q.get('shot')}

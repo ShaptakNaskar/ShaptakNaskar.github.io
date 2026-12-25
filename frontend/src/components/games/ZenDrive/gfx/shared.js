@@ -8,6 +8,7 @@ export const U = {
   uNight: { value: 0 }, uWet: { value: 0 }, uWind: { value: new THREE.Vector2(0.8, 0.45) },
   uNoise: { value: null }, uSky: { value: null }, uAmbient: { value: new THREE.Color() },
   uCarPos: { value: new THREE.Vector3() }, uCarDir: { value: new THREE.Vector3(0, 0, 1) },
+  uGust: { value: 1 }, uOver: { value: 0 }, uFlash: { value: 0 }, uRain: { value: 0 }, uBolt: { value: new THREE.Vector2() }, uLampOn: { value: 0 }, uLampAt: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uLampTo: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) },
   uHead: { value: 0 }, uTail: { value: 0 }, uCloud: { value: 0.45 }, uHaze: { value: 1 },
 };
 
@@ -33,14 +34,15 @@ export function patch(material, key, p) {
 }
 
 // GLSL leaves smoothstep undefined when edge0 > edge1; this version is not.
-export const SAFE_STEP = 'float zdStep(float a,float b,float x){float t=clamp((x-a)/(b-a),0.,1.);return t*t*(3.-2.*t);}\n#define smoothstep(a,b,x) zdStep(a,b,x)\n';
+export const SAFE_STEP = 'float zdStep(float a,float b,float x){float t=clamp((x-a)/(b-a),0.,1.);return t*t*(3.-2.*t);}\nvec2 zdStep(vec2 a,vec2 b,vec2 x){vec2 t=clamp((x-a)/(b-a),0.,1.);return t*t*(3.-2.*t);}\n#define smoothstep(a,b,x) zdStep(a,b,x)\n';
 export const COMMON = /* glsl */`
-uniform float uTime,uNight,uWet,uHead,uTail,uCloud,uHaze; uniform vec3 uSunDir,uSunColor,uKeyDir,uKeyColor,uAmbient,uCarPos,uCarDir; uniform vec2 uWind; uniform sampler2D uNoise,uSky;
+uniform float uTime,uNight,uWet,uHead,uTail,uCloud,uHaze,uGust,uOver,uFlash,uRain,uLampOn; uniform vec4 uLampAt[4],uLampTo[4]; uniform vec2 uBolt; uniform vec3 uSunDir,uSunColor,uKeyDir,uKeyColor,uAmbient,uCarPos,uCarDir; uniform vec2 uWind; uniform sampler2D uNoise,uSky;
 `;
 
 export const SKY_LOOKUP = /* glsl */`
 vec2 skyUV(vec3 d){float e=asin(clamp(d.y,-1.,1.))/1.5707963;return vec2(atan(d.x,d.z)/6.2831853+.5,.5+.5*sign(e)*sqrt(abs(e)));}
-vec3 skyLookup(vec3 d){return textureLod(uSky,skyUV(d),0.).rgb;}
+// Overcast is one grey lid, brightest near the horizon; haze and reflections inherit it.
+vec3 skyLookup(vec3 d){vec3 s=textureLod(uSky,skyUV(d),0.).rgb;return mix(s,uAmbient*mix(1.05,.60,smoothstep(0.,.75,d.y)),uOver*.95)+vec3(.55,.68,1.)*uFlash*mix(.75,.085,uNight)*smoothstep(.9,-.2,d.y);}
 `;
 
 export const FULLSCREEN = 'out vec2 vUv;void main(){vUv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(vUv*2.-1.,1.,1.);}';

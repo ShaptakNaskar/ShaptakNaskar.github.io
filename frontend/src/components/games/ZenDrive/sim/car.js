@@ -11,7 +11,7 @@ export const TACH = { idleRPM: 800, redlineRPM: 7200 };
 const RATE = 1 / 120;
 export const RAIL_OFFSET = HALF_WIDTH + 1.25;
 
-export function createCar({ road, terrain, hasRail, solids = () => [] }) {
+export function createCar({ road, terrain, hasRail, solids = () => [], contact = () => 0 }) {
   const surface = {}, probe = {};
   const wheels = [0, 1, 2, 3].map(() => ({ y: 0, spin: 0, travel: 0 })); // FL FR RL RR
   const car = {
@@ -73,9 +73,10 @@ export function createCar({ road, terrain, hasRail, solids = () => [] }) {
     terrain.surface(m.x - fx * 1.4, m.z - fz * 1.4, probe); const behind = probe.height;
     surface.grade = clamp((ahead - behind) / 2.8, -0.8, 0.8);
     surface.rise = surface.grade * (m.vx * fx + m.vz * fz);
-    surface.slide = car.wetness * 0.09;
+    surface.slide = car.wetness * 0.06;
     stepMotion(m, input, TACH, surface, RATE, car.transmission);
     collideRail(m); collideSolids(m);
+    const hit = contact(m); if (hit > 0.3) { car.impact = Math.max(car.impact, hit); car.impactSide = contact.side ?? 1; }
     settle(RATE);
   }
 

@@ -12,8 +12,10 @@ vec3 carLight(vec3 wp,vec3 n){vec3 c=vec3(0.);
  if(uHead>0.){vec3 r=normalize(cross(vec3(0.,1.,0.),uCarDir)),u=cross(uCarDir,r);vec3 p=wp-(uCarPos+uCarDir*2.2+u*.66);float z=dot(p,uCarDir);
   if(z>.05){float d2=dot(p,p);vec2 a=vec2(dot(p,r),dot(p,u))/z;float side=a.x+.035;float low=smoothstep(.022,-.030,a.y-.012*smoothstep(0.,-.2,side));
    float wide=exp(-a.x*a.x*2.6)*smoothstep(-.55,-.07,a.y)*.42,hot=exp(-a.x*a.x*17.)*exp(-(a.y+.035)*(a.y+.035)*150.)*1.5;
-   float two=.75+.25*smoothstep(.0,.22,abs(a.x)/(1.+z*.03));float e=(wide+hot)*(low+.028)*two*uHead/(d2*.0016+1.+z*.012);float nl=max(dot(n,-normalize(p)),0.);nl=sqrt(nl);c+=vec3(1.,.93,.80)*e*nl;}}
+   float two=.75+.25*smoothstep(.0,.22,abs(a.x)/(1.+z*.03));float e=(wide+hot)*(low+.028)*two*uHead/(d2*.0016+1.+z*.012);float nl=max(dot(n,-normalize(p)),0.);nl=sqrt(nl);e=min(e,2.6+.05*z);c+=vec3(1.,.93,.80)*e*nl;}}
  if(uTail>0.){vec3 p=wp-(uCarPos-uCarDir*2.35+vec3(0.,.75,0.));float back=max(dot(normalize(p),-uCarDir),0.);c+=vec3(1.,.035,.02)*uTail*(.2+back)*max(dot(n,-normalize(p)),.12)/(dot(p,p)*.55+.8);}
+ if(uLampOn>0.)for(int i=0;i<4;i++){vec3 p=wp-uLampAt[i].xyz;float d2=dot(p,p);if(uLampAt[i].w<=0.||d2>4900.)continue;vec3 q=p/sqrt(d2);float fw=dot(q,uLampTo[i].xyz);float nl=sqrt(max(dot(n,-q),0.));
+  c+=vec3(1.,.90,.74)*uLampAt[i].w*uLampOn*smoothstep(.80,.985,fw)*smoothstep(.10,-.03,q.y)*nl/(1.+d2*.010);c+=vec3(1.,.04,.02)*uLampTo[i].w*uLampOn*max(-fw,0.)*max(dot(n,-q),.1)/(1.+d2*.45);}
  return c;}
 `;
 export const APPLY_LIGHTS = 'reflectedLight.directDiffuse+=diffuseColor.rgb*carLight(vWp,inverseTransformDirection(normal,viewMatrix));';
@@ -67,7 +69,7 @@ export function createGroundMaterials(assets) {
   const road = patch(new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 'zd-road', {
     uniforms,
     vPars: `${V_WORLD} attribute vec3 aRoad; varying vec3 vRoad;varying vec3 vWn;`, vPost: `${V_WORLD_POST} vRoad=aRoad;vWn=normal;`, // lateral, distance, solid-centre
-    fPars: `${HEADLIGHTS}${LAYERED} varying vec3 vRoad,vWn; vec3 gN; float gR; float line(float d,float w,float fw){return smoothstep(w+fw,w-fw,abs(d));}`,
+    fPars: `${HEADLIGHTS}${LAYERED} varying vec3 vRoad,vWn; vec3 gN; float gR,gMirror; float line(float d,float w,float fw){return smoothstep(w+fw,w-fw,abs(d));}`,
     fMap: /* glsl */`
      vec2 p=vWp.xz,q=vRoad.xy;float d=q.x,s=q.y;float dist=distance(cameraPosition,vWp);vec2 dx=dFdx(p),dy=dFdy(p);
      vec4 n1=texture2D(uNoise,q/vec2(48.,48.)),n2=texture2D(uNoise,p/16.),n3=texture2D(uNoise,vec2(d/9.6,s/384.));
@@ -85,23 +87,24 @@ export function createGroundMaterials(assets) {
      float grit=smoothstep(4.25,4.75,abs(d)+(n2.r-.5)*.55);Mat g=take(p/4.,3.,dx/4.,dy/4.);col=mix(col,g.a*.8,grit*.75);
      float rough=mix(.82,.62,track*.6)+.1*(a.r-.5);rough=mix(rough,.5,paint);float hollow=smoothstep(.45,.68,n1.r*.55+n3.g*.45+track*.10);float pud=uWet*hollow;
      col*=1.-uWet*.42;rough=mix(rough,.30,uWet);rough=mix(rough,.035,pud);
-     diffuseColor.rgb=col;gR=rough;vec3 t=vec3(a.n.x,0.,a.n.y)*.55*(1.-pud)*(1.-paint*.5)*smoothstep(90.,15.,dist);gN=normalize(normalize(vWn)+t);`,
-    fNormal: 'normal=normalize((viewMatrix*vec4(gN,0.)).xyz);', fRough: 'roughnessFactor=gR;', fLight: APPLY_LIGHTS,
+     diffuseColor.rgb=col;gR=rough;vec3 t=vec3(a.n.x,0.,a.n.y)*.55*(1.-pud)*(1.-paint*.5)*smoothstep(90.,15.,dist);if(uRain>.02&&dist<46.){vec2 rp=vWp.xz*5.2;vec3 rg=vec3(0.);for(int k=0;k<2;k++){vec2 c=floor(rp)+float(k)*17.;vec4 h=texture2D(uNoise,(c+.5)/512.);vec2 o=fract(rp)-.5-(h.rg-.5)*.5;float ph=fract(uTime*1.5+h.a*7.+h.b*3.);float r=length(o);float ring=sin((r-ph*.42)*38.)*smoothstep(.13,.0,abs(r-ph*.42))*(1.-ph)*step(h.a,.35+.6*uRain);rg.xz+=o/max(r,.02)*ring;rp=rp*1.31+5.;}t+=rg*.15*uRain*smoothstep(46.,8.,dist)*(.35+.65*pud);}
+     gN=normalize(normalize(vWn)+t);gMirror=clamp(uWet*(.16+.84*pud)*(1.-grit),0.,1.);`,
+    fEnd: 'gl_FragColor.a=1.+gMirror;', fNormal: 'normal=normalize((viewMatrix*vec4(gN,0.)).xyz);', fRough: 'roughnessFactor=gR;', fLight: APPLY_LIGHTS,
   });
 
   // --- Sea --------------------------------------------------------------------
   const sea = patch(new THREE.MeshStandardMaterial({ roughness: 0.1, metalness: 0, color: 0xffffff, transparent: true }), 'zd-sea', {
-    vPars: `${V_WORLD} attribute float aDepth; varying float vDepth; uniform float uTime; uniform sampler2D uNoise;`,
-    vMain: 'vec2 sp=(modelMatrix*vec4(position,1.)).xz;float am=smoothstep(.2,7.,aDepth)*smoothstep(1500.,250.,distance(cameraPosition.xz,sp));transformed.y+=am*(sin(sp.x*.078+uTime*.75)*.30+sin(sp.x*.034+sp.y*.047+uTime*.58)*.34+sin(sp.y*.11-sp.x*.05+uTime*1.1)*.13);',
+    vPars: `${V_WORLD} attribute float aDepth; varying float vDepth; uniform float uTime,uGust; uniform sampler2D uNoise;`,
+    vMain: 'vec2 sp=(modelMatrix*vec4(position,1.)).xz;float am=smoothstep(.2,7.,aDepth)*smoothstep(1500.,250.,distance(cameraPosition.xz,sp));transformed.y+=am*(.45+.62*uGust)*(sin(sp.x*.078+uTime*.75)*.30+sin(sp.x*.034+sp.y*.047+uTime*.58)*.34+sin(sp.y*.11-sp.x*.05+uTime*1.1)*.13);',
     vPost: `${V_WORLD_POST} vDepth=aDepth;`,
     fPars: `${HEADLIGHTS} varying float vDepth; vec3 gN; float gFoam; vec2 wv(vec2 p,float k){vec2 e=vec2(1./512.,0.);float a=texture2D(uNoise,p).r;return vec2(texture2D(uNoise,p+e.xy).r-a,texture2D(uNoise,p+e.yx).r-a)*k;}`,
     fMap: /* glsl */`
      vec2 p=vWp.xz;float dist=distance(cameraPosition,vWp);float t=uTime;
      vec2 g=wv(p/64.+vec2(t*.010,t*.004),5.5)+wv(p/23.27+vec2(-t*.017,t*.012),3.2)*smoothstep(900.,80.,dist);if(dist<260.)g+=wv(p/6.4+vec2(t*.05,-t*.035),1.5)*smoothstep(260.,30.,dist);
-     float gust=texture2D(uNoise,p/1024.+uWind*t*.0008).r;g*=(.55+.9*gust)*mix(1.,.30,smoothstep(150.,2500.,dist));gN=normalize(vec3(-g.x,1.,-g.y));
+     float gust=texture2D(uNoise,p/1024.+uWind*t*.0008).r;g*=(.55+.9*gust)*(.62+.42*uGust)*mix(1.,.30,smoothstep(150.,2500.,dist));gN=normalize(vec3(-g.x,1.,-g.y));
      float dp=max(vDepth,0.);
      float set=sin(dp*1.55-t*.62+texture2D(uNoise,p/64.).r*7.)*.5+.5;float brk=smoothstep(.62,.98,set)*smoothstep(5.2,.9,dp);float lap=smoothstep(.85+.35*sin(t*.55),.05,dp);
-     float lace=texture2D(uNoise,p/12.8+vec2(t*.012,0.)).b*.55+texture2D(uNoise,p/4.1-vec2(0.,t*.02)).b*.45;float caps=smoothstep(.80,.93,texture2D(uNoise,p/85.+uWind*t*.004).r*.6+gust*.5)*smoothstep(.55,.8,lace)*.5*smoothstep(1800.,200.,dist);
+     float lace=texture2D(uNoise,p/12.8+vec2(t*.012,0.)).b*.55+texture2D(uNoise,p/4.1-vec2(0.,t*.02)).b*.45;float caps=smoothstep(.80-.115*max(uGust-1.,0.),.93-.075*max(uGust-1.,0.),texture2D(uNoise,p/85.+uWind*t*.004).r*.6+gust*.5)*smoothstep(.55,.8,lace)*.5*smoothstep(1800.,200.,dist);
      gFoam=clamp((brk+lap)*smoothstep(.34,.70,lace+brk*.25+lap*.22)+caps,0.,1.);
      vec3 deep=vec3(.0035,.020,.030),shal=vec3(.020,.115,.105);vec3 body=mix(shal,deep,1.-exp(-dp*.30));
      diffuseColor.rgb=mix(body,vec3(.72,.76,.78),gFoam);diffuseColor.a=mix(1.-exp(-dp*1.3),1.,max(gFoam,smoothstep(30.,400.,dist)));diffuseColor.a*=smoothstep(-.05,.10,vDepth);`,

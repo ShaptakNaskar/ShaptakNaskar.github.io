@@ -45,9 +45,9 @@ export function createVegetation({ road, terrain, assets, seed }) {
   }
 
   // --- Materials ----------------------------------------------------------------
-  const SWAY = 'vec4 wr=instanceMatrix*vec4(0.,0.,0.,1.);vec3 wp0=(modelMatrix*wr).xyz;float ph=wp0.x*.13+wp0.z*.11;float gust=texture2D(uNoise,(wp0.xz-uWind*uTime*6.)/190.).r;float sw=color.g*(.10+.55*gust*gust)*1.1;transformed.x+=sw*(sin(uTime*1.3+ph)*.45+.35*gust)+color.b*sin(uTime*5.3+position.x*2.+position.y*3.)*.028*gust;transformed.z+=sw*sin(uTime*1.05+ph*1.7)*.35;';
+  const SWAY = 'vec4 wr=instanceMatrix*vec4(0.,0.,0.,1.);vec3 wp0=(modelMatrix*wr).xyz;float ph=wp0.x*.13+wp0.z*.11;float gust=texture2D(uNoise,(wp0.xz-uWind*uTime*6.)/190.).r;float sw=color.g*(.10+.55*gust*gust)*1.1*(.35+.65*uGust);transformed.x+=sw*(sin(uTime*1.3+ph)*.45+.35*gust)+color.b*sin(uTime*5.3+position.x*2.+position.y*3.)*.028*gust;transformed.z+=sw*sin(uTime*1.05+ph*1.7)*.35;';
   const leafLight = back => `{vec3 wn=inverseTransformDirection(normal,viewMatrix);vec3 vd=normalize(vWp-cameraPosition);float thru=pow(max(dot(vd,uKeyDir),0.),2.5);reflectedLight.indirectDiffuse+=diffuseColor.rgb*uAmbient*(.42+.50*wn.y)*vOcc;reflectedLight.directDiffuse+=diffuseColor.rgb*vec3(1.0,.95,.40)*uKeyColor*thru*${back}*vOcc*vOcc;reflectedLight.directDiffuse*=mix(.55,1.,vOcc);}${APPLY_LIGHTS}`;
-  const treePars = `${V_WORLD} attribute vec3 color; attribute vec3 aTint; varying vec3 vTint; varying float vOcc; uniform float uTime; uniform vec2 uWind; uniform sampler2D uNoise;`;
+  const treePars = `${V_WORLD} attribute vec3 color; attribute vec3 aTint; varying vec3 vTint; varying float vOcc; uniform float uTime,uGust; uniform vec2 uWind; uniform sampler2D uNoise;`;
   const treePost = 'vWp=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;vTint=aTint;vOcc=color.r;';
   const mats = { leaf: {}, bark: {} };
   for (const sp of SPECIES) {
@@ -94,9 +94,9 @@ export function createVegetation({ road, terrain, assets, seed }) {
     blade.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); blade.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); blade.setIndex(ix); }
   const grassMat = patch(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), 'zd-grass', {
     uniforms: { uRange: { value: 70 } },
-    vPars: `${V_WORLD} attribute vec4 aG,aH; varying vec3 vC; varying float vOcc; uniform float uTime,uRange; uniform vec3 uCarPos,uCarDir; uniform vec2 uWind; uniform sampler2D uNoise;`,
+    vPars: `${V_WORLD} attribute vec4 aG,aH; varying vec3 vC; varying float vOcc; uniform float uTime,uRange,uGust; uniform vec3 uCarPos,uCarDir; uniform vec2 uWind; uniform sampler2D uNoise;`,
     vMain: `vec3 bw=(modelMatrix*vec4(aG.xyz,1.)).xyz;float gd=distance(bw.xz,cameraPosition.xz);float keep=smoothstep(uRange,uRange*.45,gd+aH.w*uRange*.42);vec3 cq=bw-uCarPos;float cl=dot(cq,uCarDir);keep*=max(smoothstep(1.0,1.35,length(cq-uCarDir*cl)),smoothstep(2.4,2.9,abs(cl)));float ca=cos(aG.w),sa=sin(aG.w);vec3 q=vec3(position.x*ca+position.z*sa,position.y,position.z*ca-position.x*sa);
-      float gu=texture2D(uNoise,(bw.xz-uWind*uTime*7.)/84.).r;float bend=position.y*position.y;q*=vec3(aH.x)*keep;q.y*=aH.y;q.x+=bend*(gu*.62-.12+.07*sin(uTime*4.+bw.x*2.+bw.z))*aH.x*keep;q.z+=bend*(gu*.30)*aH.x*keep;transformed=aG.xyz+q;
+      float gu=texture2D(uNoise,(bw.xz-uWind*uTime*7.)/84.).r;float bend=position.y*position.y;q*=vec3(aH.x)*keep;q.y*=aH.y;q.x+=bend*(.45+.55*uGust)*(gu*.62-.12+.07*sin(uTime*4.+bw.x*2.+bw.z))*aH.x*keep;q.z+=bend*(gu*.30)*aH.x*keep;transformed=aG.xyz+q;
       vec4 nn1=texture2D(uNoise,bw.xz/256.);float tip=clamp(position.y,0.,1.);vec3 green=mix(vec3(.040,.066,.016),vec3(.135,.180,.042),tip),straw=mix(vec3(.080,.066,.026),vec3(.36,.285,.115),tip);vC=mix(green,straw,aH.z)*(.80+.45*nn1.g);vOcc=mix(.35,1.,tip);`,
     vPost: 'vWp=(modelMatrix*vec4(transformed,1.)).xyz;', fPars: `${HEADLIGHTS} varying vec3 vC; varying float vOcc;`, fMap: 'diffuseColor.rgb=vC;', replace: [['#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;']], fLight: leafLight('.10'),
   });

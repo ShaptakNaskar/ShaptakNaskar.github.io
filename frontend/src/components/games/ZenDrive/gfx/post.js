@@ -16,11 +16,15 @@ void main(){float dz=texture(tDepth,vUv).r;if(dz>=.99999){o=vec4(1.);return;}vec
  float occ=0.;for(int i=0;i<10;i++){float a=(float(i)+ign)*2.39996,q=sqrt((float(i)+.5+ign*.4)/10.);vec2 s=vUv+vec2(cos(a),sin(a)*uPx.y/uPx.x)*q*rs;vec3 v=viewPos(s)-p;float l=dot(v,v);occ+=max(0.,dot(v,n)-.012*-p.z*.12-.012)/(l+.04)*smoothstep(r*r*2.2,0.,l);}
  o=vec4(clamp(1.-occ*r*.34,0.,1.));}`;
 
-const COMP = `${HEAD}${COMMON}${SKY_LOOKUP}${DEPTH} uniform sampler2D tColor,tAO; uniform vec2 uPx; uniform vec3 uCam; uniform float uAO,uFog; uniform vec3 uBeamPos,uBeamDir; uniform float uBeam;
+const COMP = `${HEAD}${COMMON}${SKY_LOOKUP}${DEPTH} uniform sampler2D tColor,tAO; uniform vec2 uPx; uniform vec3 uCam; uniform float uAO,uFog; uniform vec3 uBeamPos,uBeamDir; uniform float uBeam,uSSR; uniform mat4 uVP;
 void main(){vec4 c=texture(tColor,vUv);float d=texture(tDepth,vUv).r;
  vec4 vp=uInvProj*vec4(vec3(vUv,d)*2.-1.,1.);vec3 v=vp.xyz/vp.w;vec3 dir=normalize((uInvView*vec4(v,0.)).xyz);float dist=length(v);
  if(d<.999999){
   if(uAO>.5){float z=lin(d),s=0.,w=0.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 q=vUv+vec2(x,y)*uPx*2.;float zz=lin(texture(tDepth,q).r),k=1./(1.+abs(zz-z)*8./max(z*.08,.3));s+=texture(tAO,q).r*k;w+=k;}float ao=s/w;ao=mix(ao,1.,smoothstep(120.,210.,dist));float lum=dot(c.rgb,vec3(.3,.6,.1));c.rgb*=mix(mix(vec3(ao*ao*.65+ao*.35),vec3(ao),.4),vec3(1.),smoothstep(1.2,6.,lum)*.6);}
+  // Wet tarmac (alpha above 1) mirrors what is on screen: cars, trees, lamps.
+  float mir=c.a-1.;if(mir>.02&&uSSR>.5&&dist<90.){vec3 wp=uCam+dir*dist;float ign=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));vec2 rn=texture(uNoise,wp.xz/7.+uTime*.013*uRain).rg-.5;vec3 n=normalize(vec3(rn.x*.05,1.,rn.y*.05)+vec3(dir.x,0.,dir.z)*(ign-.5)*mix(.13,.03,mir));vec3 R=reflect(dir,n);
+   float t=.30+ign*.25,hitA=0.;vec2 hu=vec2(0.);for(int i=0;i<20;i++){vec4 q=uVP*vec4(wp+R*t,1.);vec2 u=q.xy/q.w*.5+.5;if(u.x<0.||u.x>1.||u.y<0.||u.y>1.||q.w<0.)break;float dd=texture(tDepth,u).r;float sz=lin(dd);if(q.w>sz+.03){if(q.w-sz<.5+t*.35&&dd<.99999){hu=u;hitA=1.;}break;}t*=1.30;}
+   if(hitA>0.){vec2 ed=smoothstep(vec2(0.),vec2(.07),hu)*smoothstep(vec2(1.),vec2(.93),hu);vec3 hc=min(texture(tColor,hu).rgb,vec3(30.));float fr=.05+.95*pow(1.-max(dot(-dir,n),0.),3.);c.rgb=mix(c.rgb,hc,clamp(fr*(.35+.65*mir)*ed.x*ed.y*smoothstep(90.,45.,dist),0.,.92));}}
   // Aerial perspective: exponential height haze, tinted by the sky behind it.
   float y0=uCam.y,y1=uCam.y+dir.y*dist,H=95.;float dn=.00019*uFog;float k=abs(y1-y0)<.5?exp(-y0/H):H*(exp(-y0/H)-exp(-y1/H))/(y1-y0);
   float od=dist*(dn*k+.000034*uHaze);vec3 T=exp(-od*vec3(.80,1.,1.34));
@@ -33,8 +37,8 @@ void main(){vec4 c=texture(tColor,vUv);float d=texture(tDepth,vUv).r;
 
 const BLUR = `${HEAD}${DEPTH} uniform sampler2D tColor; uniform mat4 uPrev; uniform float uAmount;
 void main(){vec4 c=texture(tColor,vUv);float d=texture(tDepth,vUv).r;vec4 v=uInvProj*vec4(vec3(vUv,d)*2.-1.,1.);vec4 w=uInvView*vec4(v.xyz/v.w,1.);vec4 p=uPrev*w;
- vec2 vel=(vUv-(p.xy/p.w*.5+.5))*uAmount*c.a;float l=length(vel);vel*=min(1.,.055/max(l,1e-5));if(l<.0012){o=c;return;}
- float n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));vec3 s=c.rgb;float k=1.;for(int i=0;i<9;i++){float t=(float(i)+n)/9.-.5;vec4 q=texture(tColor,vUv+vel*t);s+=q.rgb*q.a;k+=q.a;}o=vec4(s/k,c.a);}`;
+ vec2 vel=(vUv-(p.xy/p.w*.5+.5))*uAmount*min(c.a,1.);float l=length(vel);vel*=min(1.,.055/max(l,1e-5));if(l<.0012){o=c;return;}
+ float n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));vec3 s=c.rgb;float k=1.;for(int i=0;i<9;i++){float t=(float(i)+n)/9.-.5;vec4 q=texture(tColor,vUv+vel*t);float qa=min(q.a,1.);s+=q.rgb*qa;k+=qa;}o=vec4(s/k,c.a);}`;
 
 const DOWN = `${HEAD} uniform sampler2D tColor; uniform vec2 uPx; uniform float uFirst;
 vec3 s(float x,float y){vec3 c=texture(tColor,vUv+vec2(x,y)*uPx).rgb;return uFirst>.5?min(c,vec3(60.)):c;}
@@ -45,12 +49,15 @@ const UP = `${HEAD} uniform sampler2D tColor; uniform vec2 uPx; uniform float uG
 vec3 s(float x,float y){return texture(tColor,vUv+vec2(x,y)*uPx).rgb;}
 void main(){o=vec4((s(0.,0.)*4.+(s(-1.,0.)+s(1.,0.)+s(0.,1.)+s(0.,-1.))*2.+s(-1.,1.)+s(1.,1.)+s(-1.,-1.)+s(1.,-1.))/16.*uGain,1.);}`;
 
-const FINAL = `${HEAD} uniform sampler2D tColor,tBloom; uniform float uExposure,uBloom,uTime,uVignette,uNight,uWarm,uFade; uniform vec2 uPx;
+const FINAL = `${HEAD} uniform sampler2D tColor,tBloom; uniform float uExposure,uBloom,uTime,uVignette,uNight,uWarm,uFade,uDrops,uSlide,uAspect; uniform vec2 uPx; uniform sampler2D uNoise;
 const mat3 IN=mat3(.842479062253094,.0423282422610123,.0423756549057051,.0784335999999992,.878468636469772,.0784336,.0792237451477643,.0791661274605434,.879142973793104);
 const mat3 OUT=mat3(1.19687900512017,-.0528968517574562,-.0529716355144438,-.0980208811401368,1.15190312990417,-.0980434501171241,-.0990297440797205,-.0989611768448433,1.15107367264116);
 vec3 curve(vec3 x){vec3 a=x*x,b=a*a;return 15.5*b*a-40.14*b*x+31.96*b-6.868*a*x+.4298*a+.1191*x-.00232;}
 vec3 agx(vec3 v){v=IN*max(v,0.);v=clamp(log2(max(v,1e-10)),-12.47393,4.026069);return curve((v+12.47393)/16.5);}
-void main(){vec3 c=texture(tColor,vUv).rgb;vec3 b=texture(tBloom,vUv).rgb;c=mix(c,b,uBloom);
+// Raindrops on the glass bend the picture; at speed they are pushed up and away.
+vec3 drops(vec2 uv,float n,float rate,float slide){vec2 g=vec2(uv.x*uAspect,uv.y)*n;g.y-=uTime*slide*(.4+.6*texture(uNoise,vec2(floor(g.x)*.137,.3)).a);vec2 id=floor(g);vec4 h=texture(uNoise,(id+.5)*.0371);vec2 f=fract(g)-.5-(h.rg-.5)*.55;f.y*=mix(1.,.62,clamp(abs(slide),0.,1.));float life=fract(uTime*rate+h.a*9.);float r=(.10+.20*h.b)*smoothstep(0.,.06,life)*(1.-life*.75);float d=length(f);float m=smoothstep(r,r*.55,d)*step(h.a,uDrops*.8);return vec3(f/max(r,.02)*m,m);}
+void main(){vec2 uv=vUv;float glint=0.;if(uDrops>.01){vec3 a=drops(vUv,7.,.31,uSlide),q=drops(vUv+3.7,15.,.47,uSlide*1.5);vec2 o=a.xy*.030+q.xy*.014;uv=clamp(vUv-o,.001,.999);glint=(a.z*max(a.y,0.)+q.z*max(q.y,0.))*.10;}
+ vec3 c=texture(tColor,uv).rgb*(1.+glint);vec3 b=texture(tBloom,vUv).rgb;c=mix(c,b,uBloom);
  c*=uExposure;vec2 q=vUv-.5;c*=mix(1.,smoothstep(.95,.22,length(q*vec2(1.,.82))),uVignette);
  vec3 a=agx(c);
  // Look: a print-film shape. Cool shadows, warm highlights, more punch than stock AgX.
@@ -77,13 +84,13 @@ export function createPost(renderer) {
   const v2 = () => ({ value: new THREE.Vector2() }), tex = () => ({ value: null });
   const depth = { tDepth: tex(), uInvProj: { value: new THREE.Matrix4() }, uInvView: { value: new THREE.Matrix4() }, uNF: v2() };
   const ao = pass(AO, { ...depth, uPx: v2(), uProj: { value: 1 }, uFrame: { value: 0 } });
-  const compP = pass(COMP, { ...U, ...depth, tColor: tex(), tAO: tex(), uPx: v2(), uCam: { value: new THREE.Vector3() }, uAO: { value: 1 }, uFog: { value: 1 }, uBeamPos: { value: new THREE.Vector3() }, uBeamDir: { value: new THREE.Vector3(1, 0, 0) }, uBeam: { value: 0 } });
+  const compP = pass(COMP, { ...U, ...depth, tColor: tex(), tAO: tex(), uPx: v2(), uCam: { value: new THREE.Vector3() }, uAO: { value: 1 }, uFog: { value: 1 }, uBeamPos: { value: new THREE.Vector3() }, uBeamDir: { value: new THREE.Vector3(1, 0, 0) }, uBeam: { value: 0 }, uSSR: { value: 1 }, uVP: { value: new THREE.Matrix4() } });
   const blurP = pass(BLUR, { ...depth, tColor: tex(), uPrev: { value: new THREE.Matrix4() }, uAmount: { value: 0.5 } });
   const downP = pass(DOWN, { tColor: tex(), uPx: v2(), uFirst: { value: 0 } });
   const upP = pass(UP, { tColor: tex(), uPx: v2(), uGain: { value: 1 } }, { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, transparent: true });
-  const finalP = pass(FINAL, { tColor: tex(), tBloom: tex(), uExposure: { value: 1 }, uBloom: { value: 0.05 }, uTime: U.uTime, uVignette: { value: 0.5 }, uNight: U.uNight, uWarm: { value: 1 }, uFade: { value: 1 }, uPx: v2() });
+  const finalP = pass(FINAL, { tColor: tex(), tBloom: tex(), uExposure: { value: 1 }, uBloom: { value: 0.05 }, uTime: U.uTime, uVignette: { value: 0.5 }, uNight: U.uNight, uWarm: { value: 1 }, uFade: { value: 1 }, uPx: v2(), uDrops: { value: 0 }, uSlide: { value: 0 }, uAspect: { value: 1.6 }, uNoise: U.uNoise });
   const screenP = pass(SCREEN, { tColor: tex(), uPx: v2(), uSharp: { value: 0.7 } });
-  const state = { ao: true, motionBlur: 0.5, exposure: 1, bloom: 0.055, vignette: 0.45, fade: 1, samples: 4, uniforms: compP.uniforms };
+  const state = { ao: true, motionBlur: 0.5, exposure: 1, bloom: 0.055, vignette: 0.45, fade: 1, samples: 4, mirror: true, drops: 0, slide: 0, fog: 1, uniforms: compP.uniforms };
   const disposeAll = () => { for (const t of [scene, half, comp, blur, ldr, ...down, ...up]) { t?.depthTexture?.dispose(); t?.dispose(); } down.length = up.length = 0; };
   function setSize(w, h) {
     disposeAll(); w = Math.max(16, Math.round(w)); h = Math.max(16, Math.round(h));
@@ -103,14 +110,14 @@ export function createPost(renderer) {
     renderer.setRenderTarget(scene); renderer.clear(); renderer.render(world, camera);
     depth.tDepth.value = scene.depthTexture; depth.uInvProj.value.copy(camera.projectionMatrixInverse); depth.uInvView.value.copy(camera.matrixWorld); depth.uNF.value.set(camera.near, camera.far);
     if (state.ao) { ao.uniforms.uPx.value.set(1 / w, 1 / h); ao.uniforms.uProj.value = camera.projectionMatrix.elements[0] * 0.5; fullscreen(renderer, ao, half); }
-    const c = compP.uniforms; c.tColor.value = scene.texture; c.tAO.value = half.texture; c.uAO.value = state.ao ? 1 : 0; c.uPx.value.set(1 / w, 1 / h); c.uCam.value.setFromMatrixPosition(camera.matrixWorld);
+    const c = compP.uniforms; c.tColor.value = scene.texture; c.tAO.value = half.texture; c.uAO.value = state.ao ? 1 : 0; c.uSSR.value = state.mirror && U.uWet.value > 0.05 ? 1 : 0; c.uFog.value = state.fog; c.uVP.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); c.uPx.value.set(1 / w, 1 / h); c.uCam.value.setFromMatrixPosition(camera.matrixWorld);
     fullscreen(renderer, compP, comp); let src = comp;
     vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     if (state.motionBlur > 0 && primed) { const b = blurP.uniforms; b.tColor.value = comp.texture; b.uPrev.value.copy(prev); b.uAmount.value = state.motionBlur * Math.min(2, (1 / 60) / Math.max(dt, 1e-3)); fullscreen(renderer, blurP, blur); src = blur; }
     prev.copy(vp); primed = true;
     let from = src; for (let i = 0; i < MIPS; i++) { downP.uniforms.tColor.value = from.texture; downP.uniforms.uPx.value.set(1 / from.width, 1 / from.height); downP.uniforms.uFirst.value = i ? 0 : 1; fullscreen(renderer, downP, down[i]); from = down[i]; }
     for (let i = MIPS - 1; i > 0; i--) { upP.uniforms.tColor.value = down[i].texture; upP.uniforms.uPx.value.set(1 / down[i].width, 1 / down[i].height); upP.uniforms.uGain.value = 1; fullscreen(renderer, upP, down[i - 1]); }
-    const f = finalP.uniforms; f.tColor.value = src.texture; f.tBloom.value = down[0].texture; f.uExposure.value = state.exposure; f.uBloom.value = state.bloom / 2; f.uVignette.value = state.vignette; f.uFade.value = state.fade; fullscreen(renderer, finalP, ldr);
+    const f = finalP.uniforms; f.tColor.value = src.texture; f.tBloom.value = down[0].texture; f.uExposure.value = state.exposure; f.uBloom.value = state.bloom / 2; f.uVignette.value = state.vignette; f.uFade.value = state.fade; f.uDrops.value = state.drops; f.uSlide.value = state.slide; f.uAspect.value = w / h; fullscreen(renderer, finalP, ldr);
     screenP.uniforms.tColor.value = ldr.texture; screenP.uniforms.uPx.value.set(1 / w, 1 / h); fullscreen(renderer, screenP, null);
   }
   const dispose = () => { disposeAll(); [ao, compP, blurP, downP, upP, finalP, screenP].forEach(m => m.dispose()); };

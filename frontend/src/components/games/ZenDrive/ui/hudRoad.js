@@ -41,6 +41,9 @@ export function createRoadHud() {
     for (const side of [-1, 1]) { path(side, total); g.strokeStyle = dim; g.lineWidth = 2.6; g.stroke(); if (h.rev > 0.01) { path(side, h.rev * total); g.strokeStyle = soft; g.lineWidth = 22 + 16 * h.red; g.stroke(); g.strokeStyle = mid; g.lineWidth = 11; g.stroke(); g.strokeStyle = core; g.lineWidth = 4.6 + 3.4 * h.red; g.stroke(); } }
     g.setLineDash([]);
 
+    // Everyone else on the road: tail lamps going your way, headlamps coming at you.
+    for (const o of h.others) { const i = clamp(Math.max(o.z, 0) / REACH, 0, 0.999) ** (1 / 1.6) * STEPS, a = i | 0, t = i - a, w = lerp(P[a][2], P[a + 1][2], t), y = o.z < 0 ? CAR_Y - o.z * 5.2 : lerp(P[a][1], P[a + 1][1], t), x = lerp(P[a][0], P[a + 1][0], t) + clamp(o.d, -9, 9) * w / HALF, bw = Math.max(2.4, o.half * w / HALF), bl = Math.max(4, bw * o.length / o.half * 0.42 * lerp(1, 0.55, i / STEPS)), fade = o.z < 0 ? clamp(1 + o.z / 14, 0, 1) * 0.6 : lerp(1, 0.45, i / STEPS); g.globalAlpha = bw > 5 ? fade : 0; g.fillStyle = INK; g.beginPath(); g.roundRect(x - bw - 1.5, y - bl - 1.5, bw * 2 + 3, bl * 2 + 3, bw * 0.5); g.fill(); g.globalAlpha = fade; g.fillStyle = 'rgb(176 181 183)'; g.beginPath(); g.roundRect(x - bw, y - bl, bw * 2, bl * 2, bw * 0.45); g.fill(); g.fillStyle = o.dir > 0 ? TAIL : '#fff3cf'; g.globalAlpha = fade * (o.dir > 0 ? 0.65 + 0.35 * o.braking : 1); const lh = Math.max(1.6, bl * 0.22); g.fillRect(x - bw, y + bl - lh, bw * 0.7, lh); g.fillRect(x + bw * 0.3, y + bl - lh, bw * 0.7, lh); g.globalAlpha = 1; }
+
     if (h.launch > 0.03) { g.lineCap = 'round'; g.strokeStyle = SODIUM; for (const side of [-1, 1]) for (let i = 0; i < 6; i++) { const y = 420 - i * 46, x = CX + side * (near(y) + 15 + (i % 2) * 11), l = (16 + 34 * h.launch) * (1 - i * 0.09); g.globalAlpha = h.launch * (0.95 - i * 0.11); g.lineWidth = 5 - i * 0.5; g.beginPath(); g.moveTo(x, y); g.lineTo(x - side * l * 0.10, y - l); g.stroke(); } g.globalAlpha = 1; }
 
     // Overlook: a sun rising where the road ends, which then comes down the verge to you.
@@ -63,6 +66,8 @@ export function createRoadHud() {
     // Clean exit: a wave of light released up the road.
     if (h.exit > 0) { const t = 1 - h.exit, head = (1 - (1 - t) ** 2) * (STEPS + 4), tail = 5 + 7 * h.exitPower; for (let i = 0; i < STEPS; i++) { const k = calm ? h.exit * 0.5 : clamp(1 - Math.abs(i - head) / tail, 0, 1); if (k <= 0) continue; const [x0, y0, w0] = P[i], [x1, y1, w1] = P[i + 1]; g.globalAlpha = k * Math.min(1, h.exit * 2.2) * 0.95; g.fillStyle = i % 4 < 2 ? IVORY : SODIUM; g.beginPath(); g.moveTo(x0 - w0, y0); g.lineTo(x0 + w0, y0); g.lineTo(x1 + w1, y1 - 0.5); g.lineTo(x1 - w1, y1 - 0.5); g.fill(); } g.globalAlpha = 1; }
     if (h.impact > 0.01) { const t = 1 - h.impact, c = h.impactSide > 0 ? 0 : Math.PI, r = 48 + (calm ? 14 : 34 * t), strong = Math.min(1, h.impact * 1.7); g.strokeStyle = TAIL; g.lineCap = 'round'; for (let i = 0; i < 3; i++) { g.globalAlpha = strong * (1 - i * 0.26); g.lineWidth = (13 - i * 3.4) * (0.35 + 0.65 * h.impact); g.beginPath(); g.arc(carX, CAR_Y, r + i * 13, c - 0.7 + i * 0.1, c + 0.7 - i * 0.1); g.stroke(); } g.globalAlpha = 1; }
+
+    if (h.brush > 0.01) { const c = h.brushSide > 0 ? 0 : Math.PI; g.strokeStyle = SODIUM; g.lineCap = 'round'; g.lineWidth = 5; g.globalAlpha = h.brush; g.beginPath(); g.arc(carX, CAR_Y, 44 + (calm ? 0 : 14 * (1 - h.brush)), c - 0.9, c + 0.9); g.stroke(); g.globalAlpha = 1; }
 
     // The car, from above, in the paint you chose.
     g.save(); g.translate(carX, CAR_Y); g.rotate(turn); g.scale(size, size * (calm ? 1 : 1 + h.lean * 0.03));

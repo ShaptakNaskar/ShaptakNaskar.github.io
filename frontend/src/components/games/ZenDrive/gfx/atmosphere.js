@@ -60,12 +60,14 @@ float h3(vec3 p){p=fract(p*vec3(443.897,441.423,437.195));p+=dot(p,p.yzx+19.19);
 vec3 stars(vec3 d){d=normalize(vec3(d.x,d.y*.86+d.z*.5,d.z*.86-d.y*.5));vec3 c=vec3(0.);for(int i=0;i<2;i++){float k=i==0?95.:210.;vec3 g=floor(d*k),f=fract(d*k)-.5;float r=h3(g+float(i)*7.);if(r>.987){vec3 j=(vec3(h3(g+1.),h3(g+2.),h3(g+3.))-.5)*.5;float s=smoothstep(.16,.0,length(f-j));float m=pow(h3(g+4.),5.)*1.4+.12;c+=s*m*mix(vec3(1.,.78,.6),vec3(.7,.84,1.),h3(g+5.));}}
  float band=exp(-pow(dot(d,normalize(vec3(.5,.35,-.6)))*3.2,2.));vec2 q=vec2(atan(d.x,d.z),d.y);c+=band*vec3(.020,.022,.034)*(texture(uNoise,q*.7).r*1.8*smoothstep(.2,.8,texture(uNoise,q*1.9+.2).g));return c;}
 void main(){vec3 d=normalize(vDir);vec3 sky=skyLookup(vec3(d.x,max(d.y,.0),d.z));vec3 c=sky;
- if(uNight>.02&&uEnv<.5)c+=stars(d)*uNight*smoothstep(-.02,.25,d.y)*.9;
- float mu=dot(d,uSunDir);if(uEnv<.5){float disc=smoothstep(.99994,.99997,mu);c+=uSunColor*disc*26.*smoothstep(-.01,.0,d.y);
+ if(uNight>.02&&uEnv<.5)c+=stars(d)*uNight*(1.-uOver)*smoothstep(-.02,.25,d.y)*.9;
+ float mu=dot(d,uSunDir);if(uEnv<.5){float disc=smoothstep(.99994,.99997,mu);c+=uSunColor*disc*26.*pow(1.-uOver,2.)*smoothstep(-.01,.0,d.y);
   float mm=dot(d,uMoonDir);if(mm>.9994&&uNight>.02){vec3 r=normalize(cross(uMoonDir,vec3(0,1,0))),u=cross(r,uMoonDir);vec2 q=vec2(dot(d,r),dot(d,u))/.0205;float rr=dot(q,q);if(rr<1.){float lim=sqrt(1.-rr);float mar=texture(uNoise,q*.13+.37).r;c=mix(c,vec3(.95,.93,.86)*(.55+.45*lim)*mix(.45,1.1,smoothstep(.35,.62,mar)),smoothstep(1.,.93,rr)*uNight);}}
   c+=vec3(.5,.6,.8)*uNight*(pow(max(mm,0.),900.)*.10+pow(max(mm,0.),40.)*.012);}
  c+=uSunColor*(pow(max(mu,0.),420.)*.55+pow(max(mu,0.),36.)*.03)*step(uEnv,.5);
- vec4 k=clouds(d,sky);c=mix(c,k.rgb,k.a);
+ vec4 k=clouds(d,sky);k.rgb*=mix(1.,.55+.75*k.a,uOver);c=mix(c,k.rgb,k.a*mix(1.,.62,uOver));
+ if(uOver>.01&&d.y>0.){vec2 q=d.xz/(d.y+.16);vec2 w=uWind*uTime*.0016;float s=texture(uNoise,q*.045+w).r*.6+texture(uNoise,q*.13+w*1.8).g*.28+texture(uNoise,q*.41+w*2.6).b*.12;float belly=smoothstep(.28,.74,s);c*=mix(1.,mix(.52,1.42,belly),uOver*smoothstep(.0,.22,d.y));}
+ if(uFlash>.004&&uEnv<.5&&d.y>0.){float az=atan(d.x,d.z)-uBolt.x;az=atan(sin(az),cos(az));float h=clamp(d.y/.42,0.,1.);float jag=(texture(uNoise,vec2(h*.55+uBolt.y,.31)).r-.5)*.34+(texture(uNoise,vec2(h*2.7+uBolt.y,.77)).g-.5)*.09;float x=abs(az-jag);float br=abs(az-jag-(h<.55?(.55-h)*.35*(texture(uNoise,vec2(h*1.3-uBolt.y,.1)).r-.2):9.));float bolt=(exp(-x*900.)+exp(-x*70.)*.16+(exp(-br*1200.)*.6))*smoothstep(1.,.75,h);c+=vec3(.75,.85,1.)*bolt*uFlash*mix(22.,5.5,uNight);c+=vec3(.5,.62,1.)*uFlash*exp(-abs(az)*1.6)*k.a*mix(1.,.16,uNight);}
  if(uEnv>.5){float g=smoothstep(.015,-.03,d.y);vec3 land=(uAmbient*.9+uKeyColor*max(uKeyDir.y,0.)*.32)*vec3(.115,.105,.06);vec3 sea=sky*.45;c=mix(c,mix(sea,land,smoothstep(-.35,.25,d.x)),g);
   float hill=.05+.10*smoothstep(-.1,.8,d.x);c=mix(c,mix(land*1.2,sky,.45),smoothstep(hill,hill-.03,d.y)*smoothstep(-.02,.0,d.y)*smoothstep(-.15,.25,d.x));c=min(c,vec3(30.));}
  o=vec4(max(c,0.),1.);}`;
@@ -83,9 +85,10 @@ export function createAtmosphere(renderer) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
   const dome = new THREE.Mesh(g, domeMat(false)); dome.frustumCulled = false; dome.renderOrder = 900; dome.name = 'sky';
   const envScene = new THREE.Scene(); envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 48, 32), domeMat(true)));
-  const pmrem = new THREE.PMREMGenerator(renderer); let envTarget = null;
+  const greyColor = new THREE.Color(), pmrem = new THREE.PMREMGenerator(renderer); let envTarget = null;
   const state = { hour: 17.2, exposure: 1, sunColor: new THREE.Color(), dome, key: 'sun', envTexture: null };
 
+  const weather = { over: 0, cloud: 0.3 };
   /** hour 0–24. The sun rises over the hills and sets into the sea ahead. */
   function setTime(hour) {
     state.hour = ((hour % 24) + 24) % 24;
@@ -108,7 +111,9 @@ export function createAtmosphere(renderer) {
     // Exposure curve: eyes adapt, but dusk should still feel like dusk.
     const el = Math.asin(clamp(dir.y, -1, 1));
     state.exposure = el > 0.3 ? 0.47 : el > 0 ? lerp(1.35, 0.47, smoothstep(0, 0.3, el)) : lerp(1.35, 4.4, smoothstep(0, -0.22, el)) + 2.6 * Math.exp(-(((el + 0.11) / 0.055) ** 2));
-    state.day = day; state.elevation = el;
+    // Cloud takes the sun away and leaves flat grey light; eyes open up a little.
+    const o = weather.over, amb = U.uAmbient.value, grey = (amb.r * 0.3 + amb.g * 0.5 + amb.b * 0.2) * (0.80 + 0.45 * warm); amb.lerp(greyColor.setRGB(grey * 0.93, grey, grey * 1.07), o * 0.92); U.uKeyColor.value.multiplyScalar((1 - o) ** 1.5 * 0.97 + 0.03 - 0.018 * o); U.uSunColor.value.multiplyScalar(1 - 0.985 * o); state.exposure *= 1 + o * lerp(0.38, 0.5, smoothstep(-0.1, 0.15, dir.y));
+    U.uOver.value = o; U.uCloud.value = weather.cloud; state.day = day * (1 - o * 0.6); state.elevation = el;
   }
   function refresh() { fullscreen(renderer, lutPass, lut); }
   function updateEnv(scene) {
@@ -116,6 +121,6 @@ export function createAtmosphere(renderer) {
     envTarget?.dispose(); envTarget = next; state.envTexture = next.texture; scene.environment = next.texture;
   }
   function dispose() { lut.dispose(); envTarget?.dispose(); pmrem.dispose(); dome.material.dispose(); g.dispose(); envScene.children[0].geometry.dispose(); envScene.children[0].material.dispose(); lutPass.dispose(); }
-  return Object.assign(state, { setTime, refresh, updateEnv, dispose, moonDir: uMoonDir.value });
+  return Object.assign(state, { weather, setTime, refresh, updateEnv, dispose, moonDir: uMoonDir.value });
 }
 export { FULLSCREEN };

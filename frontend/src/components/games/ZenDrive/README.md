@@ -17,6 +17,16 @@ slide angle directly; drifting is a mode. Weight belongs in the body and camera,
 steering. Tune with numbers: `HANDLING` holds them, and the tests check response time, cornering,
 drift speed and clean exits as a keyboard player would feel them.
 
+## Weather and traffic
+
+`sim/weather.js` eases a few numbers (cloud, overcast, fog, rain, wind, wetness) that the sky, road,
+sound and tyres all read. Lightning is limited to two soft pulses, five seconds apart. The road
+material writes alpha above 1 where it is wet, which asks the image pass for reflections.
+
+`sim/traffic.js` keeps cars in road coordinates and drives them with a following model.
+`gfx/trafficModel.js` draws them, one instanced mesh per model, and loads after the game is playable.
+Rebuild the cars with `zendrive-tools/assets/build-traffic.mjs`.
+
 ## HUD
 
 One strip of the real road (`ui/hudRoad.js`), drawn from eased values in `ui/hudModel.js`. The speed
@@ -42,3 +52,5 @@ the interface: `s` distance, `h` hour, `auto` autopilot km/h, `cam`, `shot`, `se
 
 Car: "Car Concept" (Khronos glTF Sample Assets, CC BY 4.0, after Unity Fan's CC0 model), logos
 removed and simplified. Textures: Poly Haven, CC0. Trees: ez-tree, MIT. Type: Overpass, OFL.
+Traffic: Daniel Zhabotinsky (Sketchfab), CC BY 4.0, simplified and stripped of badges: Sialia SW '68,
+Conquer '89, Fairheaven LT '80, LCT 3000 '95, Urban '10, Kiri '10, Bokaroo '67, Miner W4 '70, Lasley '67.

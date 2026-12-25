@@ -33,7 +33,7 @@ export default function ZenDrive() {
       let padPause = 0;
       made.on((type, data) => {
         if (type === 'state') { setScreen(data.to); input.flush(); if (data.from === 'drive') commit(); if (data.to === 'menu') saved = 0; }
-        else if (type === 'impact') audio.impact(data); else if (type === 'splash') audio.splash(); else if (type === 'cruise') audio.tick();
+        else if (type === 'impact') audio.impact(data); else if (type === 'splash') audio.splash(); else if (type === 'thunder') audio.thunder(data); else if (type === 'honk') audio.horn(data.car, made); else if (type === 'near') audio.whoosh(); else if (type === 'cruise') audio.tick();
         else if (type === 'frame') {
           if (made.state === 'drive') {
             if (input.take('camera')) { made.cycleCamera(); audio.tick(); } if (input.take('pause')) { made.setState('pause'); audio.tick(); } if (input.take('photo')) made.openPhoto(); if (input.take('reset')) made.resetCar(); if (input.take('cruise')) made.toggleCruise(); if (input.take('lights')) { made.toggleLights(); audio.tick(); }
@@ -50,7 +50,7 @@ export default function ZenDrive() {
 
   const change = useCallback((patch, structural) => {
     Object.assign(live.current, patch); const next = { ...live.current }; setSettings(next); saveSettings(next); sound.current?.apply(); const g = game.current; if (!g) return;
-    if (patch.paint) g.setPaint(patch.paint); if ('curves' in patch) g.rebuild(live.current.seed, live.current.curves); else if (structural) g.applySettings(); g.syncSettings();
+    if (patch.paint) g.setPaint(patch.paint); if (patch.weather) g.setWeather(patch.weather, g.state === 'menu'); if (patch.traffic) g.setTraffic(patch.traffic); if ('curves' in patch) g.rebuild(live.current.seed, live.current.curves); else if (structural) g.applySettings(); g.syncSettings();
   }, []);
   const go = useCallback(s => { sound.current?.tick(s === 'drive' ? 'go' : ''); game.current?.setState(s); }, []);
   const drive = useCallback(async () => { await sound.current?.unlock(); sound.current?.ignite(); game.current?.setState('drive'); }, []);

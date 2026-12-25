@@ -211,3 +211,27 @@ test('the HUD model shows every driving moment from real driving, and settles wh
   const o = make(); o.car.place(START_S + 900, -16); o.run(1, { throttle: 1 }); assert.ok(o.h.dirt > 0.9 && o.h.lateral < -8, 'off-road, on the correct side'); assert.ok(o.h.overlook > 0 && o.h.overlook < 4400, 'overlook distance');
   const p = make(); p.run(0.1, {}); const b = p.road.at(p.car.surface.s + 200), f = p.road.at(p.car.surface.s); let best = 1e9; for (const q of p.h.road) { const x = f.x - Math.cos(f.heading) * q.x + Math.sin(f.heading) * q.z, z = f.z + Math.sin(f.heading) * q.x + Math.cos(f.heading) * q.z; best = Math.min(best, Math.hypot(x - b.x, z - b.z)); } assert.ok(best < 14, `drawn bends match the real road (${best})`);
 });
+
+test('weather moves smoothly, rains only under cloud, soaks then slowly dries, and never strobes', async () => {
+  const { createWeather, SKIES } = await import('./ZenDrive/sim/weather.js');
+  for (const seed of seeds) { const w = createWeather({ mode: 'changing', seed }); const seen = new Set(); let last = { ...w }, pulses = [], t = 0, rising = false;
+    for (let i = 0; i < 60 * 60 * 40; i++) { w.update(1 / 30); t += 1 / 30; seen.add(w.sky); for (const k of ['over', 'cloud', 'rain', 'wet']) { assert.ok(Math.abs(w[k] - last[k]) < 0.02, `${k} jumped`); assert.ok(w[k] >= 0 && w[k] <= 1.01); } if (w.rain > 0.1) assert.ok(w.over > 0.35, 'rain from a clear sky'); const up = w.flash > last.flash + 0.02; if (up && !rising) pulses.push(t); rising = up; for (const k in last) last[k] = w[k]; }
+    assert.ok(seen.size >= 4, `only saw ${[...seen]}`); for (let i = 3; i < pulses.length; i++) assert.ok(pulses[i] - pulses[i - 3] > 1, 'more than three flashes in a second'); }
+  const w = createWeather({ mode: 'rain' }); w.set('clear'); for (let i = 0; i < 600; i++) w.update(1 / 30); assert.ok(w.rain < 0.05 && w.wet > 0.5, 'the road stays wet after the rain stops'); for (let i = 0; i < 3600; i++) w.update(1 / 30); assert.equal(w.wet, 0); assert.equal(SKIES.clear.rain, 0);
+});
+
+test('traffic keeps its lane, never drives through itself, and stops for a parked player', async () => {
+  const { createTraffic, DENSITY } = await import('./ZenDrive/sim/traffic.js');
+  for (const seed of seeds) for (const level of ['light', 'busy']) { const { road } = world(seed), t = createTraffic({ road, seed, level }); const player = { s: 3000, lateral: 1.95, v: 25 };
+    for (let i = 0; i < 60 * 45; i++) { player.v = i < 1500 ? 25 : Math.max(0, player.v - 0.15); player.s += player.v / 60; t.update(1 / 60, player); if (i % 6) continue; assert.ok(t.cars.length <= DENSITY[level]);
+      for (const a of t.cars) { assert.ok(a.v >= 0 && a.v < 34 && Number.isFinite(a.x + a.yaw)); assert.ok(Math.abs(a.d) < 4.2 && Math.sign(a.d) === a.dir, `lane ${a.d}`); if (a.dir > 0 && i > 200) assert.ok(Math.abs(a.s - player.s) > (a.length + 4.4) / 2 - 0.4, `ran into the player (${a.s - player.s})`); for (const b of t.cars) if (a !== b && a.dir === b.dir) assert.ok(Math.abs(a.s - b.s) > (a.length + b.length) / 2 - 0.3, `overlap ${Math.abs(a.s - b.s)}`); } }
+    assert.ok(t.cars.length >= DENSITY[level] * 0.5, `road empty: ${t.cars.length}`); }
+});
+
+test('hitting traffic is solid, shares momentum by weight, and the driver recovers', async () => {
+  const { createTraffic } = await import('./ZenDrive/sim/traffic.js');
+  for (const type of ['mini', 'boxtruck']) { const { road, terrain } = world(42), traffic = createTraffic({ road, seed: 5, level: 'light' }), contact = m => traffic.collide(m), car = createCar({ road, terrain, hasRail: () => false, contact }); car.place(START_S + 600, 1.95); const m = car.motion; m.vx = Math.sin(m.yaw) * 30; m.vz = Math.cos(m.yaw) * 30; m.speed = 30;
+    traffic.update(1 / 60, { s: START_S + 600, lateral: 1.95, v: 30 }); traffic.cars.length = 1; const c = traffic.cars[0]; Object.assign(c, { type, dir: 1, s: START_S + 609, d: 1.95, v: 12, cruise: 20, length: type === 'mini' ? 3.1 : 6.1, half: type === 'mini' ? 0.73 : 1.2, mass: type === 'mini' ? 0.7 : 5.5 }); let hit = 0, before = 0, pushed = 0;
+    for (let i = 0; i < 180; i++) { traffic.level = 'light'; const v = m.speed; car.update(1 / 60, { throttle: 0.3, brake: 0, steer: 0 }); if (car.impact > 1 && !hit) { hit = car.impact; before = v; pushed = c.v; c.after = Math.hypot(m.vx, m.vz); } traffic.update(1 / 60, { s: car.surface.s, lateral: car.surface.lateral, v: m.speed }); traffic.cars.splice(1); const dx = m.x - c.x, dz = m.z - c.z; assert.ok(Math.hypot(dx, dz) > 1.3, 'inside the other car'); }
+    assert.ok(hit > 5, `${type} was not solid (${hit})`); assert.ok(pushed > 13, 'it should be shoved forward'); assert.ok(before - c.after > (type === 'boxtruck' ? 10 : 3), `${type} lost ${before - c.after}`); for (let i = 0; i < 900; i++) { traffic.update(1 / 60, { s: 100, lateral: 0, v: 0 }); if (!traffic.cars.includes(c)) break; } }
+});
