@@ -369,6 +369,7 @@ test('the performance recorder counts frames honestly and names what made a dip'
   const { createRecorder, digest, median } = await import('./ZenDrive/perf.js'); assert.equal(median([3, 1, 2]), 2); assert.equal(median([4, 1, 2, 3]), 2.5);
   const d = digest([...Array(99).fill(1000 / 60), 100]); assert.ok(Math.abs(d.fps - 1000 / ((99 * 1000 / 60 + 100) / 100)) < 0.01); assert.equal(d.worst, 100); assert.equal(d.late, 0.01);
   const r = createRecorder(), calm = { logic: 1, draw: 4, sound: 0, hud: 1 }; for (let i = 0; i < 600; i++) r.add(i === 300 ? 90 : i === 400 ? 60 : 1000 / 60, i === 300 ? { ...calm, draw: 80 } : calm, { scale: 1, state: 'drive', built: 0 });
-  assert.equal(r.dips.length, 2); assert.equal(r.dips[0].by, 'draw 80 ms'); assert.equal(r.dips[1].by, 'graphics or browser'); assert.ok(r.seconds.length >= 9 && r.seconds[0].fps >= 59 && r.seconds[0].fps <= 61); assert.equal(r.recent().length, 180);
+  assert.equal(r.dips.length, 2); assert.equal(r.dips[0].by, 'draw 80 ms'); assert.equal(r.dips[1].by, 'graphics or browser');
+  { const q = createRecorder(), at = { scale: 1, state: 'drive', built: 0, programs: 9, textures: 40 }; for (let i = 0; i < 200; i++) q.add(i === 100 || i === 151 ? 45 : 1000 / 60, calm, { ...at, programs: i >= 100 ? 11 : 9, built: i === 150 ? 1 : 0 }); assert.deepEqual(q.dips.map(d => d.by), ['2 new shaders', 'new road'], 'a stutter names what arrived with it, or just before'); } assert.ok(r.seconds.length >= 9 && r.seconds[0].fps >= 59 && r.seconds[0].fps <= 61); assert.equal(r.recent().length, 180);
   for (let i = 0; i < 60 * 700; i++) r.add(1000 / 60, calm, { scale: 1, state: 'drive', built: 0 }); assert.ok(r.seconds.length <= 600, 'the log must not grow for ever');
 });

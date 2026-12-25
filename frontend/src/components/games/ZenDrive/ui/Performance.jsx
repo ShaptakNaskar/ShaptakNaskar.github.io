@@ -18,9 +18,9 @@ export function TestPanel({ test, onStop, onClose }) {
   const text = test.done?.text ?? '', copy = async () => { try { await navigator.clipboard.writeText(text); setNote('Copied. Paste it in a message.'); } catch { box.current.focus(); box.current.select(); setNote('Select all, then copy.'); } }, share = async () => { try { await navigator.share({ title: 'ZenDrive performance report', text }); } catch { /* closed the sheet */ } };
   return (
     <div className="zd-result" role="dialog" aria-label="Performance report">
-      <h2>{test.failed ? 'The test could not finish' : 'Where a frame goes'}</h2>{test.failed ? <p>{test.failed}</p> : <>
-        <dl>{test.done.lines.map(([k, v, hot]) => <div key={k} data-hot={hot}><dt>{k}</dt><dd>{v}</dd></div>)}</dl><p>Each line is the time saved by going without it. A smooth 60 a second leaves 16.7 ms for a whole frame.</p><textarea ref={box} readOnly value={text} rows={5} aria-label="Full report" /></>}
-      <div className="zd-result-buttons">{!test.failed && <button type="button" className="zd-solid" onClick={copy}>Copy the report</button>}{!test.failed && typeof navigator.share === 'function' && <button type="button" onClick={share}>Share</button>}<button type="button" onClick={onClose}>Close</button></div><p role="status">{note}</p>
+      <h2>{test.failed ? 'The test could not finish' : 'How it ran'}</h2>{test.failed ? <p>{test.failed}</p> : <>
+        <dl>{test.done.lines.map(([k, v, hot]) => <div key={k} data-hot={hot}><dt>{k}</dt><dd>{v}</dd></div>)}</dl><p>A smooth 60 a second leaves 16.7 ms for a whole frame. The full report is below.</p><textarea ref={box} readOnly value={text} rows={5} aria-label="Full report" /></>}
+      <div className="zd-result-buttons">{!test.failed && <button type="button" className="zd-solid" onClick={copy}>Copy the report</button>}{!test.failed && typeof navigator.share === 'function' && <button type="button" onClick={share}>Share</button>}<button type="button" onClick={onClose}>Close</button><p role="status">{note}</p></div>
     </div>
   );
 }

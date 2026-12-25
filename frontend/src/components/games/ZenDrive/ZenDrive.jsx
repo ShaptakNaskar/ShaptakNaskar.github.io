@@ -19,7 +19,7 @@ const webgl = () => { try { return !!document.createElement('canvas').getContext
 
 export default function ZenDrive() {
   const canvas = useRef(null), game = useRef(null), sound = useRef(null), controls = useRef(null), dialog = useRef(null), navigate = useNavigate();
-  const [settings, setSettings] = useState(loadSettings), live = useRef(settings);
+  const [settings, setSettings] = useState(loadSettings), live = useRef(null); live.current ??= { ...settings }; // a copy: the performance test changes the engine's settings, and the screen must not follow
   const [screen, setScreen] = useState('loading'), [load, setLoad] = useState({ p: 0, text: 'Starting' }), [error, setError] = useState(null), [ready, setReady] = useState(null), [device, setDevice] = useState('keyboard'), [song, setSong] = useState(null), [test, setTest] = useState(null);
 
   useEffect(() => {
@@ -64,9 +64,9 @@ export default function ZenDrive() {
     if (live.current.tilt && !controls.current.tilt.on) controls.current.tilt.start().then(r => { if (r !== 'on') change({ tilt: false }); });
     await sound.current?.unlock(); sound.current?.ignite(); game.current?.setState('drive'); }, [change]);
   const home = useCallback(() => { const g = game.current; g.home(); }, []);
-  const measure = useCallback(async () => {
+  const measure = useCallback(async kind => {
     const g = game.current; if (!g || g.testing) return; dialog.current?.close(); setTest({ p: 0, words: 'Starting' }); let shown = 0;
-    try { const r = await g.performanceTest((p, words) => { const now = performance.now(); if (now - shown > 200) { shown = now; setTest({ p, words }); } }); setTest({ done: r }); } catch (e) { setTest(e.message === 'stopped' ? null : { failed: e.message }); }
+    try { const r = await g.performanceTest((p, words) => { const now = performance.now(); if (now - shown > 200) { shown = now; setTest({ p, words }); } }, kind); setTest({ done: r }); } catch (e) { setTest(e.message === 'stopped' ? null : { failed: e.message }); }
   }, []);
   const photo = useCallback(() => { game.current.openPhoto(); }, []);
 

@@ -96,8 +96,11 @@ level it with `ffmpeg -af loudnorm=I=-18:TP=-2:LRA=9 -b:a 112k`, list it in `SON
 
 ## Performance
 
-`perf.js`. Settings, Picture: a frame rate, or everything (F3 steps through them). "Run a performance test" drives
-by day and through a night storm, then switches one thing off at a time and gives a report to copy; nothing is sent.
+`perf.js`. Settings, Picture: a frame rate, or everything (F3 steps through them). The quick test
+drives the same road on Low, Medium and High, at 90 km/h, at 230 km/h straight and at 230 km/h through bends, then a night storm, then switches one thing off at a
+time. The heat test times the same work at the start of eight equal laps: pages cannot read a temperature, but a hot
+chip takes longer. Both use the fixed settings in `BENCH`, never the player's, and put the player's back afterwards;
+add any new setting that affects speed to `BENCH`. They end with a report to copy; nothing is sent.
 Three things make its numbers trustworthy, each found the hard way: it reads an internal image back to know when the
 graphics chip is done, it draws every frame several times so the chip cannot idle at a low speed, and it compares each
 effect only with its neighbours in time. "Nothing" is a control: if that line is not near zero, do not believe the rest.

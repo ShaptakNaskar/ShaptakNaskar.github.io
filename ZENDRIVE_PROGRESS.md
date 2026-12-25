@@ -24,6 +24,23 @@ Asked for by players (2026-12-25), deferred, suggested order:
    fine cross-hatch over dark areas seen on a real iPhone (2026-12-25); its cause is not known.
    Before that: iPhone 15 Pro Max drops frames. Not measured on a real iPhone. Ask whether Detail: Low helps, and whether it
    starts at once or after a few minutes (heat). Phones start on Medium at up to 2.2 million pixels.
+   **First real report** (2026-12-25, iPhone with a 390 x 844 screen, Saba, Medium, drawing 663 x 1355):
+   - Steady 55 fps by day and in a night storm, no frame over 23 ms. Too slow by a little all the time, not in jerks.
+   - Graphics time per frame 12.0 ms when the trials began, 20.3 ms when they ended; 16.7 is the limit. Heat, most likely.
+   - Scripts are not the problem: about 2 ms in all.
+   - A quarter of the pixels saves 40 %. MSAA about 15 %, land about 13 %, everything else 5 % or less. The control
+     line read 21 %, so only resolution and the start-to-end drift are solid; run it again before trusting the rest.
+   - Automatic resolution was switched off by the player, so this says nothing about whether it works. It does wait
+     for frames over 18.4 ms, though, and these averaged 18.1; check that it would react.
+   - Nine dips of 37 to 95 ms in the first 26 seconds, then none noted: probably shaders and models arriving.
+   Do, in this order: make the automatic resolution act on a steady 55 fps, and recover; drop MSAA on phones, since
+   FXAA already runs; find the half of the frame that does not depend on pixels; load everything before Drive.
+   - The player feels stutters at high speed. The first test only drove at 90 km/h. Suspects: building road, trees
+     and grass, which happens far more often at speed.
+   That was report 1; its test took the player's own settings and its "logic" dips at 102 s are not real. Report 2
+   (quick, 2 to 3 minutes) fixes the settings and covers Low, Medium and High at 90 and 230 km/h, straight and
+   through bends (the car is carried along its lane, so it does not test drifting or crashing); the heat test (5
+   minutes) times the same work every lap, since no browser gives a temperature. **Get both from the phone first.**
 2. Engine sounds from real recordings, with a free licence. (Songs are done.)
 3. Tunnel with echo, and a six-lane highway: planned together with Night City.
 

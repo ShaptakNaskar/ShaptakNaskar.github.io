@@ -45,7 +45,7 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
   if (disposed) return null;
 
   const atmosphere = createAtmosphere(renderer), post = createPost(renderer), materials = createGroundMaterials(assets); scene.add(atmosphere.dome); cleanup.push(() => atmosphere.dispose(), () => post.dispose(), () => materials.dispose());
-  const probe = {}, rain = createRain(), weather = createWeather({ mode: settings.weather, seed: settings.seed }), contact = (m, spec) => { const hit = traffic?.collide(m, spec.halfWidth, spec.reach, spec.mass) ?? 0; contact.side = traffic?.hitSide ?? 1; return hit; }; scene.add(rain.mesh); cleanup.push(() => rain.dispose());
+  const probe = {}, rain = createRain(), weather = createWeather({ mode: settings.weather, seed: settings.seed }), contact = (m, spec) => { const hit = game.testing ? 0 : traffic?.collide(m, spec.halfWidth, spec.reach, spec.mass) ?? 0; contact.side = traffic?.hitSide ?? 1; return hit; }; scene.add(rain.mesh); cleanup.push(() => rain.dispose());
   let traffic = null, trafficModel = null, overlooks = null, overlookModel = null; let obstacles = [], sinking = 0, blinking = null, road, terrain, vegetation, world, landmarks, car;
   // The garage: the Halcyon is always here, everything else loads on first visit.
   const garage = new Map([['halcyon', Promise.resolve(createCarModel(assets))]]), fetchModel = id => { if (!garage.has(id)) garage.set(id, (VEHICLES[id].bike ? loadBikeModel : loadGarageModel)(id, VEHICLES[id]).catch(e => { garage.delete(id); throw e; })); return garage.get(id); }; cleanup.push(() => garage.forEach(p => p.then(m => m.dispose(), () => {})));
@@ -140,7 +140,7 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
     key.color.copy(U.uKeyColor.value); { const peak = Math.max(key.color.r, key.color.g, key.color.b, 1e-4); key.color.multiplyScalar(1 / peak); key.intensity = peak; }
     vegetation.update(camera.position.x + origin.x, camera.position.z + origin.z, forward.x, forward.z); landmarks.update(dt, post, camera);
     post.exposure = atmosphere.exposure * settings.brightness; post.motionBlur = quality.blur ? settings.motionBlur * (driving ? 0.55 : 0) : 0; post.bloom = lerp(0.05, 0.11, night);
-    const t0 = performance.now(); renderer.info.reset(); post.render(scene, camera, dt); if (game.repeat) { for (let i = 1; i < game.repeat; i++) post.render(scene, camera, dt); post.finish(); } game.gpuMs = game.cost.draw = (performance.now() - t0) / (game.repeat || 1); game.draws = renderer.info.render.calls; game.triangles = renderer.info.render.triangles;
+    const t0 = performance.now(); renderer.info.reset(); post.render(scene, camera, dt); if (game.repeat) { for (let i = 1; i < game.repeat; i++) post.render(scene, camera, dt); post.finish(); } game.drawing = performance.now() - t0; game.gpuMs = game.cost.draw = game.drawing / (game.repeat || 1); game.draws = renderer.info.render.calls; game.triangles = renderer.info.render.triangles;
   }
 
   function adapt(ms) { // lower resolution before ever dropping frames
@@ -151,8 +151,8 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
   function loop(now) {
     raf = requestAnimationFrame(loop); const ms = now - last; last = now; if (ms <= 0) return; const dt = Math.min(ms / 1000, 0.1); game.frameMs = ms; game.fps = damp(game.fps, 1000 / ms, 3, dt);
     try {
-      const a = performance.now(); input.update(dt); frame(dt); const b = performance.now(); audio?.update(dt, game, rig, U); const c = performance.now(); emit('frame', dt); const k = game.cost; k.logic = b - a - k.draw; k.sound = c - b; k.hud = performance.now() - c;
-      game.recorder.add(ms, k, { scale: game.dynamicScale, state: game.state, built: game.built }); adapt(ms);
+      const a = performance.now(); input.update(dt); frame(dt); const b = performance.now(); audio?.update(dt, game, rig, U); const c = performance.now(); emit('frame', dt); const k = game.cost; k.logic = b - a - game.drawing; k.sound = c - b; k.hud = performance.now() - c;
+      game.recorder.add(ms, k, { scale: game.dynamicScale, state: game.state, built: game.built, programs: renderer.info.programs.length, textures: renderer.info.memory.textures }); adapt(ms);
     } catch (error) { cancelAnimationFrame(raf); onError?.(error); }
   }
 
@@ -176,7 +176,7 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
     setHour(h, scrub = false) { game.hour = ((h % 24) + 24) % 24; game.scrub = scrub; }, setPaint(id) { model.setPaint(id); },
     prefetch(id) { fetchModel(id).catch(() => {}); },
     /** Change car at the overlook. Resolves when the new one is rolling in. */
-    async setVehicle(id) { const ticket = ++swap; if (id === vehicle || !VEHICLES[id]) return true; let next; try { next = await fetchModel(id); if (disposed || ticket !== swap || game.state !== 'menu') return false; next.setPaint(settings.paint, true); scene.add(next.root); await renderer.compileAsync?.(next.root, camera, scene); if (disposed || ticket !== swap || game.state !== 'menu') { if (next !== model) scene.remove(next.root); return false; } } catch (e) { console.warn('That car could not be loaded', e); return false; } if (leaving) scene.remove(leaving.model.root); leaving = { model, t: 0 }; model = next; arriving = 0; vehicle = settings.vehicle = id; car.setVehicle(id); emit('vehicle', id); return true; },
+    async setVehicle(id) { const ticket = ++swap; if (id === vehicle || !VEHICLES[id]) return true; let next; try { next = await fetchModel(id); if (disposed || ticket !== swap || (game.state !== 'menu' && !game.testing)) return false; next.setPaint(settings.paint, true); scene.add(next.root); await renderer.compileAsync?.(next.root, camera, scene); if (disposed || ticket !== swap || (game.state !== 'menu' && !game.testing)) { if (next !== model) scene.remove(next.root); return false; } } catch (e) { console.warn('That car could not be loaded', e); return false; } if (leaving) scene.remove(leaving.model.root); leaving = { model, t: 0 }; model = next; arriving = 0; vehicle = settings.vehicle = id; car.setVehicle(id); emit('vehicle', id); return true; },
     toggleCruise() { game.cruise = game.cruise ? 0 : car.motion.speed > 5 ? car.motion.speed : 0; emit('cruise', game.cruise); },
     setWeather(mode, now) { settings.weather = mode; weather.set(mode, now); }, setTraffic(level) { settings.traffic = level; traffic.level = level; },
     resetCar() { effects.clear(); const s = car.surface.s; traffic.makeRoom(s); car.place(s, 1.95); rig.reset(car.motion.yaw); post.cut(); emit('reset'); },
@@ -196,7 +196,7 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
       g.putImageData(image, 0, 0); return Object.assign(out, { cell, cols, frames, span: span * (car.spec.bike ? 1.75 : 1), squash: Math.sin(tilt), length: car.spec.length, half: car.spec.halfWidth });
     },
     postFade: () => post.fade,
-    performanceTest: say => runTest(game, { renderer, scene, quality, post, key, resize, settings }, say),
+    performanceTest: (say, kind) => runTest(game, { renderer, scene, quality, post, resize, settings }, say, kind),
     /** Step up to the coin viewer at the overlook the car is parked at. */
     openViewer() { const n = game.parkedAt; if (n === null || n === undefined || !overlookModel) return false; const o = overlooks.get(n); return blink(() => { if (game.state !== 'drive' || game.parkedAt !== n) return; game.viewing = n; Object.assign(rig.viewer, { yaw: o.viewer.out + o.angle * 0.45, pitch: 0, fov: 16, held: 0, found: false, since: 0, lost: 0, point: 0, kind: null, x: o.viewer.x - origin.x, y: o.viewer.eye, z: o.viewer.z - origin.z }); game.setState('viewer'); }); },
     closeViewer() { return blink(() => { if (game.state !== 'viewer') return; game.setState('drive'); game.viewing = null; rig.reset(car.motion.yaw); }); }, nudgeViewer(dx, dy) { rig.viewer.yaw -= dx * rig.viewer.fov * 0.00022; rig.viewer.pitch -= dy * rig.viewer.fov * 0.00022; },
