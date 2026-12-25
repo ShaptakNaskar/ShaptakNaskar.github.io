@@ -19,7 +19,7 @@ export function SettingsDialog({ ref, settings: s, onChange, onTest }) {
           <Range label="Passing of time" value={s.timeFlow} max={6} step={0.5} show={v => v ? `${v} min per second`.replace('1 min per', '1 min per') : 'Stopped'} onChange={v => onChange({ timeFlow: v })} /></section>
         <section><h2>Picture</h2>
           <Choice label="Detail" name="quality" value={s.quality} options={[['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]} onChange={v => onChange({ quality: v }, true)} />
-          <label className="zd-row zd-check"><span>Lower resolution when frames drop</span><input type="checkbox" checked={s.adaptive} onChange={e => onChange({ adaptive: e.target.checked }, true)} /></label>
+          <label className="zd-row zd-check"><span>Adjust resolution to stay smooth</span><input type="checkbox" checked={s.adaptive} onChange={e => onChange({ adaptive: e.target.checked }, true)} /></label>
           <Range label="Brightness" value={s.brightness} min={0.7} max={1.4} onChange={v => onChange({ brightness: v })} />
           <Range label="Motion blur" value={s.motionBlur} onChange={v => onChange({ motionBlur: v })} /><Range label="Camera shake and tilt" value={s.cameraMotion} onChange={v => onChange({ cameraMotion: v })} />
           <Choice label="Performance" name="meter" value={s.meter} options={[['off', 'Hidden'], ['fps', 'Frame rate'], ['full', 'Everything']]} onChange={v => onChange({ meter: v })} />

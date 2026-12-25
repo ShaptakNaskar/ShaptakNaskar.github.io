@@ -373,3 +373,21 @@ test('the performance recorder counts frames honestly and names what made a dip'
   { const q = createRecorder(), at = { scale: 1, state: 'drive', built: 0, programs: 9, textures: 40 }; for (let i = 0; i < 200; i++) q.add(i === 100 || i === 151 ? 45 : 1000 / 60, calm, { ...at, programs: i >= 100 ? 11 : 9, built: i === 150 ? 1 : 0 }); assert.deepEqual(q.dips.map(d => d.by), ['2 new shaders', 'new road'], 'a stutter names what arrived with it, or just before'); } assert.ok(r.seconds.length >= 9 && r.seconds[0].fps >= 59 && r.seconds[0].fps <= 61); assert.equal(r.recent().length, 180);
   for (let i = 0; i < 60 * 700; i++) r.add(1000 / 60, calm, { scale: 1, state: 'drive', built: 0 }); assert.ok(r.seconds.length <= 600, 'the log must not grow for ever');
 });
+
+test('automatic resolution reacts to a steady 55, recovers when it can, and is not fooled', async () => {
+  const { createGovernor } = await import('./ZenDrive/governor.js');
+  // a made-up phone: a fixed part plus a part per pixel, never faster than its screen
+  const run = (g, secs, cost, start = 1) => { let scale = start, t = 0, changes = 0, low = start; while (t < secs * 1000) { const ms = cost(scale, t), to = g.step(ms, scale); t += ms; if (to !== scale) changes++; scale = to; low = Math.min(low, scale); } return { scale, changes, low, ms: cost(scale, t) }; }, load = (fixed, pixels) => s => Math.max(1000 / 60, fixed + pixels * s * s);
+  const near = run(createGovernor(), 30, load(9, 9.1)); assert.ok(near.scale < 1 && near.ms < 17.2, `55 fps is not good enough: ${JSON.stringify(near)}`);
+  const hot = run(createGovernor({ floor: 0.5 }), 30, load(11, 20)); assert.ok(hot.ms < 17.6 && hot.scale >= 0.5, `31 ms: ${JSON.stringify(hot)}`);
+  const g = createGovernor({ floor: 0.5 }), cool = run(g, 20, load(11, 20)), back = run(g, 400, load(4, 8), cool.scale); assert.equal(back.scale, 1, 'comes back once the phone has cooled');
+  const edge = run(createGovernor(), 600, load(9, 9.1)); assert.ok(edge.changes < 14, `does not hunt up and down: ${edge.changes} changes in ten minutes`);
+  const saver = run(createGovernor({ floor: 0.5 }), 40, () => 1000 / 30); assert.equal(saver.scale, 1, 'a screen held at 30 gets its pixels back');
+  let n = 0; const hitch = run(createGovernor(), 60, () => (++n % 200 === 0 ? 90 : 1000 / 60)); assert.equal(hitch.scale, 1, 'a hitch now and then is not a reason to blur');
+  assert.equal(run(createGovernor(), 60, () => 1000 / 120).scale, 1);
+});
+
+test('a fast phone screen is held to 60, and 60 and 90 Hz screens are left alone', async () => {
+  const { tooSoon } = await import('./ZenDrive/governor.js'), rate = hz => { let last = 0, n = 0; for (let i = 1; i <= hz * 10; i++) { const now = i * 1000 / hz; if (tooSoon(now - last)) continue; last = now; n++; } return Math.round(n / 10); };
+  assert.equal(rate(120), 60); assert.equal(rate(60), 60); assert.equal(rate(90), 90);
+});

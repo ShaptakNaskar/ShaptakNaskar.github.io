@@ -26,16 +26,21 @@ import { createRoad } from './sim/road.js';
 import { createTerrain, START_S } from './sim/terrain.js';
 import { createCar } from './sim/car.js';
 import { clamp, damp, lerp, smoothstep } from './sim/noise.js';
+import { createGovernor, tooSoon } from './governor.js';
 
 export const QUALITY = {
   low: { scale: 0.7, samples: 0, ao: false, shadow: 1024, grass: 0.45, view: 2200, texture: 512, blur: false },
   medium: { scale: 0.85, samples: 2, ao: true, shadow: 1536, grass: 0.7, view: 2800, texture: 1024, blur: true },
   high: { scale: 1, samples: 4, ao: true, shadow: 2048, grass: 1, view: 3200, texture: 1024, blur: true },
 };
+/** A phone, not a handheld or a tablet: small, and used with a finger. */
+const PHONE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 500;
+// Phones go without multisampling: it cost 10 to 16 % of a frame on real iPhones, and FXAA smooths edges anyway.
+const tier = name => { const q = QUALITY[name] ?? QUALITY.high; return PHONE ? { ...q, samples: 0 } : { ...q }; };
 const PARK = { lateral: 10.6, yaw: 0.10 };
 
 export async function createEngine(canvas, { settings, input, audio, onProgress, onError }) {
-  const quality = { ...QUALITY[settings.quality] ?? QUALITY.high };
+  const quality = tier(settings.quality);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: false, alpha: false });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping; renderer.info.autoReset = false; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
   let disposed = false; const cleanup = [() => renderer.dispose()];
@@ -70,6 +75,7 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
   function parkAt(s) { car.place(s, PARK.lateral, PARK.yaw); rig.reset(car.motion.yaw); }
   const blink = change => { if (sinking || (blinking && !blinking.done)) return false; blinking = { t: 0.18 * (1 - post.fade), done: false, change }; return true; };
   const resize = () => { const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, dpr = Math.min(devicePixelRatio || 1, 2), cap = Math.min(1, Math.sqrt(2.2e6 / (w * h * dpr * dpr))); renderer.setPixelRatio(1); renderer.setSize(Math.round(w * dpr), Math.round(h * dpr), false); post.samples = quality.samples; post.ao = quality.ao; post.mirror = quality.ao; post.setSize(w * dpr * cap * quality.scale * game.dynamicScale, h * dpr * cap * quality.scale * game.dynamicScale); camera.aspect = w / h; camera.updateProjectionMatrix(); post.cut(); };
+  const governor = game.governor = createGovernor({ floor: PHONE ? 0.5 : 0.6 }); game.phone = PHONE;
   game.dynamicScale = 1; game.recorder = createRecorder(); game.cost = { logic: 0, draw: 0, sound: 0, hud: 0 };
 
   buildWorld(settings.seed, settings.curves); parkAt(START_S); applyTime(settings.hour, true);
@@ -79,7 +85,7 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
   resize(); onProgress?.(0.9, 'Waiting for the light');
 
   const view = { x: 0, y: 0, z: 0, lights: 0, glow: 1, dash: 1, contact: 0.8, cockpit: false, clock: '' }, forward = new THREE.Vector3(), snap = new THREE.Vector3(), idleInput = { throttle: 0, brake: 0, steer: 0, handbrake: true };
-  let shoreClock = 1, last = performance.now(), envClock = 0, skyClock = 0, rebased = false, slow = 0, quick = 0, sinceScale = 0, raf = 0;
+  let shoreClock = 1, last = performance.now(), envClock = 0, skyClock = 0, rebased = false, raf = 0;
 
   function frame(dt) {
     U.uTime.value = (U.uTime.value + dt) % 3600;
@@ -144,15 +150,14 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
   }
 
   function adapt(ms) { // lower resolution before ever dropping frames
-    if (!settings.adaptive || game.testing || game.state === 'loading') return; sinceScale += ms; slow = ms > 18.4 ? slow + 1 : Math.max(0, slow - 0.5); quick = ms < 17.4 ? quick + 1 : 0;
-    if (slow > 24 && sinceScale > 1500 && game.dynamicScale > 0.6) { game.dynamicScale = Math.max(0.6, game.dynamicScale - 0.1); slow = quick = sinceScale = 0; resize(); }
-    void quick;
+    if (game.testing ? !game.governed : !settings.adaptive || game.state !== 'drive') return;
+    const to = governor.step(ms, game.dynamicScale); if (to !== game.dynamicScale) { game.dynamicScale = to; resize(); }
   }
   function loop(now) {
-    raf = requestAnimationFrame(loop); const ms = now - last; last = now; if (ms <= 0) return; const dt = Math.min(ms / 1000, 0.1); game.frameMs = ms; game.fps = damp(game.fps, 1000 / ms, 3, dt);
+    raf = requestAnimationFrame(loop); const ms = now - last; if (PHONE && tooSoon(ms)) return; last = now; if (ms <= 0) return; const dt = Math.min(ms / 1000, 0.1); game.frameMs = ms; game.fps = damp(game.fps, 1000 / ms, 3, dt);
     try {
       const a = performance.now(); input.update(dt); frame(dt); const b = performance.now(); audio?.update(dt, game, rig, U); const c = performance.now(); emit('frame', dt); const k = game.cost; k.logic = b - a - game.drawing; k.sound = c - b; k.hud = performance.now() - c;
-      game.recorder.add(ms, k, { scale: game.dynamicScale, state: game.state, built: game.built, programs: renderer.info.programs.length, textures: renderer.info.memory.textures }); adapt(ms);
+      game.recorder.add(ms, k, { scale: game.dynamicScale, state: game.testing ? 'test' : game.state, built: game.built, programs: renderer.info.programs.length, textures: renderer.info.memory.textures }); adapt(ms);
     } catch (error) { cancelAnimationFrame(raf); onError?.(error); }
   }
 
@@ -182,7 +187,7 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
     resetCar() { effects.clear(); const s = car.surface.s; traffic.makeRoom(s); car.place(s, 1.95); rig.reset(car.motion.yaw); post.cut(); emit('reset'); },
     home() { traffic.clear(); parkAt(START_S); while (world.update(car.motion.z, { ...span(), budget: 4 })); vegetation.rebase(); game.stats = { trip: 0, top: 0, time: 0 }; game.setHour(settings.hour); post.cut(); game.setState('menu'); },
     goTo(s, lateral = 1.95) { traffic.clear(); rain.cut(); car.place(s, lateral); rig.reset(car.motion.yaw); world.rebase(car.motion.x, car.motion.z); vegetation.rebase(); landmarks.rebase(); while (world.update(car.motion.z, { ...span(), budget: 4 })); vegetation.update(car.motion.x, car.motion.z, 0, 1, true); post.cut(); },
-    applySettings() { overlookModel?.setUnits(settings.units === 'mph'); Object.assign(quality, QUALITY[settings.quality] ?? QUALITY.high); rig.motionScale = settings.cameraMotion; car.transmission = settings.transmission; key.shadow.mapSize.set(quality.shadow, quality.shadow); key.shadow.map?.dispose(); key.shadow.map = null; vegetation.setQuality({ grass: quality.grass }); game.dynamicScale = 1; game.timeFlow = settings.timeFlow; resize(); },
+    applySettings() { overlookModel?.setUnits(settings.units === 'mph'); Object.assign(quality, tier(settings.quality)); governor.reset(); rig.motionScale = settings.cameraMotion; car.transmission = settings.transmission; key.shadow.mapSize.set(quality.shadow, quality.shadow); key.shadow.map?.dispose(); key.shadow.map = null; vegetation.setQuality({ grass: quality.grass }); game.dynamicScale = 1; game.timeFlow = settings.timeFlow; resize(); },
     rebuild(seed, curves) { buildWorld(seed, curves); parkAt(START_S); world.rebase(car.motion.x, car.motion.z); while (world.update(car.motion.z, { ...span(), budget: 4 })); vegetation.rebase(); landmarks.rebase(); post.cut(); },
     /** The real car as the HUD sees it: from behind and above, at 32 headings, in its current paint. */
     portrait(cell = 128, frames = 32, tilt = 0.66) {

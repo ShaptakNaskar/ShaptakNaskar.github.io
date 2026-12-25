@@ -105,6 +105,10 @@ Three things make its numbers trustworthy, each found the hard way: it reads an 
 graphics chip is done, it draws every frame several times so the chip cannot idle at a low speed, and it compares each
 effect only with its neighbours in time. "Nothing" is a control: if that line is not near zero, do not believe the rest.
 
+Automatic resolution is `governor.js`: whole seconds, not frames, decide; down below 57 fps, up a step after 20 good
+seconds, and twice as patient each time a step up fails. It gives pixels back if the screen is held at 30 (Low Power
+Mode). It is off during tests, except in the run called "Automatic".
+
 ## Phones
 
 The speed goes in the top left corner: top centre is where the road ahead and oncoming cars are. Upright, one band

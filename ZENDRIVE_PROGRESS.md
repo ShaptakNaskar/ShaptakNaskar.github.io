@@ -41,6 +41,23 @@ Asked for by players (2026-12-25), deferred, suggested order:
    (quick, 2 to 3 minutes) fixes the settings and covers Low, Medium and High at 90 and 230 km/h, straight and
    through bends (the car is carried along its lane, so it does not test drifting or crashing); the heat test (5
    minutes) times the same work every lap, since no browser gives a temperature. **Get both from the phone first.**
+   **Second reports** (2026-12-25, two iPhones, 390 and 402 wide; both all Halcyon, fixed settings):
+   - fps at 90 / 230 / 230 in bends. Phone A: Low 56 / 54 / 57, Medium 54 / 51 / 49, High 31 / 32 / 22, then Medium in
+     a storm 21. Phone B: Low 60 / 54 / 57, Medium 36 / 38 / 38, High 27 / 25 / 26, Medium in a storm 30.
+   - Heat test (B): the same work took 6.4 ms at first, 11.7 a lap later, about 14 from lap 3 on. Lap fps 36, then 32.
+   - Runs go Low, Medium, High, so later ones are also hotter; do not read the gaps as detail alone.
+   - No stutter had new road, shaders or textures with it, slow or fast. Speed itself costs 0 to 6 fps. So the
+     stutters look like an overloaded, hot graphics chip, not loading. The suspicion above was wrong.
+   - A quarter of the pixels saves about 40 %, land 14 to 23 %, MSAA 10 to 12 %, the rest little. Control 0 to 2 %.
+   - "played" and "stutters while playing" in B's second report are really the heat test before it. Fixed in report 3.
+   **Android** (2026-12-25, Adreno 660, 496 x 960 screen, frame times in steps of 8.3 ms so 120 Hz; heat test, Medium,
+   845 x 1632, old version, battery 21 %): 50 fps on lap 1, 32 to 34 on laps 6 to 8. Same work 22 ms, then 55.
+   - Unlike the iPhones, scripts matter: draw took 8.9 ms on lap 1 and about 19 on laps 6 to 8 (iPhones 1 to 6). About
+     340 draw calls; fewer calls is the thing to try. New road came with some hitches of 58 to 99 ms.
+   - Its count of 80 stutters was the list's limit, not a total. Report 3 counts them all.
+   - Phones with a 120 Hz screen are now held to 60 (`tooSoon` in `governor.js`).
+   Done since: `governor.js` (reacts under 57 fps, recovers, floor 0.5 on phones), no MSAA on phones, report 3 with
+   "Medium, again" and "Automatic" at the end. Next suspects: the land shader, then full-size half-float passes.
 2. Engine sounds from real recordings, with a free licence. (Songs are done.)
 3. Tunnel with echo, and a six-lane highway: planned together with Night City.
 
