@@ -1,0 +1,24 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { PAINTS } from '../gfx/carModel.js';
+import { TimeArc } from './TimeArc.jsx';
+
+const css = p => `rgb(${p.a.map(v => Math.round(255 * Math.min(1, v * 1.25) ** (1 / 2.2))).join(' ')})`;
+
+export function MainMenu({ game, settings, odometer, onDrive, onChange, onSettings, onLeave, onTick }) {
+  const first = useRef(null), [paint, setPaint] = useState(false), current = PAINTS.find(p => p.id === settings.paint);
+  useEffect(() => { first.current?.focus({ preventScroll: true }); }, []);
+  return (
+    <section className="zd-panel zd-menu" aria-label="Main menu">
+      <header><h1>zendrive <sup>beta</sup></h1><p>Somewhere to go. Nothing to chase.</p></header>
+      <nav>
+        <button type="button" ref={first} className="zd-primary" onClick={onDrive}>Drive</button>
+        <button type="button" aria-expanded={paint} onClick={() => { setPaint(v => !v); onTick(); game.showShot(paint ? 1 : 0); }}>Paint <small>{current.name}</small></button>
+        {paint && <div className="zd-paints" role="group" aria-label="Paint colour">{PAINTS.map(p => <button key={p.id} type="button" aria-pressed={p.id === settings.paint} aria-label={p.name} title={p.name} style={{ '--c': css(p) }} onClick={() => { onChange({ paint: p.id }); onTick(); }} />)}</div>}
+        <button type="button" onClick={onSettings}>Settings</button>
+        <button type="button" onClick={onLeave}>Leave</button>
+      </nav>
+      <TimeArc game={game} hour={settings.hour} onChange={hour => onChange({ hour })} />
+      {odometer > 100 && <p className="zd-odo">{(odometer / 1000).toFixed(1)} km driven so far</p>}
+    </section>
+  );
+}

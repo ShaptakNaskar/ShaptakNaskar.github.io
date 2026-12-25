@@ -1,0 +1,28 @@
+import React from 'react';
+
+const Range = ({ label, value, onChange, min = 0, max = 1, step = 0.05, show = v => `${Math.round(v * 100)}%` }) => <label className="zd-row"><span>{label}</span><input type="range" {...{ min, max, step, value }} aria-valuetext={show(value)} onChange={e => onChange(+e.target.value)} onInput={e => onChange(+e.target.value)} /><output>{show(value)}</output></label>;
+const Choice = ({ label, name, value, options, onChange, note }) => <fieldset className="zd-row"><legend>{label}</legend><div>{options.map(([v, t]) => <label key={v}><input type="radio" name={name} checked={value === v} onChange={() => onChange(v)} /><span>{t}</span></label>)}</div>{note && <small>{note}</small>}</fieldset>;
+
+export function SettingsDialog({ ref, settings: s, onChange }) {
+  return (
+    <dialog ref={ref} className="zd-settings" aria-labelledby="zd-settings-title" closedby="any">
+      <header><h1 id="zd-settings-title">Settings</h1><form method="dialog"><button autoFocus>Done</button></form></header>
+      <div className="zd-settings-body">
+        <section><h2>Drive</h2>
+          <Choice label="Road" name="curves" value={s.curves} options={[['easy', 'Sweeping'], ['normal', 'Mixed'], ['windy', 'Twisty']]} onChange={v => onChange({ curves: v })} note="Changing the road starts you back at the overlook." />
+          <Choice label="Gearbox" name="gearbox" value={s.transmission} options={[['automatic', 'Automatic'], ['manual', 'Manual']]} onChange={v => onChange({ transmission: v })} note={s.transmission === 'manual' ? 'Shift with Q and E, or the shoulder buttons.' : null} />
+          <Choice label="Speed in" name="units" value={s.units} options={[['kmh', 'km/h'], ['mph', 'mph']]} onChange={v => onChange({ units: v })} />
+          <Range label="Passing of time" value={s.timeFlow} max={6} step={0.5} show={v => v ? `${v} min per second`.replace('1 min per', '1 min per') : 'Stopped'} onChange={v => onChange({ timeFlow: v })} /></section>
+        <section><h2>Picture</h2>
+          <Choice label="Detail" name="quality" value={s.quality} options={[['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]} onChange={v => onChange({ quality: v }, true)} />
+          <label className="zd-row zd-check"><span>Lower resolution when frames drop</span><input type="checkbox" checked={s.adaptive} onChange={e => onChange({ adaptive: e.target.checked }, true)} /></label>
+          <Range label="Brightness" value={s.brightness} min={0.7} max={1.4} onChange={v => onChange({ brightness: v })} />
+          <Range label="Motion blur" value={s.motionBlur} onChange={v => onChange({ motionBlur: v })} /><Range label="Camera shake and tilt" value={s.cameraMotion} onChange={v => onChange({ cameraMotion: v })} /></section>
+        <section><h2>Sound</h2>
+          <Range label="Overall" value={s.master} onChange={v => onChange({ master: v })} /><Range label="Car" value={s.effects} onChange={v => onChange({ effects: v })} /><Range label="Coast" value={s.ambience} onChange={v => onChange({ ambience: v })} /><Range label="Music" value={s.music} onChange={v => onChange({ music: v })} /></section>
+        <section className="zd-keys"><h2>Controls</h2><dl>{[['W S A D or arrows', 'Drive'], ['Space', 'Drift: tap it while steering'], ['C', 'Camera'], ['B', 'Look back'], ['K', 'Cruise'], ['L', 'Headlights'], ['P', 'Photo'], ['R', 'Back on the road'], ['H', 'Hide the road strip']].map(([k, t]) => <div key={k}><dt>{k}</dt><dd>{t}</dd></div>)}</dl>
+          <p className="zd-credit">Car based on “Car Concept” by Eric Chadwick and Unity Fan, CC BY 4.0, modified. Ground textures from Poly Haven (CC0). Trees grown with ez-tree (MIT). Type: Overpass (OFL).</p></section>
+      </div>
+    </dialog>
+  );
+}

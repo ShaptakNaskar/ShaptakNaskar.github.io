@@ -7,6 +7,15 @@ import LeaderboardModal from './LeaderboardModal';
 
 const games = [
     {
+        id: 'zendrive',
+        name: 'ZenDrive (beta)',
+        description: 'An open coast road, a fast car and any hour of the day you like',
+        gradient: 'from-amber-400 to-rose-700',
+        Icon: Gauge,
+        path: '/games/zendrive',
+        hasLeaderboard: false
+    },
+    {
         id: 'paddles',
         name: 'Paddles',
         description: 'Classic paddle game with increasing difficulty',
@@ -168,13 +177,13 @@ function Games() {
                                     Play Now
                                     <span className="group-hover:translate-x-1 transition-transform">→</span>
                                 </span>
-                                <button
+                                {game.hasLeaderboard !== false && <button
                                     onClick={(e) => openLeaderboard(game.id, e)}
                                     className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-primary/20 text-gray-400 hover:text-primary transition-all text-xs font-medium"
                                 >
                                     <Trophy size={14} />
                                     <span className="hidden sm:inline">Leaderboard</span>
-                                </button>
+                                </button>}
                             </div>
                         </Link>
                     </motion.div>

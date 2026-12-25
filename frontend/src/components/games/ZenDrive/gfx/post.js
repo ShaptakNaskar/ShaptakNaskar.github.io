@@ -1,0 +1,118 @@
+// HDR image pipeline: ambient occlusion, distance haze, motion blur, bloom,
+// filmic tone mapping, then antialiased sharpening to the screen.
+import * as THREE from 'three';
+import { U, SAFE_STEP, COMMON, SKY_LOOKUP, fullscreen, pass } from './shared.js';
+
+const HEAD = 'precision highp float; in vec2 vUv; out vec4 o;\n' + SAFE_STEP;
+const DEPTH = `uniform sampler2D tDepth; uniform mat4 uInvProj,uInvView; uniform vec2 uNF;
+float lin(float d){return uNF.x*uNF.y/(uNF.y-d*(uNF.y-uNF.x));}
+vec3 viewPos(vec2 uv){float d=texture(tDepth,uv).r;vec4 p=uInvProj*vec4(vec3(uv,d)*2.-1.,1.);return p.xyz/p.w;}`;
+
+const AO = `${HEAD}${DEPTH} uniform vec2 uPx; uniform float uProj,uFrame;
+void main(){float dz=texture(tDepth,vUv).r;if(dz>=.99999){o=vec4(1.);return;}vec3 p=viewPos(vUv);if(-p.z>220.){o=vec4(1.);return;}
+ vec3 dx=viewPos(vUv+vec2(uPx.x,0.))-p,dx2=p-viewPos(vUv-vec2(uPx.x,0.)),dy=viewPos(vUv+vec2(0.,uPx.y))-p,dy2=p-viewPos(vUv-vec2(0.,uPx.y));
+ vec3 n=normalize(cross(abs(dx.z)<abs(dx2.z)?dx:dx2,abs(dy.z)<abs(dy2.z)?dy:dy2));
+ float r=mix(.55,2.2,smoothstep(6.,60.,-p.z)),rs=clamp(r*uProj/-p.z,.004,.10);float ign=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+ float occ=0.;for(int i=0;i<10;i++){float a=(float(i)+ign)*2.39996,q=sqrt((float(i)+.5+ign*.4)/10.);vec2 s=vUv+vec2(cos(a),sin(a)*uPx.y/uPx.x)*q*rs;vec3 v=viewPos(s)-p;float l=dot(v,v);occ+=max(0.,dot(v,n)-.012*-p.z*.12-.012)/(l+.04)*smoothstep(r*r*2.2,0.,l);}
+ o=vec4(clamp(1.-occ*r*.34,0.,1.));}`;
+
+const COMP = `${HEAD}${COMMON}${SKY_LOOKUP}${DEPTH} uniform sampler2D tColor,tAO; uniform vec2 uPx; uniform vec3 uCam; uniform float uAO,uFog; uniform vec3 uBeamPos,uBeamDir; uniform float uBeam;
+void main(){vec4 c=texture(tColor,vUv);float d=texture(tDepth,vUv).r;
+ vec4 vp=uInvProj*vec4(vec3(vUv,d)*2.-1.,1.);vec3 v=vp.xyz/vp.w;vec3 dir=normalize((uInvView*vec4(v,0.)).xyz);float dist=length(v);
+ if(d<.999999){
+  if(uAO>.5){float z=lin(d),s=0.,w=0.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 q=vUv+vec2(x,y)*uPx*2.;float zz=lin(texture(tDepth,q).r),k=1./(1.+abs(zz-z)*8./max(z*.08,.3));s+=texture(tAO,q).r*k;w+=k;}float ao=s/w;ao=mix(ao,1.,smoothstep(120.,210.,dist));float lum=dot(c.rgb,vec3(.3,.6,.1));c.rgb*=mix(mix(vec3(ao*ao*.65+ao*.35),vec3(ao),.4),vec3(1.),smoothstep(1.2,6.,lum)*.6);}
+  // Aerial perspective: exponential height haze, tinted by the sky behind it.
+  float y0=uCam.y,y1=uCam.y+dir.y*dist,H=95.;float dn=.00019*uFog;float k=abs(y1-y0)<.5?exp(-y0/H):H*(exp(-y0/H)-exp(-y1/H))/(y1-y0);
+  float od=dist*(dn*k+.000034*uHaze);vec3 T=exp(-od*vec3(.80,1.,1.34));
+  vec3 h=skyLookup(normalize(vec3(dir.x,max(dir.y,.0)+.018,dir.z)));float mu=max(dot(dir,uSunDir),0.);vec3 glow=uSunColor*(pow(mu,9.)*.045+pow(mu,60.)*.10);
+  c.rgb=c.rgb*T+(h*.92+glow)*(1.-T);
+ }
+ // The lighthouse beam, integrated analytically through sea haze.
+ if(uBeam>0.){vec3 w0=uCam-uBeamPos;float b=dot(dir,uBeamDir),dd=dot(w0,dir),e=dot(w0,uBeamDir),den=1.-b*b;float s=clamp((b*e-dd)/max(den,1e-4),0.,min(dist,4000.)),t=clamp(dot(uCam+dir*s-uBeamPos,uBeamDir),0.,2600.);float q=length(uCam+dir*s-uBeamPos-uBeamDir*t),r=1.1+t*.028;float g=exp(-q*q/(r*r))*r/sqrt(max(den,.02))/(1.+t*.05)/(1.+t*.0016*t*.02);c.rgb+=vec3(1.,.86,.62)*g*uBeam;}
+ o=c;}`;
+
+const BLUR = `${HEAD}${DEPTH} uniform sampler2D tColor; uniform mat4 uPrev; uniform float uAmount;
+void main(){vec4 c=texture(tColor,vUv);float d=texture(tDepth,vUv).r;vec4 v=uInvProj*vec4(vec3(vUv,d)*2.-1.,1.);vec4 w=uInvView*vec4(v.xyz/v.w,1.);vec4 p=uPrev*w;
+ vec2 vel=(vUv-(p.xy/p.w*.5+.5))*uAmount*c.a;float l=length(vel);vel*=min(1.,.055/max(l,1e-5));if(l<.0012){o=c;return;}
+ float n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));vec3 s=c.rgb;float k=1.;for(int i=0;i<9;i++){float t=(float(i)+n)/9.-.5;vec4 q=texture(tColor,vUv+vel*t);s+=q.rgb*q.a;k+=q.a;}o=vec4(s/k,c.a);}`;
+
+const DOWN = `${HEAD} uniform sampler2D tColor; uniform vec2 uPx; uniform float uFirst;
+vec3 s(float x,float y){vec3 c=texture(tColor,vUv+vec2(x,y)*uPx).rgb;return uFirst>.5?min(c,vec3(60.)):c;}
+void main(){vec3 a=s(-2.,2.),b=s(0.,2.),c=s(2.,2.),d=s(-2.,0.),e=s(0.,0.),f=s(2.,0.),g=s(-2.,-2.),h=s(0.,-2.),i=s(2.,-2.),j=s(-1.,1.),k=s(1.,1.),l=s(-1.,-1.),m=s(1.,-1.);
+ if(uFirst>.5){vec3 q0=(j+k+l+m)*.25;float w=1./(1.+max(q0.r,max(q0.g,q0.b))*.12);o=vec4((e*.125+(a+c+g+i)*.03125+(b+d+f+h)*.0625+(j+k+l+m)*.125)*w,1.);}
+ else o=vec4(e*.125+(a+c+g+i)*.03125+(b+d+f+h)*.0625+(j+k+l+m)*.125,1.);}`;
+const UP = `${HEAD} uniform sampler2D tColor; uniform vec2 uPx; uniform float uGain;
+vec3 s(float x,float y){return texture(tColor,vUv+vec2(x,y)*uPx).rgb;}
+void main(){o=vec4((s(0.,0.)*4.+(s(-1.,0.)+s(1.,0.)+s(0.,1.)+s(0.,-1.))*2.+s(-1.,1.)+s(1.,1.)+s(-1.,-1.)+s(1.,-1.))/16.*uGain,1.);}`;
+
+const FINAL = `${HEAD} uniform sampler2D tColor,tBloom; uniform float uExposure,uBloom,uTime,uVignette,uNight,uWarm,uFade; uniform vec2 uPx;
+const mat3 IN=mat3(.842479062253094,.0423282422610123,.0423756549057051,.0784335999999992,.878468636469772,.0784336,.0792237451477643,.0791661274605434,.879142973793104);
+const mat3 OUT=mat3(1.19687900512017,-.0528968517574562,-.0529716355144438,-.0980208811401368,1.15190312990417,-.0980434501171241,-.0990297440797205,-.0989611768448433,1.15107367264116);
+vec3 curve(vec3 x){vec3 a=x*x,b=a*a;return 15.5*b*a-40.14*b*x+31.96*b-6.868*a*x+.4298*a+.1191*x-.00232;}
+vec3 agx(vec3 v){v=IN*max(v,0.);v=clamp(log2(max(v,1e-10)),-12.47393,4.026069);return curve((v+12.47393)/16.5);}
+void main(){vec3 c=texture(tColor,vUv).rgb;vec3 b=texture(tBloom,vUv).rgb;c=mix(c,b,uBloom);
+ c*=uExposure;vec2 q=vUv-.5;c*=mix(1.,smoothstep(.95,.22,length(q*vec2(1.,.82))),uVignette);
+ vec3 a=agx(c);
+ // Look: a print-film shape. Cool shadows, warm highlights, more punch than stock AgX.
+ float l=dot(a,vec3(.2126,.7152,.0722));vec3 off=mix(vec3(-.006,.0,.012),vec3(-.004,.002,.016),uNight);a=pow(max(a+off*(1.-l),0.),mix(vec3(1.28),vec3(1.20),uNight));l=dot(a,vec3(.2126,.7152,.0722));
+ a=l+(a-l)*mix(1.34,1.12,uNight);a*=mix(vec3(1.),vec3(1.035,1.,.955),smoothstep(.35,.95,l)*uWarm);
+ a=pow(clamp(OUT*a,0.,1.),vec3(2.2));a=mix(a*12.92,1.055*pow(max(a,1e-5),vec3(1./2.4))-.055,step(.0031308,a));
+ float g=fract(52.9829189*fract(dot(gl_FragCoord.xy+fract(uTime)*61.,vec2(.06711056,.00583715))))-.5;a+=g*(.014+.012*uNight)*(1.-l*.6);a*=uFade;
+ o=vec4(a,dot(a,vec3(.299,.587,.114)));}`;
+
+// FXAA (quality 12-ish) followed by contrast-adaptive sharpening; also upscales.
+const SCREEN = `${HEAD} uniform sampler2D tColor; uniform vec2 uPx; uniform float uSharp;
+void main(){vec4 m=texture(tColor,vUv);float n=textureOffset(tColor,vUv,ivec2(0,1)).a,s=textureOffset(tColor,vUv,ivec2(0,-1)).a,e=textureOffset(tColor,vUv,ivec2(1,0)).a,w=textureOffset(tColor,vUv,ivec2(-1,0)).a;
+ float hi=max(m.a,max(max(n,s),max(e,w))),lo=min(m.a,min(min(n,s),min(e,w))),r=hi-lo;vec3 c=m.rgb;
+ if(r>max(.045,hi*.11)){float nw=textureOffset(tColor,vUv,ivec2(-1,1)).a,ne=textureOffset(tColor,vUv,ivec2(1,1)).a,sw=textureOffset(tColor,vUv,ivec2(-1,-1)).a,se=textureOffset(tColor,vUv,ivec2(1,-1)).a;
+  vec2 dir=vec2(-((nw+ne)-(sw+se)),((nw+sw)-(ne+se)));float red=max((nw+ne+sw+se)*.03125,.0078125),rc=1./(min(abs(dir.x),abs(dir.y))+red);dir=clamp(dir*rc,-8.,8.)*uPx;
+  vec3 a=.5*(texture(tColor,vUv+dir*(-1./6.)).rgb+texture(tColor,vUv+dir/6.).rgb);vec3 b=a*.5+.25*(texture(tColor,vUv-dir*.5).rgb+texture(tColor,vUv+dir*.5).rgb);float lb=dot(b,vec3(.299,.587,.114));c=(lb<lo||lb>hi)?a:b;}
+ else{vec3 N=textureOffset(tColor,vUv,ivec2(0,1)).rgb,S=textureOffset(tColor,vUv,ivec2(0,-1)).rgb,E=textureOffset(tColor,vUv,ivec2(1,0)).rgb,W=textureOffset(tColor,vUv,ivec2(-1,0)).rgb;float k=-uSharp*sqrt(clamp(min(lo,1.-hi)/max(hi,1e-3),0.,1.))*.2;c=clamp((c+(N+S+E+W)*k)/(1.+4.*k),0.,1.);}
+ o=vec4(c,1.);}`;
+
+const MIPS = 6;
+export function createPost(renderer) {
+  const HF = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
+  let scene, half, comp, blur, ldr; const down = [], up = [];
+  const v2 = () => ({ value: new THREE.Vector2() }), tex = () => ({ value: null });
+  const depth = { tDepth: tex(), uInvProj: { value: new THREE.Matrix4() }, uInvView: { value: new THREE.Matrix4() }, uNF: v2() };
+  const ao = pass(AO, { ...depth, uPx: v2(), uProj: { value: 1 }, uFrame: { value: 0 } });
+  const compP = pass(COMP, { ...U, ...depth, tColor: tex(), tAO: tex(), uPx: v2(), uCam: { value: new THREE.Vector3() }, uAO: { value: 1 }, uFog: { value: 1 }, uBeamPos: { value: new THREE.Vector3() }, uBeamDir: { value: new THREE.Vector3(1, 0, 0) }, uBeam: { value: 0 } });
+  const blurP = pass(BLUR, { ...depth, tColor: tex(), uPrev: { value: new THREE.Matrix4() }, uAmount: { value: 0.5 } });
+  const downP = pass(DOWN, { tColor: tex(), uPx: v2(), uFirst: { value: 0 } });
+  const upP = pass(UP, { tColor: tex(), uPx: v2(), uGain: { value: 1 } }, { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, transparent: true });
+  const finalP = pass(FINAL, { tColor: tex(), tBloom: tex(), uExposure: { value: 1 }, uBloom: { value: 0.05 }, uTime: U.uTime, uVignette: { value: 0.5 }, uNight: U.uNight, uWarm: { value: 1 }, uFade: { value: 1 }, uPx: v2() });
+  const screenP = pass(SCREEN, { tColor: tex(), uPx: v2(), uSharp: { value: 0.7 } });
+  const state = { ao: true, motionBlur: 0.5, exposure: 1, bloom: 0.055, vignette: 0.45, fade: 1, samples: 4, uniforms: compP.uniforms };
+  const disposeAll = () => { for (const t of [scene, half, comp, blur, ldr, ...down, ...up]) { t?.depthTexture?.dispose(); t?.dispose(); } down.length = up.length = 0; };
+  function setSize(w, h) {
+    disposeAll(); w = Math.max(16, Math.round(w)); h = Math.max(16, Math.round(h));
+    scene = new THREE.WebGLRenderTarget(w, h, { ...HF, depthBuffer: true, samples: state.samples });
+    scene.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
+    half = new THREE.WebGLRenderTarget(w >> 1, h >> 1, { format: THREE.RedFormat, type: THREE.UnsignedByteType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    comp = new THREE.WebGLRenderTarget(w, h, HF); blur = new THREE.WebGLRenderTarget(w, h, HF);
+    ldr = new THREE.WebGLRenderTarget(w, h, { type: THREE.UnsignedByteType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    let a = w >> 1, b = h >> 1; for (let i = 0; i < MIPS; i++) { down.push(new THREE.WebGLRenderTarget(Math.max(1, a), Math.max(1, b), HF)); a >>= 1; b >>= 1; }
+    state.width = w; state.height = h;
+  }
+  const prev = new THREE.Matrix4(), vp = new THREE.Matrix4(); let primed = false;
+  /** Call when the origin or camera jumps so nothing smears across the cut. */
+  const cut = () => { primed = false; };
+  function render(world, camera, dt) {
+    const w = state.width, h = state.height;
+    renderer.setRenderTarget(scene); renderer.clear(); renderer.render(world, camera);
+    depth.tDepth.value = scene.depthTexture; depth.uInvProj.value.copy(camera.projectionMatrixInverse); depth.uInvView.value.copy(camera.matrixWorld); depth.uNF.value.set(camera.near, camera.far);
+    if (state.ao) { ao.uniforms.uPx.value.set(1 / w, 1 / h); ao.uniforms.uProj.value = camera.projectionMatrix.elements[0] * 0.5; fullscreen(renderer, ao, half); }
+    const c = compP.uniforms; c.tColor.value = scene.texture; c.tAO.value = half.texture; c.uAO.value = state.ao ? 1 : 0; c.uPx.value.set(1 / w, 1 / h); c.uCam.value.setFromMatrixPosition(camera.matrixWorld);
+    fullscreen(renderer, compP, comp); let src = comp;
+    vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    if (state.motionBlur > 0 && primed) { const b = blurP.uniforms; b.tColor.value = comp.texture; b.uPrev.value.copy(prev); b.uAmount.value = state.motionBlur * Math.min(2, (1 / 60) / Math.max(dt, 1e-3)); fullscreen(renderer, blurP, blur); src = blur; }
+    prev.copy(vp); primed = true;
+    let from = src; for (let i = 0; i < MIPS; i++) { downP.uniforms.tColor.value = from.texture; downP.uniforms.uPx.value.set(1 / from.width, 1 / from.height); downP.uniforms.uFirst.value = i ? 0 : 1; fullscreen(renderer, downP, down[i]); from = down[i]; }
+    for (let i = MIPS - 1; i > 0; i--) { upP.uniforms.tColor.value = down[i].texture; upP.uniforms.uPx.value.set(1 / down[i].width, 1 / down[i].height); upP.uniforms.uGain.value = 1; fullscreen(renderer, upP, down[i - 1]); }
+    const f = finalP.uniforms; f.tColor.value = src.texture; f.tBloom.value = down[0].texture; f.uExposure.value = state.exposure; f.uBloom.value = state.bloom / 2; f.uVignette.value = state.vignette; f.uFade.value = state.fade; fullscreen(renderer, finalP, ldr);
+    screenP.uniforms.tColor.value = ldr.texture; screenP.uniforms.uPx.value.set(1 / w, 1 / h); fullscreen(renderer, screenP, null);
+  }
+  const dispose = () => { disposeAll(); [ao, compP, blurP, downP, upP, finalP, screenP].forEach(m => m.dispose()); };
+  return Object.assign(state, { setSize, render, cut, dispose });
+}

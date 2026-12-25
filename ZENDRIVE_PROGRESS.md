@@ -1,3 +1,17 @@
+# ZenDrive rebuild (from 2026-12-25)
+
+The game was rebuilt from scratch on branch `zendrive-premium`. See
+`frontend/src/components/games/ZenDrive/README.md`. Everything below the line is the log of the
+original prototype, kept for history. An untouched copy of its last version is in
+`~/Projects/zendrive-legacy`.
+
+- Gate 1 (released as a public beta 2026-12-25): coast, one car, any hour, free drive, photo mode.
+- Gate 2: other vehicles and landscapes, weather, traffic, races and leaderboard, journal,
+  shared odometer, key bindings.
+- Gate 3: sweep every combination.
+
+---
+
 # ZenDrive — Implementation Progress
 
 > Gitignored working log. Updated after every sprint. Source of truth for "where are we"

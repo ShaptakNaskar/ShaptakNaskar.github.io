@@ -1,0 +1,13 @@
+<!doctype html><style>html,body{margin:0;height:100%;background:#000}canvas{width:100vw;height:100vh;display:block}</style><canvas id=c></canvas><script type=module>
+import { createEngine } from '/src/components/games/ZenDrive/engine.js';
+const q=new URLSearchParams(location.search);
+const settings={quality:q.get('q')||'high',paint:q.get('paint')||'signal',hour:+(q.get('h')||17.2),timeFlow:0,seed:+(q.get('seed')||7),curves:q.get('curves')||'normal',transmission:'automatic',cameraMotion:1,brightness:1,motionBlur:1,adaptive:false};
+const input={state:{throttle:0,brake:0,steer:0,handbrake:false},update(){},rumble(){}};
+try{const g=await createEngine(document.getElementById('c'),{settings,input,onError:e=>console.error('ENGINE',e.stack)});window.g=g;window.input=input;const sh=await import("/src/components/games/ZenDrive/gfx/shared.js");window.U=sh.U;
+ if(q.get('s')){g.goTo(+q.get('s'));g.state='drive';g.rig.mode=q.get('cam')||'chase';g.rig.blend=1;} if(q.get('shot')){g.rig.shot=+q.get('shot')}
+ const v=+(q.get('v')||0)/3.6;if(v){g.car.motion.vx=Math.sin(g.car.motion.yaw)*v;g.car.motion.vz=Math.cos(g.car.motion.yaw)*v;}
+ if(q.get('auto'))g.on((t)=>{if(t!=='frame')return;const f=g.car.surface,a=g.road.at(f.s+Math.max(10,g.car.motion.speed*0.75)),dx=a.x-Math.cos(a.heading)*1.95-g.car.motion.x,dz=a.z+Math.sin(a.heading)*1.95-g.car.motion.z,want=Math.atan2(dx,dz),e=Math.atan2(Math.sin(want-g.car.motion.yaw),Math.cos(want-g.car.motion.yaw));input.state.steer=Math.max(-1,Math.min(1,-e*4));input.state.throttle=g.car.motion.speed*3.6<+q.get('auto')?1:0;input.state.brake=g.car.motion.speed*3.6>+q.get('auto')+15?.6:0});
+ const hud=q.get('hud');if(hud){await import('/node_modules/@fontsource-variable/overpass/index.css');await document.fonts.load("800 90px 'Overpass Variable'");const{createHudModel}=await import('/src/components/games/ZenDrive/ui/hudModel.js'),L=await import('/src/components/games/ZenDrive/ui/hudRoad.js'),h=window.h=createHudModel(),c=document.createElement('canvas');c.id='hud';document.body.append(c);const sprite=g.portrait(),draw=L.createRoadHud(),k=innerHeight*.45/L.BOX.h;c.style.cssText=`position:fixed;right:1.5vw;bottom:0;width:${L.BOX.w*k}px;height:${L.BOX.h*k}px`;c.width=L.BOX.w*k*1.5;c.height=L.BOX.h*k*1.5;const x=c.getContext('2d');
+  g.on((t,d)=>{if(t==='impact')h.hit(d,1);if(t!=='frame')return;h.update(d,g);window.pose?.(h);x.setTransform(c.width/L.BOX.w,0,0,c.height/L.BOX.h,0,0);draw(x,h,{car:sprite})})}
+ g.run();window.ready=1}catch(e){console.error('BOOT',e.stack)}
+</script>

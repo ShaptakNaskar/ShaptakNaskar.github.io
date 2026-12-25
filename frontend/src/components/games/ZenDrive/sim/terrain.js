@@ -1,0 +1,151 @@
+// Coastal terrain as a pure function of (x, z): mountains inland on the left,
+// the road on a shelf, cliffs, coves and sea stacks on the right.
+import { clamp, createNoise, hash2, lerp, smoothstep } from './noise.js';
+import { HALF_WIDTH } from './road.js';
+
+export const SEA_LEVEL = 0;
+const STACK_CELL = 120;
+
+export function createTerrain(road, seed = 1) {
+  const { noise, fbm, ridged } = createNoise(seed + 1234);
+  const { fbm: fbm2 } = createNoise(seed + 991);
+  const stackFrame = {}, zFrame = {}, near = {}, pull = {};
+  const viewpoints = new Map(), lights = new Map();
+
+  /** Scenic pull-offs on the sea side, roughly every 4 km (index 0 is the start). */
+  function viewpoint(n) {
+    let v = viewpoints.get(n);
+    if (!v) { v = { s: n === 0 ? START_S : START_S + n * 4200 + (hash2(n, 5, seed) - 0.5) * 1400 }; viewpoints.set(n, v); }
+    return v;
+  }
+  function pulloff(s) {
+    const n = Math.round((s - START_S) / 4200);
+    let best = 0;
+    for (let k = n - 1; k <= n + 1; k++) {
+      if (k < 0) continue;
+      best = Math.max(best, 1 - smoothstep(20, 46, Math.abs(s - viewpoint(k).s)));
+    }
+    return best;
+  }
+
+  /** Distance from the road's centre to the cliff edge. */
+  function shoreline(z, pullAmount) {
+    const n = 0.5 + 0.5 * noise(z / 460, 1.7);
+    const cove = smoothstep(0.35, 0.75, noise(z / 900, 40.2)); // wide coves with a beach
+    return Math.max(18 + 38 * n * n + 6 * noise(z / 70, 9.1) + 60 * cove, 17 + pullAmount * 17);
+  }
+
+  /** A lighthouse stands on its own rock offshore every 6.4 km or so. */
+  function lighthouse(n) {
+    let l = lights.get(n);
+    if (!l) {
+      const at = START_S + 760 + n * 6400, f = road.at(at, {}), off = 215 + 60 * hash2(n, 9, seed);
+      l = { x: f.x - Math.cos(f.heading) * off, z: f.z + Math.sin(f.heading) * off, s: at, y: 15 }; lights.set(n, l);
+    }
+    return l;
+  }
+
+  function stacks(x, z) {
+    const n = Math.max(0, Math.round((road.sAtZ(z) - START_S - 760) / 6400)), light = lighthouse(n);
+    const ld = Math.hypot(x - light.x, z - light.z);
+    if (ld < 90) return lerp(-14, light.y + (ld < 11 ? 0 : 2.2 * noise(x / 9, z / 9) * smoothstep(11, 20, ld)), 1 - smoothstep(20, 50, ld * (1 + 0.22 * noise(x / 15, z / 15))));
+    const nearView = Math.abs(z - road.at(viewpoint(Math.max(0, Math.round((road.sAtZ(z) - START_S) / 4200))).s, stackFrame).z);
+    if (nearView < 210) return -100; // keep the view from the pull-offs open
+    const ci = Math.floor(x / STACK_CELL), cj = Math.floor(z / STACK_CELL);
+    let h = -100;
+    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
+      if (hash2(i, j, seed + 3) > 0.2) continue;
+      const cx = (i + 0.2 + 0.6 * hash2(i, j, 11)) * STACK_CELL, cz = (j + 0.2 + 0.6 * hash2(i, j, 12)) * STACK_CELL;
+      const size = hash2(i, j, 13), radius = 21 + 26 * size * size, top = 5 + 26 * hash2(i, j, 14) * (0.4 + size);
+      const d = Math.hypot((x - cx) * (0.6 + 0.4 * hash2(i, j, 15)), z - cz) * (1 + 0.45 * noise(x / 24 + i, z / 24 + j) + 0.15 * noise(x / 9, z / 9));
+      h = Math.max(h, lerp(-14, top * (1 + 0.45 * noise(x / 31 + 9, z / 31)) + 2 * noise(x / 9, z / 9), 1 - smoothstep(radius * 0.66, radius * 1.15, d)));
+    }
+    return h;
+  }
+
+  /** Land shape ignoring the road's own cut and fill. q: metres seaward of the road. */
+  function natural(x, z, frame, q, pullAmount) {
+    if (q > 0) {
+      const edge = shoreline(z, pullAmount);
+      const plateau = frame.y - 0.035 * q + 1.7 * fbm(x / 32, z / 32, 3) * smoothstep(8, 26, q);
+      if (q < edge - 6) return plateau;
+      const cove = smoothstep(0.35, 0.75, noise(z / 900, 40.2));
+      const run = lerp(20 + 16 * (0.5 + 0.5 * noise(z / 120, 77)), 95, cove);
+      const t = (q - edge + 6 + 5 * fbm(x / 17, z / 17, 2)) / run;
+      const drop = lerp(smoothstep(0, 1, t), clamp(t, 0, 1) ** 0.6, 0.35);
+      // Ledges give the cliff faces strata instead of a smooth ramp.
+      const ledge = 2.6 * noise(x / 21 + z / 34, drop * 5) * Math.sin(Math.PI * clamp(t, 0, 1));
+      const seabed = -3 - 11 * smoothstep(edge + run * 0.7, edge + run + 170, q);
+      let h = lerp(plateau, seabed + 1.4 * fbm(x / 26, z / 26, 2), drop) + ledge;
+      const out = smoothstep(edge + run + 22, edge + run + 70, q) * (1 - smoothstep(420, 520, q));
+      if (out > 0) h = Math.max(h, lerp(-14, stacks(x, z), out));
+      return h;
+    }
+    const u = -q, D = x - frame.baseline;
+    const far = lerp(u, Math.max(u * 0.5, D), smoothstep(60, 420, u));
+    const foothills = far * 0.16 * (0.75 + 0.7 * noise(x / 270 + 5, z / 270)) + 15 * fbm(x / 140, z / 140, 4) * smoothstep(10, 120, u);
+    const range = smoothstep(140, 2300, far);
+    const mountains = 500 * range * ridged(x / 1500, z / 1500, far > 900 ? 3 : 4) + 60 * range * fbm2(x / 330, z / 330, 3);
+    const valley = -13 * smoothstep(18, 70, u) * smoothstep(0.1, 0.6, noise(z / 340, 61)) * (1 - smoothstep(110, 330, u));
+    return frame.y + Math.max(-frame.y + 3, foothills + valley) + mountains;
+  }
+
+  /** Ground height. `lod` skips the exact road projection for distant columns. */
+  function height(x, z, info) {
+    const s = road.sAtZ(z);
+    road.at(s, zFrame);
+    const p = pulloff(s);
+    const q = (zFrame.x - x) * Math.cos(zFrame.heading);
+    if (Math.abs(q) > 75) {
+      if (info) { info.lateral = q; info.pull = 0; info.s = s; }
+      return natural(x, z, zFrame, q, p);
+    }
+    road.project(x, z, near);
+    const d = near.lateral, flatSea = HALF_WIDTH + 1.5 + pulloff(near.s) * 13, flatLand = HALF_WIDTH + 2.1;
+    if (info) { info.lateral = d; info.s = near.s; info.pull = pulloff(near.s); }
+    const land = natural(x, z, zFrame, q, p);
+    const edge = d > 0 ? flatSea : flatLand;
+    const t = smoothstep(edge, edge + (d > 0 ? 13 : 20), Math.abs(d));
+    // Verge falls away slightly so rain and grass both have somewhere to go.
+    const verge = near.y + near.bank * clamp(d, -HALF_WIDTH, HALF_WIDTH) - 0.09 - 0.05 * Math.max(0, Math.abs(d) - HALF_WIDTH);
+    return lerp(verge, land, t);
+  }
+
+  /** What a tyre rests on. Fills `out` with height, offroad and road frame. */
+  function surface(x, z, out = {}) {
+    road.project(x, z, pull);
+    const d = pull.lateral, a = Math.abs(d);
+    out.lateral = d; out.s = pull.s; out.heading = pull.heading; out.curvature = pull.curvature;
+    out.gravel = 0;
+    if (a <= HALF_WIDTH) { out.height = pull.y + pull.bank * d; out.offroad = false; return out; }
+    const paved = pull.y + pull.bank * clamp(d, -HALF_WIDTH, HALF_WIDTH);
+    const p = pulloff(pull.s);
+    const ground = height(x, z);
+    out.height = lerp(paved, ground, smoothstep(HALF_WIDTH, HALF_WIDTH + 0.7, a));
+    out.offroad = a > HALF_WIDTH + 0.5 && !(d > 0 && d < HALF_WIDTH + 13 && p > 0.5);
+    out.gravel = d > 0 && d < HALF_WIDTH + 13 && p > 0.5 ? 1 : 0;
+    return out;
+  }
+
+  /** Metres of verge before a dangerous drop, for guard rails. */
+  function dropOnSeaSide(frame) {
+    const rx = -Math.cos(frame.heading), rz = Math.sin(frame.heading);
+    return frame.y - height(frame.x + rx * 24, frame.z + rz * 24);
+  }
+
+  const railCache = new Map();
+  /** Guard rail wherever the sea-side verge ends in a drop. 16 m sections. */
+  function hasRail(s) {
+    const i = Math.floor(s / 16);
+    let r = railCache.get(i);
+    if (r === undefined) {
+      const need = k => { const f = road.at(k * 16 + 8, {}); return pulloff(k * 16 + 8) < 0.01 && dropOnSeaSide(f) > 3.2; };
+      r = need(i) || (need(i - 1) && need(i + 1)); railCache.set(i, r);
+    }
+    return r;
+  }
+
+  return { hasRail, lighthouse, height, surface, pulloff, viewpoint, shoreline, dropOnSeaSide, noise, fbm };
+}
+
+export const START_S = 2400;

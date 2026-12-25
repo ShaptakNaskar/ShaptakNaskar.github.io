@@ -1,0 +1,78 @@
+// Everything you hear is synthesised here: engine, road, wind, surf, birds,
+// crickets and a slow generative score that follows the time of day.
+import { ENGINE_WORKLET } from './engineWorklet.js';
+import { clamp, damp, lerp, smoothstep } from '../sim/noise.js';
+import { TACH } from '../sim/car.js';
+
+const midi = n => 440 * 2 ** ((n - 69) / 12);
+// Four-bar chord cycles (MIDI). Bright by day, open and minor after dark.
+const DAY = [[50, 57, 61, 66, 69], [47, 54, 57, 62, 69], [43, 50, 59, 62, 66], [45, 52, 59, 61, 64]], NIGHT = [[42, 49, 57, 61, 64], [38, 50, 57, 61, 66], [45, 52, 56, 59, 64], [40, 52, 56, 59, 66]];
+const SCALE = [0, 2, 4, 6, 7, 9, 11];
+
+export function createAudio(settings) {
+  let ctx = null, ready = false, disposed = false, nodes = null; const smooth = { skid: 0, surf: 0.3, off: 0, scrape: 0, wind: 0 };
+  let nextChord = 0, chordIndex = 0, nextNote = 0, nextGull = 4, nextChirp = 0, noteWalk = 9, lastGear = 1;
+
+  function noiseBuffer(seconds, pink) { const b = ctx.createBuffer(2, ctx.sampleRate * seconds, ctx.sampleRate); for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); let p0 = 0, p1 = 0, p2 = 0; for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; if (pink) { p0 = 0.99765 * p0 + w * 0.099; p1 = 0.963 * p1 + w * 0.2965; p2 = 0.57 * p2 + w * 1.0527; d[i] = (p0 + p1 + p2 + w * 0.1848) * 0.16; } else d[i] = w; } const n = 4000; for (let i = 0; i < n; i++) d[i] = d[i] * (i / n) + d[d.length - n + i] * (1 - i / n); } return b; }
+  function reverb(seconds, decay) { const b = ctx.createBuffer(2, ctx.sampleRate * seconds, ctx.sampleRate); for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); let l = 0; for (let i = 0; i < d.length; i++) { const t = i / d.length; l += ((Math.random() * 2 - 1) - l) * (0.6 - 0.5 * t); d[i] = l * (1 - t) ** decay; } } const n = ctx.createConvolver(); n.buffer = b; return n; }
+  const gain = (v, to) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g; };
+  function bed(buffer, type, freq, q, to, rate = 1) { const s = ctx.createBufferSource(); s.buffer = buffer; s.loop = true; s.playbackRate.value = rate; const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; const p = ctx.createStereoPanner(), g = gain(0, to); s.connect(f).connect(p).connect(g); s.start(0, Math.random() * 3); return { s, f, g, p }; }
+
+  /** Browsers only allow sound after a gesture, so this runs on the first one. */
+  async function unlock() {
+    if (disposed) return; if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    ctx = new AudioContext({ latencyHint: 'interactive' }); const master = ctx.createDynamicsCompressor(); master.threshold.value = -14; master.ratio.value = 3.5; master.attack.value = 0.006; master.release.value = 0.22; const out = gain(0, ctx.destination); master.connect(out);
+    const effects = gain(settings.effects, master), world = gain(settings.ambience, master), music = gain(settings.music, master), pink = noiseBuffer(6, true), white = noiseBuffer(4, false), room = reverb(4.2, 2.6), wet = gain(0.5, music); room.connect(wet);
+    // Rushing air and rubber are felt low down. Two poles at 1.1 kHz plus a shelf
+    // keep every noise layer out of the 2-5 kHz range where hiss hurts.
+    const soft = ctx.createBiquadFilter(), shelf = ctx.createBiquadFilter(); soft.type = 'lowpass'; soft.frequency.value = 1100; soft.Q.value = 0.4; shelf.type = 'highshelf'; shelf.frequency.value = 1600; shelf.gain.value = -14; soft.connect(shelf).connect(effects);
+    const url = URL.createObjectURL(new Blob([ENGINE_WORKLET], { type: 'text/javascript' })); let engine = null;
+    try { await ctx.audioWorklet.addModule(url); if (disposed) return; engine = new AudioWorkletNode(ctx, 'zen-engine', { outputChannelCount: [2], numberOfInputs: 0 }); } catch { engine = null; } finally { URL.revokeObjectURL(url); }
+    if (disposed) return;
+    const engineGain = gain(0, effects); engine?.connect(engineGain);
+    nodes = { out, master, effects, world, music, room, engine, engineGain, white,
+      wind: bed(pink, 'lowpass', 300, 0.3, soft), buffet: bed(pink, 'lowpass', 110, 0.5, soft, 0.6), tyre: bed(pink, 'lowpass', 240, 0.4, soft, 0.9), gravel: bed(pink, 'bandpass', 620, 0.5, soft, 1.2), skid: bed(white, 'bandpass', 640, 3.2, soft), skid2: bed(white, 'bandpass', 930, 4.5, soft), scrape: bed(white, 'bandpass', 2700, 3.5, effects, 0.8),
+      surf: bed(pink, 'lowpass', 620, 0.3, world, 0.8), wash: bed(white, 'bandpass', 2400, 0.4, world, 0.7), breeze: bed(pink, 'bandpass', 900, 0.4, world, 0.6) };
+    nodes.surf.p.pan.value = 0.35; nodes.wash.p.pan.value = 0.45; out.gain.setTargetAtTime(settings.master, ctx.currentTime, 0.5); nextChord = ctx.currentTime + 1.2; nextNote = ctx.currentTime + 6; ready = true;
+  }
+
+  function voice(freq, t, length, level, kind) {
+    const g = ctx.createGain(), p = ctx.createStereoPanner(); p.pan.value = (Math.random() - 0.5) * 0.7; g.connect(p); p.connect(nodes.music); const send = ctx.createGain(); send.gain.value = kind === 'key' ? 0.9 : 0.55; p.connect(send).connect(nodes.room);
+    const stop = t + length + 0.2, osc = (type, f, detune, a) => { const o = ctx.createOscillator(), k = ctx.createGain(); o.type = type; o.frequency.value = f; o.detune.value = detune; k.gain.value = a; o.connect(k); o.start(t); o.stop(stop); return [o, k]; };
+    if (kind === 'pad') { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(260, t); f.frequency.linearRampToValueAtTime(900, t + length * 0.45); f.frequency.linearRampToValueAtTime(240, t + length); f.connect(g); for (const [a, b, c] of [['sawtooth', -7, 0.24], ['sawtooth', 6, 0.24], ['triangle', 0, 0.5]]) osc(a, freq, b, c)[1].connect(f); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(level, t + length * 0.35); g.gain.linearRampToValueAtTime(0, t + length); }
+    else { // felt piano: sines with fast-dying partials and a soft hammer
+      for (const [m, a, d] of [[1, 1, 1], [2.001, 0.34, 0.55], [3.004, 0.12, 0.3], [4.01, 0.05, 0.2]]) { const [, k] = osc('sine', freq * m, 0, 0); k.gain.setValueAtTime(0, t); k.gain.linearRampToValueAtTime(a, t + 0.012); k.gain.exponentialRampToValueAtTime(0.0008, t + length * d); k.connect(g); } g.gain.value = level; }
+    setTimeout(() => { g.disconnect(); p.disconnect(); send.disconnect(); }, (stop - ctx.currentTime + 1) * 1000);
+  }
+  function score(t, night, intensity) {
+    if (settings.music <= 0.001) { nextChord = Math.max(nextChord, t); nextNote = Math.max(nextNote, t + 1); return; }
+    const set = night > 0.5 ? NIGHT : DAY; if (t > nextChord - 0.3) { const chord = set[chordIndex++ % 4], at = Math.max(nextChord, t + 0.02); chord.forEach((n, i) => voice(midi(n), at + i * 0.09, 11.4, i ? 0.028 : 0.05, 'pad')); nextChord = at + 8.4; }
+    if (t > nextNote - 0.1) { const root = 74, phrase = 1 + Math.floor(Math.random() * 3); let at = Math.max(nextNote, t + 0.03); for (let i = 0; i < phrase; i++) { noteWalk = clamp(noteWalk + Math.round((Math.random() - 0.5) * 5), 2, 15); const n = root - 12 + SCALE[noteWalk % 7] + 12 * Math.floor(noteWalk / 7) - (night > 0.5 ? 5 : 0); voice(midi(n), at, 4.2, 0.075 * (0.6 + Math.random() * 0.5), 'key'); at += [0.525, 1.05, 1.575][Math.floor(Math.random() * 3)]; } nextNote = at + lerp(3.6, 1.3, intensity) + Math.random() * 3; }
+  }
+  function gull(t) { const cries = 2 + Math.floor(Math.random() * 3), pan = Math.random() * 0.8, level = 0.012 + Math.random() * 0.02; for (let i = 0; i < cries; i++) { const at = t + i * (0.34 + Math.random() * 0.1), o = ctx.createOscillator(), m = ctx.createOscillator(), mg = ctx.createGain(), g = ctx.createGain(), p = ctx.createStereoPanner(); o.type = 'triangle'; m.frequency.value = 38; mg.gain.value = 110; m.connect(mg).connect(o.frequency); o.frequency.setValueAtTime(1100, at); o.frequency.linearRampToValueAtTime(1720, at + 0.07); o.frequency.exponentialRampToValueAtTime(920, at + 0.3); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(level, at + 0.04); g.gain.exponentialRampToValueAtTime(0.0002, at + 0.32); p.pan.value = pan; o.connect(g).connect(p).connect(nodes.world); g.connect(nodes.room); o.start(at); m.start(at); o.stop(at + 0.4); m.stop(at + 0.4); } }
+  function chirp(t, level) { const pan = Math.random() * 1.6 - 1, f = 4100 + Math.random() * 500; for (let i = 0; i < 3; i++) { const o = ctx.createOscillator(), g = ctx.createGain(), p = ctx.createStereoPanner(), at = t + i * 0.055; o.frequency.value = f; g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(level, at + 0.012); g.gain.linearRampToValueAtTime(0, at + 0.04); p.pan.value = pan; o.connect(g).connect(p).connect(nodes.world); o.start(at); o.stop(at + 0.06); } }
+  function thump(level, freq = 70, time = 0.18, noise = 0.5) { if (!ready) return; const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.setValueAtTime(freq * 1.8, t); o.frequency.exponentialRampToValueAtTime(freq * 0.6, t + time); g.gain.setValueAtTime(level, t); g.gain.exponentialRampToValueAtTime(0.0005, t + time); o.connect(g).connect(nodes.effects); o.start(t); o.stop(t + time + 0.02); const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), k = ctx.createGain(); s.buffer = nodes.white; f.type = 'lowpass'; f.frequency.value = freq * 22; k.gain.setValueAtTime(level * noise, t); k.gain.exponentialRampToValueAtTime(0.0005, t + time * 0.6); s.connect(f).connect(k).connect(nodes.effects); s.start(t, Math.random() * 2, time); }
+
+  function update(dt, game, rig, U) {
+    if (!ready || ctx.state !== 'running') return; const t = ctx.currentTime, m = game.car.motion, set = (p, v, k = 0.06) => p.setTargetAtTime(v, t, k), v = m.speed, fast = clamp(v / 66, 0, 1), inside = rig.mode === 'cockpit' ? 1 : 0, active = game.state === 'drive', still = game.state === 'pause' || game.state === 'photo', night = U.uNight.value;
+    if (nodes.engine) { const p = nodes.engine.parameters; set(p.get('rpm'), clamp(m.rpm, 700, TACH.redlineRPM * 1.1), 0.02); set(p.get('load'), active ? clamp(m.clutch ? 0.12 : m.throttle, 0, 1) : 0, 0.03); set(p.get('cabin'), inside, 0.2); set(nodes.engineGain.gain, active ? 0.40 + 0.18 * m.throttle : still ? 0 : 0.0, active ? 0.08 : 0.5); }
+    if (active && m.gear !== lastGear) { lastGear = m.gear; if (v > 2) thump(0.06 * settings.effects, 95, 0.07, 0.8); }
+    const quiet = still ? 0 : 1; smooth.skid = damp(smooth.skid, smoothstep(0.92, 1.7, m.skid) * smoothstep(3, 9, v) * (game.car.surface.offroad ? 0.15 : 1), 14, dt); smooth.off = damp(smooth.off, game.car.surface.offroad || game.car.surface.gravel ? 1 : 0, 9, dt); smooth.scrape = damp(smooth.scrape, game.car.scrape, 16, dt);
+    const gust = 0.82 + 0.18 * Math.sin(t * 0.9 + Math.sin(t * 0.37) * 3);
+    set(nodes.wind.g.gain, quiet * gust * fast ** 1.6 * (inside ? 0.26 : 0.42), 0.25); set(nodes.wind.f.frequency, 240 + fast * 330 * gust, 0.25); set(nodes.buffet.g.gain, quiet * fast ** 1.7 * (inside ? 0.7 : 0.45), 0.2); set(nodes.tyre.g.gain, quiet * Math.min(1, v / 26) * 0.34 * (1 - smooth.off * 0.7) * (inside ? 1.25 : 1)); set(nodes.tyre.f.frequency, 170 + fast * 190); set(nodes.gravel.g.gain, quiet * smooth.off * Math.min(1, v / 12) * 0.75); set(nodes.gravel.f.frequency, 480 + fast * 420);
+    set(nodes.skid.g.gain, quiet * smooth.skid * 0.42, 0.06); set(nodes.skid2.g.gain, quiet * smooth.skid * 0.16, 0.06); set(nodes.skid.f.frequency, 600 + fast * 160 + Math.sin(t * 9) * 18); set(nodes.skid2.f.frequency, 880 + fast * 200 + Math.sin(t * 7) * 22); set(nodes.scrape.g.gain, quiet * smooth.scrape * 0.5, 0.02);
+    // Surf swells in sets, and gets louder as the cliff edge comes nearer.
+    const swell = 0.55 + 0.45 * Math.sin(t * 0.52 + Math.sin(t * 0.13) * 2), away = inside ? 0.55 : 1, near = 1 - clamp((game.shore ?? 40) / 170, 0, 0.8); set(nodes.surf.g.gain, away * near * (0.20 + 0.42 * swell) * (1 - fast * 0.55), 0.3); set(nodes.wash.g.gain, away * near * 0.05 * smoothstep(0.55, 1, swell) * (1 - fast * 0.7), 0.4); set(nodes.breeze.g.gain, 0.10 + 0.05 * Math.sin(t * 0.21), 0.5); const side = Math.cos(rig.mode === 'chase' ? 0 : 0) * 0.35; set(nodes.surf.p.pan, side, 0.3);
+    if (t > nextGull) { nextGull = t + 7 + Math.random() * 16; if (night < 0.2) gull(t + 0.05); } if (t > nextChirp) { nextChirp = t + 0.22 + Math.random() * 0.5; if (night > 0.4) chirp(t + 0.02, 0.010 * night * (1 - fast * 0.8)); }
+    score(t, night, fast); set(nodes.music.gain, settings.music * (still ? 0.75 : 1), 0.4);
+  }
+  return {
+    unlock, update, get running() { return ready && ctx.state === 'running'; }, impact: s => thump(clamp(s / 8, 0.15, 0.9), 64, 0.26, 0.9),
+    tick(kind) { if (!ready) return; const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(kind === 'go' ? 523 : 784, t); if (kind === 'go') o.frequency.setValueAtTime(784, t + 0.07); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.035, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0004, t + (kind === 'go' ? 0.4 : 0.09)); o.connect(g).connect(nodes.master); o.start(t); o.stop(t + 0.45); },
+    ignite() { if (!ready) return; for (let i = 0; i < 5; i++) setTimeout(() => thump(0.10, 88, 0.09, 1), i * 95); },
+    splash() { thump(0.7, 48, 0.6, 1.6); },
+    shutter() { thump(0.12, 420, 0.05, 1.4); },
+    apply() { if (!ready) return; const t = ctx.currentTime; nodes.out.gain.setTargetAtTime(settings.master, t, 0.1); nodes.effects.gain.setTargetAtTime(settings.effects, t, 0.1); nodes.world.gain.setTargetAtTime(settings.ambience, t, 0.1); },
+    suspend() { ctx?.suspend(); }, resume() { ctx?.resume(); }, dispose() { disposed = true; ready = false; ctx?.close(); },
+  };
+}

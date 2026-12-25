@@ -1,0 +1,88 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import '@fontsource-variable/overpass';
+import { createAudio } from './audio/audio.js';
+import { createInput } from './input.js';
+import { addOdometer, loadSettings, readOdometer, saveSettings } from './settings.js';
+import { Hud } from './ui/Hud.jsx';
+import { MainMenu } from './ui/MainMenu.jsx';
+import { PauseMenu } from './ui/PauseMenu.jsx';
+import { PhotoMode } from './ui/PhotoMode.jsx';
+import { SettingsDialog } from './ui/SettingsDialog.jsx';
+import { TouchControls } from './ui/TouchControls.jsx';
+import './ui/zendrive.css';
+
+const webgl = () => { try { return !!document.createElement('canvas').getContext('webgl2'); } catch { return false; } };
+
+export default function ZenDrive() {
+  const canvas = useRef(null), game = useRef(null), sound = useRef(null), controls = useRef(null), dialog = useRef(null), navigate = useNavigate();
+  const [settings, setSettings] = useState(loadSettings), live = useRef(settings);
+  const [screen, setScreen] = useState('loading'), [load, setLoad] = useState({ p: 0, text: 'Starting' }), [error, setError] = useState(null), [ready, setReady] = useState(null), [device, setDevice] = useState('keyboard');
+
+  useEffect(() => {
+    let gone = false, engine = null, saved = 0; const input = createInput(), audio = createAudio(live.current); controls.current = input; sound.current = audio; input.onDevice = d => setDevice(d);
+    const unlock = () => audio.unlock(); addEventListener('pointerdown', unlock); addEventListener('keydown', unlock);
+    const commit = () => { if (!engine) return; const d = engine.stats.trip - saved; if (d > 1) { addOdometer(d); saved = engine.stats.trip; } };
+    const hidden = () => { if (document.hidden) { commit(); if (engine?.state === 'drive') engine.setState('pause'); audio.suspend(); } else audio.resume(); }; document.addEventListener('visibilitychange', hidden); addEventListener('pagehide', commit);
+    const timer = setInterval(commit, 5000), failed = e => { if (!gone) { console.error(e); setError(e.message || 'Something went wrong.'); } };
+    (async () => {
+      if (!webgl()) throw new Error('This browser has 3D graphics (WebGL 2) turned off. Turn on hardware acceleration, or try another browser.');
+      const { createEngine } = await import('./engine.js'); if (gone) return;
+      const made = await createEngine(canvas.current, { settings: live.current, input, audio, onProgress: (p, text) => !gone && setLoad({ p, text }), onError: failed });
+      if (!made) return; if (gone) { made.dispose(); return; } engine = made; game.current = made; if (import.meta.env.DEV) window.__ZD = made;
+      let padPause = 0;
+      made.on((type, data) => {
+        if (type === 'state') { setScreen(data.to); input.flush(); if (data.from === 'drive') commit(); if (data.to === 'menu') saved = 0; }
+        else if (type === 'impact') audio.impact(data); else if (type === 'splash') audio.splash(); else if (type === 'cruise') audio.tick();
+        else if (type === 'frame') {
+          if (made.state === 'drive') {
+            if (input.take('camera')) { made.cycleCamera(); audio.tick(); } if (input.take('pause')) { made.setState('pause'); audio.tick(); } if (input.take('photo')) made.openPhoto(); if (input.take('reset')) made.resetCar(); if (input.take('cruise')) made.toggleCruise(); if (input.take('lights')) { made.toggleLights(); audio.tick(); }
+            if (input.take('gearUp') && live.current.transmission === 'manual') made.car.shift(1); if (input.take('gearDown') && live.current.transmission === 'manual') made.car.shift(-1); if (input.take('hud')) { const v = { ...live.current, hud: !live.current.hud }; live.current.hud = v.hud; setSettings(v); }
+            padPause += data; if (padPause > 0.11) { padPause = 0; const m = made.car.motion, off = made.car.surface.offroad && m.speed > 3, slip = m.skid > 1.05 && m.speed > 4; if (off) input.rumble(0.16 + m.speed * 0.006, 130, 0.35); else if (slip) input.rumble(0.08, 120, 0.28); else if (m.rpm > 6900) input.rumble(0, 110, 0.12); }
+          } else if (input.take('pause') && !dialog.current?.open) { if (made.state === 'pause' || made.state === 'photo') { made.setState(made.state === 'photo' && made.photoFrom === 'pause' ? 'pause' : 'drive'); audio.tick(); } } else if (made.state !== 'photo') input.flush();
+          const mv = input.menu; if (made.state !== 'drive' && (mv.x || mv.y || mv.ok || mv.back)) padMenu(mv, dialog.current, made);
+        }
+      });
+      made.run(); setReady(made); setScreen('menu');
+    })().catch(failed);
+    return () => { gone = true; commit(); clearInterval(timer); removeEventListener('pointerdown', unlock); removeEventListener('keydown', unlock); removeEventListener('pagehide', commit); document.removeEventListener('visibilitychange', hidden); game.current = null; engine?.dispose(); audio.dispose(); input.dispose(); if (import.meta.env.DEV) delete window.__ZD; };
+  }, []);
+
+  const change = useCallback((patch, structural) => {
+    Object.assign(live.current, patch); const next = { ...live.current }; setSettings(next); saveSettings(next); sound.current?.apply(); const g = game.current; if (!g) return;
+    if (patch.paint) g.setPaint(patch.paint); if ('curves' in patch) g.rebuild(live.current.seed, live.current.curves); else if (structural) g.applySettings(); g.syncSettings();
+  }, []);
+  const go = useCallback(s => { sound.current?.tick(s === 'drive' ? 'go' : ''); game.current?.setState(s); }, []);
+  const drive = useCallback(async () => { await sound.current?.unlock(); sound.current?.ignite(); game.current?.setState('drive'); }, []);
+  const home = useCallback(() => { const g = game.current; g.home(); }, []);
+  const photo = useCallback(() => { game.current.openPhoto(); }, []);
+
+  if (error) return <main className="zd zd-fail"><h1>The road is closed</h1><p>{error}</p><div><button type="button" onClick={() => location.reload()}>Try again</button><button type="button" onClick={() => navigate('/games')}>Back to games</button></div></main>;
+  return (
+    <main className="zd" data-screen={screen} data-device={device}>
+      <canvas ref={canvas} className="zd-canvas" aria-label="ZenDrive. A coastal road seen from behind a sports car." onPointerDown={e => { if (e.pointerType === 'touch') controls.current?.useTouch(); }} />
+      {screen === 'loading' && <Loading {...load} />}
+      {ready && <>
+        <Hud game={ready} visible={screen === 'drive' && settings.hud} settings={settings} device={device} />
+        {screen === 'menu' && <MainMenu game={ready} settings={settings} odometer={readOdometer()} onDrive={drive} onChange={change} onSettings={() => dialog.current.showModal()} onLeave={() => navigate('/games')} onTick={() => sound.current?.tick()} />}
+        {screen === 'pause' && <PauseMenu game={ready} settings={settings} device={device} onResume={() => go('drive')} onPhoto={photo} onSettings={() => dialog.current.showModal()} onHome={home} onLeave={() => navigate('/games')} />}
+        {screen === 'photo' && <PhotoMode game={ready} onShutter={() => sound.current?.shutter()} onExit={() => go(ready.photoFrom === 'pause' ? 'pause' : 'drive')} />}
+        {screen === 'drive' && device === 'touch' && <TouchControls input={controls} onPause={() => go('pause')} onCamera={() => ready.cycleCamera()} />}
+        <SettingsDialog ref={dialog} settings={settings} onChange={change} />
+      </>}
+    </main>
+  );
+}
+
+/** Move focus through whatever is on screen with a gamepad. */
+function padMenu(mv, dialog, game) {
+  const scope = dialog?.open ? dialog : document.querySelector('.zd-panel'); if (!scope) return; const all = [...scope.querySelectorAll('button, input, select, [role=slider]')].filter(e => !e.disabled && e.offsetParent), now = document.activeElement, i = all.indexOf(now);
+  if (mv.back) { if (dialog?.open) dialog.close(); else if (game.state === 'pause') game.setState('drive'); return; }
+  if (mv.ok) { if (i < 0) all[0]?.focus(); else now.click(); return; }
+  if (mv.x && (now?.matches?.('input[type=range]') || now?.getAttribute?.('role') === 'slider')) { now.dispatchEvent(new CustomEvent('zd-nudge', { detail: mv.x, bubbles: true })); if (now.matches('input')) { mv.x > 0 ? now.stepUp(2) : now.stepDown(2); now.dispatchEvent(new Event('input', { bubbles: true })); } return; }
+  all[(i + (mv.y || mv.x) + all.length) % all.length]?.focus();
+}
+
+function Loading({ p, text }) {
+  return <div className="zd-loading" role="status"><h1>zendrive</h1><div className="zd-loadline" style={{ '--p': p }}><i /></div><p>{text}</p></div>;
+}

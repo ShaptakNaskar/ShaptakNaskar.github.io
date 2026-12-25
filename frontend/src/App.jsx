@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import { Routes, Route, useLocation, Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Menu, X } from 'lucide-react';
@@ -20,6 +20,8 @@ import CyberpunkWeather from './components/webapps/CyberpunkWeather';
 import Hanamimi from './components/webapps/Hanamimi';
 import HanamimiLeaderboard from './components/HanamimiLeaderboard';
 
+const ZenDrive = React.lazy(() => import('./components/games/ZenDrive/ZenDrive'));
+
 function App() {
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -39,7 +41,7 @@ function App() {
   };
 
   const isGameRoute = location.pathname.startsWith('/games/');
-  const isStandaloneApp = location.pathname.startsWith('/webapps/weather') || location.pathname.startsWith('/webapps/hanamimi');
+  const isStandaloneApp = location.pathname.startsWith('/webapps/weather') || location.pathname.startsWith('/webapps/hanamimi') || /^\/games\/zendrive\/?$/.test(location.pathname);
 
   return (
     <div className="min-h-screen transition-colors duration-300 relative overflow-hidden font-sans">
@@ -84,6 +86,14 @@ function App() {
                   >
                     <Hanamimi />
                   </motion.div>
+                }
+              />
+              <Route
+                path="/games/zendrive"
+                element={
+                  <Suspense fallback={<div className="fixed inset-0 bg-[#0c1013]" role="status" aria-label="Loading ZenDrive" />}>
+                    <ZenDrive />
+                  </Suspense>
                 }
               />
             </Routes>
