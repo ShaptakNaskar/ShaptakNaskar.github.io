@@ -14,6 +14,7 @@ function lesson(known, h, game, clock) {
   const v = game.car.motion.speed;
   if (!known.has('go')) return 'go'; if (!known.has('steer') && v > 5) return 'steer';
   if (!known.has('drift') && known.has('steer') && v > 17 && h.road.some(p => Math.abs(p.x) > 14 && p.z < 170)) return 'drift';
+  if (!known.has('cruise') && !game.cruise && h.steady > 6 && known.has('steer')) return 'cruise'; if (!known.has('reset') && h.dirt > 0.9 && v < 4 && clock > 8) return 'reset';
   if (!known.has('camera') && clock > 45) return 'camera'; if (!known.has('pause') && clock > 75) return 'pause'; return null;
 }
 
@@ -28,7 +29,7 @@ export function Hud({ game, visible, settings, device }) {
     const size = () => { const r = c.getBoundingClientRect(), k = Math.min(devicePixelRatio || 1, 2); c.width = Math.max(1, Math.round(r.width * k)); c.height = Math.max(1, Math.round(r.height * k)); }, watch = new ResizeObserver(size); watch.observe(c); size();
     const learn = what => { if (known.has(what)) return; known.add(what); try { localStorage.setItem(KEY, JSON.stringify([...known])); } catch { /* private mode */ } };
     const off = game.on((type, data) => {
-      if (type === 'impact') h.hit(data, game.car.impactSide); if (type === 'near') h.near(data.car.d > game.car.surface.lateral ? 1 : -1); if (type === 'camera') learn('camera'); if (type === 'state' && data.to === 'pause' && clock > 1) learn('pause'); if (type === 'state' && data.to === 'drive') clock = data.from === 'menu' ? 0 : clock;
+      if (type === 'impact') h.hit(data, game.car.impactSide); if (type === 'near') h.near(data.car.d > game.car.surface.lateral ? 1 : -1); if (type === 'camera') learn('camera'); if (type === 'cruise' && data) learn('cruise'); if (type === 'reset' && clock > 1) learn('reset'); if (type === 'state' && data.to === 'pause' && clock > 1) learn('pause'); if (type === 'state' && data.to === 'drive') clock = data.from === 'menu' ? 0 : clock;
       if (type !== 'frame') return; const o = live.current; asleep = o.visible ? 0 : asleep + data; if (asleep > 0.7) return; clock += data; h.update(data, game, { mph: o.units === 'mph' });
       if (o.dash) { const k = c.width / dashSize(o.dash).w; g.setTransform(k, 0, 0, k, 0, 0); cluster(g, o.dash, h, data, { mph: o.units === 'mph', night: game.night ?? 0, k }); }
       else { g.setTransform(c.width / BOX.w, 0, 0, c.height / BOX.h, 0, 0); draw(g, h, { calm: o.calm, car: o.car, unit: o.units === 'mph' ? 'mph' : 'km/h', unitAlpha: Math.min(1, Math.max(0, 6 - clock)) }); }
@@ -38,5 +39,5 @@ export function Hud({ game, visible, settings, device }) {
     });
     return () => { off(); watch.disconnect(); };
   }, [game]);
-  return <div className="zd-hud" data-visible={visible} aria-hidden="true"><canvas ref={canvas} className={dash ? `zd-strip zd-dash${dashSize(vehicle).small ? ' zd-dash-small' : ''}` : 'zd-strip'} style={dash ? { aspectRatio: `${dashSize(vehicle).w} / ${dashSize(vehicle).h}` } : undefined} /><div className="zd-facts" hidden={dash}><span className="zd-sign"><canvas ref={icon} width="64" height="64" /><b ref={stop} /></span><span className="zd-trip" ref={trip} /></div><p className="zd-hint" data-on={!!hint && visible}>{hint && <Keys what={hint} device={device} />}</p></div>;
+  return <div className="zd-hud" data-visible={visible} aria-hidden="true"><canvas ref={canvas} className={dash ? 'zd-strip zd-dash' : 'zd-strip'} style={dash ? { aspectRatio: `${dashSize(vehicle).w} / ${dashSize(vehicle).h}` } : undefined} /><div className="zd-facts" hidden={dash}><span className="zd-sign"><canvas ref={icon} width="64" height="64" /><b ref={stop} /></span><span className="zd-trip" ref={trip} /></div><p className="zd-hint" data-on={!!hint && visible}>{hint && <Keys what={hint} device={device} />}</p></div>;
 }

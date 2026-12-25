@@ -8,7 +8,7 @@ export const along = i => REACH * (i / STEPS) ** 1.6; // closer together near th
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 export function createHudModel() {
-  const h = { speed: 0, rpm: 0, trip: 0, rev: 0, red: 0, gear: 1, gears: 6, shift: 0, reverse: false, lean: 0, launch: 0, brake: 0, drift: 0, angle: 0, heading: 0, tracks: [], hold: 0, exit: 0, exitPower: 0, dirt: 0, impact: 0, impactSide: 1, cruise: 0, overlook: Infinity, overlookN: 0, others: [], brush: 0, brushSide: 1, lateral: 0, open: 0, road: Array.from({ length: STEPS + 1 }, () => ({ x: 0, z: 0 })), milestone: 0, milestoneAge: 9 };
+  const h = { speed: 0, rpm: 0, trip: 0, rev: 0, red: 0, gear: 1, gears: 6, shift: 0, reverse: false, lean: 0, launch: 0, brake: 0, drift: 0, angle: 0, heading: 0, tracks: [], hold: 0, exit: 0, exitPower: 0, dirt: 0, impact: 0, impactSide: 1, cruise: 0, cruiseAt: 0, steady: 0, paced: 0, overlook: Infinity, overlookN: 0, others: [], brush: 0, brushSide: 1, lateral: 0, open: 0, road: Array.from({ length: STEPS + 1 }, () => ({ x: 0, z: 0 })), milestone: 0, milestoneAge: 9 };
   let lastGear = 1, wasDrift = 0, driftFor = 0, frame = { heading: 0 }, f = {}, trackX = 1e9, trackZ = 1e9, km = 0, first = true, cleanSpeed = 0;
   h.hit = (force, side) => { h.impact = Math.max(h.impact, clamp(force / 7, 0.6, 1)); h.impactSide = side; };
   h.near = side => { h.brush = 1; h.brushSide = side; };
@@ -21,7 +21,8 @@ export function createHudModel() {
     h.drift = m.drift; h.angle = damp(h.angle, m.slip, 22, dt); h.open = damp(h.open, m.drift ? 1 : 0, m.drift ? 9 : 4.5, dt);
     if (m.drift) { driftFor += dt; cleanSpeed = m.speed; } else if (wasDrift) { if (driftFor > 0.6 && m.speed > cleanSpeed * 0.8 && h.impact < 0.1 && !s.offroad) { h.exit = 1; h.exitPower = clamp(driftFor / 2.2, 0.35, 1); } driftFor = 0; } wasDrift = m.drift;
     h.hold = damp(h.hold, m.drift ? clamp(driftFor / 2.2, 0, 1) : 0, m.drift ? 12 : 3, dt); h.exit = Math.max(0, h.exit - dt / 0.85);
-    h.dirt = damp(h.dirt, s.offroad && m.speed > 1 ? 1 : 0, 9, dt); h.impact = Math.max(0, h.impact - dt / 0.9); h.cruise = damp(h.cruise, game.cruise ? 1 : 0, 10, dt);
+    h.dirt = damp(h.dirt, s.offroad && m.speed > 1 ? 1 : 0, 9, dt); h.impact = Math.max(0, h.impact - dt / 0.9); h.cruise = damp(h.cruise, game.cruise ? 1 : 0, 10, dt); if (game.cruise) h.cruiseAt = game.cruise * (mph ? 2.23694 : 3.6);
+    h.steady = Math.abs(m.speed - (h.paced ?? 0)) < 2.5 && m.speed > 14 && !m.drift ? h.steady + dt : 0; if (!h.steady) h.paced = m.speed; // how long one speed has been held
     // The road ahead, in the frame of the road under the car.
     const at = s.s ?? 0; game.road.at(at, f); const target = f.heading; frame.heading = first ? target : frame.heading + wrap(target - frame.heading) * (1 - Math.exp(-10 * dt)); const c = Math.cos(frame.heading), n = Math.sin(frame.heading), ox = f.x, oz = f.z;
     for (let i = 0; i <= STEPS; i++) { game.road.at(at + along(i), f); const dx = f.x - ox, dz = f.z - oz, p = h.road[i]; p.x = -(dx * c - dz * n); p.z = dx * n + dz * c; }

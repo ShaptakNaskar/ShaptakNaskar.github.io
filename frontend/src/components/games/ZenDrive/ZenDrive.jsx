@@ -55,7 +55,10 @@ export default function ZenDrive() {
     if (patch.paint) g.setPaint(patch.paint); if (patch.vehicle) g.setVehicle(patch.vehicle); if (patch.weather) g.setWeather(patch.weather, g.state === 'menu'); if (patch.traffic) g.setTraffic(patch.traffic); if ('curves' in patch) g.rebuild(live.current.seed, live.current.curves); else if (structural) g.applySettings(); g.syncSettings();
   }, []);
   const go = useCallback(s => { sound.current?.tick(s === 'drive' ? 'go' : ''); game.current?.setState(s); }, []);
-  const drive = useCallback(async () => { await sound.current?.unlock(); sound.current?.ignite(); game.current?.setState('drive'); }, []);
+  const drive = useCallback(async () => {
+    // iPhones forget the tilt permission between visits and only grant it from a tap, and this is one.
+    if (live.current.tilt && !controls.current.tilt.on) controls.current.tilt.start().then(r => { if (r !== 'on') change({ tilt: false }); });
+    await sound.current?.unlock(); sound.current?.ignite(); game.current?.setState('drive'); }, [change]);
   const home = useCallback(() => { const g = game.current; g.home(); }, []);
   const photo = useCallback(() => { game.current.openPhoto(); }, []);
 
@@ -70,7 +73,7 @@ export default function ZenDrive() {
         {screen === 'pause' && <PauseMenu game={ready} settings={settings} device={device} onResume={() => go('drive')} onPhoto={photo} onSettings={() => dialog.current.showModal()} onHome={home} onLeave={() => navigate('/games')} />}
         {screen === 'photo' && <PhotoMode game={ready} onShutter={() => sound.current?.shutter()} onExit={() => go(ready.photoFrom === 'pause' ? 'pause' : 'drive')} />}
         {screen === 'viewer' && <Viewer game={ready} settings={settings} device={device} onBack={() => ready.closeViewer()} />}
-        {screen === 'drive' && device === 'touch' && <TouchControls game={ready} input={controls} onPause={() => go('pause')} onCamera={() => ready.cycleCamera()} />}
+        {screen === 'drive' && device === 'touch' && <TouchControls game={ready} input={controls} tilt={settings.tilt} onTilt={v => change({ tilt: v })} onPause={() => go('pause')} onCamera={() => ready.cycleCamera()} />}
         <SettingsDialog ref={dialog} settings={settings} onChange={change} />
       </>}
     </main>

@@ -6,12 +6,12 @@ import { HALF_WIDTH } from './road.js';
 
 // off: how far it can sit to either side of straight out (rad); d: metres; y: height above the sea.
 export const SIGHTS = {
-  whale: { name: 'Humpback whale', line: 'She sleeps with half her brain at a time.', d: 250, y: 0, off: [0.20, 0.55], radius: 9 },
-  sail: { name: 'The red sail', line: 'Out most evenings. Nobody has seen her come in.', d: 300, y: 0, off: [0.22, 0.62], radius: 8 },
-  balloon: { name: 'Hot-air balloon', line: 'No engine, no steering, no hurry.', d: 520, y: 78, off: [0.25, 0.70], radius: 16, fair: true },
-  trawler: { name: 'The last trawler', line: 'Home before the cafe shuts.', d: 360, y: 0, off: [0.22, 0.62], radius: 10 },
-  wreck: { name: 'Wreck on the bar', line: 'Aground since before the road was built.', d: 235, y: -0.7, off: [0.24, 0.58], radius: 13 },
-  biplane: { name: 'Mail plane', line: 'Same loop every day. There is no mail.', d: 300, y: 52, off: [0.10, 0.40], radius: 13, fair: true },
+  whale: { size: 14, seek: 'a whale', name: 'Humpback whale', line: 'She sleeps with half her brain at a time.', d: 250, y: 0, off: [0.20, 0.55], radius: 9 },
+  sail: { size: 11, seek: 'a red sail', name: 'The red sail', line: 'Out most evenings. Nobody has seen her come in.', d: 300, y: 0, off: [0.22, 0.62], radius: 8 },
+  balloon: { size: 27, seek: 'a balloon', name: 'Hot-air balloon', line: 'No engine, no steering, no hurry.', d: 520, y: 78, off: [0.25, 0.70], radius: 16, fair: true },
+  trawler: { size: 17, seek: 'a trawler', name: 'The last trawler', line: 'Home before the cafe shuts.', d: 360, y: 0, off: [0.22, 0.62], radius: 10 },
+  wreck: { size: 24, seek: 'a shipwreck', name: 'Wreck on the bar', line: 'Aground since before the road was built.', d: 235, y: -0.7, off: [0.24, 0.58], radius: 13 },
+  biplane: { size: 10, seek: 'an old plane', name: 'Mail plane', line: 'Same loop every day. There is no mail.', d: 300, y: 52, off: [0.10, 0.40], radius: 13, fair: true },
 };
 export const STORM_LINE = 'Nothing flies in this. She still goes out.';
 const KINDS = Object.keys(SIGHTS);

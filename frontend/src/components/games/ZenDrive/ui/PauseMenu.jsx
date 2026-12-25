@@ -19,7 +19,7 @@ export function PauseMenu({ game, settings, device, onResume, onPhoto, onSetting
         <button type="button" onClick={onHome}>Back to the overlook</button>
         <button type="button" onClick={onLeave}>Leave</button>
       </nav>
-      <ul className="zd-reminders">{['go', 'slow', 'steer', 'drift', 'camera'].map(k => <li key={k}><Keys what={k} device={device} /></li>)}</ul>
+      <ul className="zd-reminders">{['go', 'slow', 'steer', 'drift', 'camera', 'cruise', 'reset'].map(k => <li key={k}><Keys what={k} device={device} /></li>)}</ul>
     </section>
   );
 }

@@ -16,7 +16,7 @@ export function MainMenu({ game, settings, odometer, onDrive, onChange, onSettin
       <header><h1>zendrive <sup>beta</sup></h1><p>Somewhere to go. Nothing to chase.</p></header>
       <nav>
         <button type="button" ref={first} className="zd-primary" onClick={onDrive}>Drive</button>
-        <button type="button" onClick={() => { setGarage(true); setPaint(false); game.showShot(0); onTick(); }}>Car <small>{VEHICLES[settings.vehicle].name}</small></button>
+        <button type="button" onClick={() => { setGarage(true); setPaint(false); game.showShot(0); onTick(); }}>Garage <small>{VEHICLES[settings.vehicle].name}</small></button>
         <button type="button" aria-expanded={paint} onClick={() => { setPaint(v => !v); onTick(); game.showShot(paint ? 1 : 0); }}>Paint <small>{current.name}</small></button>
         {paint && <div className="zd-paints" role="group" aria-label="Paint colour">{PAINTS.map(p => <button key={p.id} type="button" aria-pressed={p.id === settings.paint} aria-label={p.name} title={p.name} style={{ '--c': css(p) }} onClick={() => { onChange({ paint: p.id }); onTick(); }} />)}</div>}
         <button type="button" aria-expanded={sky} onClick={() => { setSky(v => !v); onTick(); }}>Weather <small>{SKY_NAMES[settings.weather]}</small></button>

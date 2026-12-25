@@ -24,7 +24,8 @@ export function createVegetation({ road, terrain, assets, seed }) {
   function plant(ci) {
     const r = mulberry32(ci * 104729 + seed), z0 = ci * CHUNK, out = [];
     const put = (x, z, sp, scale, lean = 0) => {
-      const h = terrain.height(x, z, info), a = Math.abs(info.lateral); if (h < 4 || a < HALF_WIDTH + (sp === 3 ? 2.2 : 5) || (info.pull > 0 && info.lateral > 0 && info.lateral < 24)) return;
+      const h = terrain.height(x, z, info), a = Math.abs(info.lateral); if (h < 4 || a < HALF_WIDTH + (sp === 3 ? 2.2 : 5) || (info.pull > 0 && info.lateral > 0 && info.lateral < 70)) return; // nothing grows between a viewer and the sea
+     
       if (info.lateral < 0 && a > HALF_WIDTH + 5.7 && a < HALF_WIDTH + 8.7 && sp !== 3) return; // under the wires
       const sx = (terrain.height(x + 2, z) - h) / 2, sz = (terrain.height(x, z + 2) - h) / 2, slope = Math.hypot(sx, sz); if (slope > (sp === 3 ? 1 : 0.72)) return;
       const t = r(); out.push({ x, y: h - 0.12 - slope * 0.3, z, sp, s: scale, a: r() * 6.283, lean, r: 0.78 + 0.34 * t + 0.1 * r(), g: 0.80 + 0.28 * r(), b: 0.70 + 0.3 * r() });
@@ -94,8 +95,8 @@ export function createVegetation({ road, terrain, assets, seed }) {
     blade.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); blade.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); blade.setIndex(ix); }
   const grassMat = patch(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), 'zd-grass', {
     uniforms: { uRange: { value: 70 } },
-    vPars: `${V_WORLD} attribute vec4 aG,aH; varying vec3 vC; varying float vOcc; uniform float uTime,uRange,uGust; uniform vec3 uCarPos,uCarDir; uniform vec4 uCarSize; uniform vec2 uWind; uniform sampler2D uNoise;`,
-    vMain: `vec3 bw=(modelMatrix*vec4(aG.xyz,1.)).xyz;float gd=distance(bw.xz,cameraPosition.xz);float keep=smoothstep(uRange,uRange*.45,gd+aH.w*uRange*.42);vec3 cq=bw-uCarPos;float cl=dot(cq,uCarDir);keep*=max(smoothstep(uCarSize.w-.1,uCarSize.w+.25,length(cq-uCarDir*cl)),smoothstep(uCarSize.z+.05,uCarSize.z+.55,abs(cl)));float ca=cos(aG.w),sa=sin(aG.w);vec3 q=vec3(position.x*ca+position.z*sa,position.y,position.z*ca-position.x*sa);
+    vPars: `${V_WORLD} attribute vec4 aG,aH; varying vec3 vC; varying float vOcc; uniform float uTime,uRange,uGust,uClear; uniform vec3 uCarPos,uCarDir; uniform vec4 uCarSize; uniform vec2 uWind; uniform sampler2D uNoise;`,
+    vMain: `vec3 bw=(modelMatrix*vec4(aG.xyz,1.)).xyz;float gd=distance(bw.xz,cameraPosition.xz);float keep=smoothstep(uRange,uRange*.45,gd+aH.w*uRange*.42)*smoothstep(uClear-7.,uClear,gd);vec3 cq=bw-uCarPos;float cl=dot(cq,uCarDir);keep*=max(smoothstep(uCarSize.w-.1,uCarSize.w+.25,length(cq-uCarDir*cl)),smoothstep(uCarSize.z+.05,uCarSize.z+.55,abs(cl)));float ca=cos(aG.w),sa=sin(aG.w);vec3 q=vec3(position.x*ca+position.z*sa,position.y,position.z*ca-position.x*sa);
       float gu=texture2D(uNoise,(bw.xz-uWind*uTime*7.)/84.).r;float bend=position.y*position.y;q*=vec3(aH.x)*keep;q.y*=aH.y;q.x+=bend*(.45+.55*uGust)*(gu*.62-.12+.07*sin(uTime*4.+bw.x*2.+bw.z))*aH.x*keep;q.z+=bend*(gu*.30)*aH.x*keep;transformed=aG.xyz+q;
       vec4 nn1=texture2D(uNoise,bw.xz/256.);float tip=clamp(position.y,0.,1.);vec3 green=mix(vec3(.040,.066,.016),vec3(.135,.180,.042),tip),straw=mix(vec3(.080,.066,.026),vec3(.36,.285,.115),tip);vC=mix(green,straw,aH.z)*(.80+.45*nn1.g);vOcc=mix(.35,1.,tip);`,
     vPost: 'vWp=(modelMatrix*vec4(transformed,1.)).xyz;', fPars: `${HEADLIGHTS} varying vec3 vC; varying float vOcc;`, fMap: 'diffuseColor.rgb=vC;', replace: [['#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;']], fLight: leafLight('.10'),

@@ -45,8 +45,9 @@ appears on the strip once it is within 340 m, where it really stands.
 
 The analogue dash: `ui/dashModel.js` holds the scales and needles and is pure; `ui/dashes.js` holds one
 face per car. To add a car, give it an entry in `CLUSTERS` and in `FACES`. Faces are painted once for day
-and once for night and cached, so a frame only draws needles and readings. Cars without a face keep the
-strip. Halcyon, Phoenix and Saba have one; each starts from the dash modelled inside that car.
+and once for night and cached, so a frame only draws needles and readings. Every car has one.
+They start from the dash modelled inside the car where there is one; the MV6 and the bus have none and the
+Lasley's faces are blank, so those are drawn from the period. An amber marker on the scale shows a held speed.
 
 Nothing in the HUD may cover the car or the road. The CSS widths come from how far the car swings right on
 a hard bend: 30 vh from the centre.
@@ -57,6 +58,10 @@ a hard bend: 30 vh from the centre.
 framed by headlands, close to the edge. `sim/overlooks.js` decides what is out there and checks a clear
 line down to the waterline. `gfx/overlooks.js` draws the signs, rail, viewer, vane and sight. The vane has
 the shape of the thing to find. All six sights appear before any repeats. Nothing is counted or saved.
+The viewer must work for someone who has never seen it: it opens wide and facing roughly the right way, says what
+to look for, points an arrow at it after two seconds, and closes in once found. Test it as that person, with the
+keys and only what is on the screen; aiming straight at the sight proves nothing. Grass near the glass is hidden
+by `uClear`, never by the camera's near plane, which would cut holes in the ground.
 While scouting, `pulloff()` returns 0 and sea stacks ignore other stops; otherwise each stop would scout
 the next one for ever.
 
@@ -73,6 +78,25 @@ keeps between steps must start in `createMotion`; a missing one becomes NaN and 
 
 HUD size: about a sixth of the width and a fifth of the height, the middle of seven games measured in
 December 2026 (1.8 to 5.2 % of the screen). Draw a new dash for that size; do not scale a big one down.
+
+## The motorcycle
+
+`gfx/bikeModel.js`, built by `zendrive-tools/assets/build-bike.mjs`. `sim/car.js` works out the lean from the
+cornering force, so the model and the riding camera share it. The rider came as a standing figure with no
+skeleton; the build script gives it bones and weights, and `pose()` places them every frame: hands to the bars
+as they turn, boots to the pegs, one boot down at rest, head level and turned to where the road goes. Anything
+new that rides should set `bike: true` in `sim/vehicles.js`.
+
+## Phones
+
+Sideways, the speed goes in the top left corner: top centre is where the road ahead and oncoming cars are. When
+moving anything on screen, check the oncoming lane as well as your own.
+
+Any touch switches to touch controls. `tilt.js` turns the motion sensor into steering: it measures how far the
+right edge of the screen dips, so it works upright, laid back and in any rotation, and whatever pose the phone
+is in when tilt starts counts as straight ahead. iPhones grant the sensor only from a tap and forget it between
+visits, so Drive asks again. Handhelds such as the ROG Ally have a real sensor: block trusted
+`deviceorientation` events when testing with simulated ones.
 
 ## Rules worth keeping
 
@@ -98,3 +122,6 @@ Saba V12 '95, Lasley '67, Bokaroo '67, Placeholder MV6 '83. Town Bus: "Generic T
 Sights, CC BY 4.0, simplified: "Humpback Whale (Swimming)" by Connlan_Immure, "Sailboat" by JinnMx, "Hot Air
 Balloon" by cddtreborn, "Fishing Boat" by masterjack20 (repainted), "shipwreck low poly" by compost the second,
 "Biplane" by naticelliers, "Classic Park Bench" by Berk Gedik. Dash lettering: Jost, Michroma, Barlow, OFL.
+Scrambler: "Motorcycle - Custom Bike" by kreems, badge removed. Rider: "Wayne Thief" by savounited, given a
+skeleton, gloves and a helmet, jacket print removed. Both CC BY 4.0. More dash lettering, OFL: Chakra Petch,
+Josefin Sans, Oswald, Saira, B612.

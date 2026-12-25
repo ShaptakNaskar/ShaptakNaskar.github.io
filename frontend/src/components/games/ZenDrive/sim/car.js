@@ -19,9 +19,10 @@ export function createCar({ road, terrain, hasRail, solids = () => [], contact =
     pose: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, groundPitch: 0, groundRoll: 0 },
     surface, transmission: 'automatic', wetness: 0, impact: 0, impactSide: 1, scrape: 0, braking: false, input: { throttle: 0, brake: 0, steer: 0, handbrake: false },
   };
-  const poseNow = { pitch: 0, roll: 0, groundPitch: 0, groundRoll: 0, heave: 0, ground: 0, lift: 0 }, posePrev = { ...poseNow };
+  const poseNow = { pitch: 0, roll: 0, groundPitch: 0, groundRoll: 0, heave: 0, ground: 0, lift: 0, lean: 0 }, posePrev = { ...poseNow };
   let gap = 0, accumulator = 0, pitch = 0, roll = 0, pitchV = 0, rollV = 0, heave = 0, heaveV = 0, groundPitch = 0, groundRoll = 0;
 
+  let lean = 0, leanV = 0;
   function place(s, lateral = LANE_RIGHT, yawOffset = 0) {
     const f = road.at(s);
     const x = f.x - Math.cos(f.heading) * lateral, z = f.z + Math.sin(f.heading) * lateral;
@@ -29,7 +30,7 @@ export function createCar({ road, terrain, hasRail, solids = () => [], contact =
     const distance = car.motion.distance;
     car.motion = createMotion({ x, z, y: surface.height + 0.05, yaw: f.heading + yawOffset });
     car.motion.distance = distance; car.motion.rpm = TACH.idleRPM;
-    accumulator = 0; pitch = roll = pitchV = rollV = heave = heaveV = 0; groundPitch = groundRoll = 0;
+    accumulator = 0; lean = leanV = 0; pitch = roll = pitchV = rollV = heave = heaveV = 0; groundPitch = groundRoll = 0;
     gap = 0; copyPrev(); settle(0.5); Object.assign(posePrev, poseNow); Object.assign(car.pose, poseNow, { x: car.motion.x, y: car.motion.y, z: car.motion.z, yaw: car.motion.yaw }); // drawn there at once, even while the world is frozen
   }
   const copyPrev = () => { const m = car.motion, p = car.prev; p.x = m.x; p.y = m.y; p.z = m.z; p.yaw = m.yaw; };
@@ -104,7 +105,10 @@ export function createCar({ road, terrain, hasRail, solids = () => [], contact =
       heaveV += ((bump - heave) * 190 - heaveV * 17) * q; heave += heaveV * q;
     }
     const p = poseNow;
-    p.groundPitch = groundPitch; p.groundRoll = groundRoll; p.pitch = pitch; p.roll = roll; p.heave = heave;
+    if (CAR.bike) { // leans until gravity balances the turn, a little less than it strictly should; rests on a boot when stopped
+      const goal = m.speed < 1.1 && !m.reverse ? -0.055 : m.grounded ? Math.atan(m.lateralAcceleration * (m.drift ? 0.42 : 0.62) / 9.81) : lean; for (let i = 0; i < Math.min(n, 60); i++) { leanV += ((goal - lean) * 100 - leanV * 20) * RATE; lean += leanV * RATE; } groundRoll = 0;
+    } else lean = leanV = 0;
+    p.lean = lean; p.groundPitch = groundPitch; p.groundRoll = groundRoll; p.pitch = pitch; p.roll = roll; p.heave = heave;
     const base = (h[0] + h[1] + h[2] + h[3]) / 4;
     for (let i = 0; i < 4; i++) {
       const plane = base + (i < 2 ? -1 : 1) * Math.sin(groundPitch) * (i < 2 ? CAR.front : CAR.rear) + (i % 2 ? -1 : 1) * Math.sin(groundRoll) * CAR.halfTrack;

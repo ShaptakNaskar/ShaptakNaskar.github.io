@@ -9,6 +9,12 @@ const midi = n => 440 * 2 ** ((n - 69) / 12);
 const DAY = [[50, 57, 61, 66, 69], [47, 54, 57, 62, 69], [43, 50, 59, 62, 66], [45, 52, 59, 61, 64]], NIGHT = [[42, 49, 57, 61, 64], [38, 50, 57, 61, 66], [45, 52, 56, 59, 64], [40, 52, 56, 59, 66]];
 const SCALE = [0, 2, 4, 6, 7, 9, 11];
 
+/**
+ * How hard the engine sounds like it is working. Holding a speed takes little throttle, but an engine at high revs is
+ * loud whatever the pedal is doing, so revs count as well. Off the gas it still hums as it slows the car.
+ */
+export function heardLoad(throttle, revs) { const r = clamp((revs - 0.12) / 0.8, 0, 1), fed = smoothstep(0, 0.12, throttle); return clamp(1 - (1 - throttle) ** 2 * (1 - (0.16 + 0.26 * fed) * r), 0, 1); }
+
 export function createAudio(settings) {
   let ctx = null, ready = false, disposed = false, nodes = null; const smooth = { skid: 0, surf: 0.3, off: 0, scrape: 0, wind: 0 };
   let nextChord = 0, chordIndex = 0, nextNote = 0, nextGull = 4, nextChirp = 0, noteWalk = 9, lastGear = 1;
@@ -56,7 +62,7 @@ export function createAudio(settings) {
 
   function update(dt, game, rig, U) {
     if (!ready || ctx.state !== 'running') return; const t = ctx.currentTime, m = game.car.motion, set = (p, v, k = 0.06) => p.setTargetAtTime(v, t, k), v = m.speed, fast = clamp(v / 66, 0, 1), inside = rig.mode === 'cockpit' ? 1 : 0, active = game.state === 'drive', still = game.state === 'pause' || game.state === 'photo', night = U.uNight.value;
-    if (nodes.engine) { const p = nodes.engine.parameters; const e = game.car.spec.engine; set(p.get('rpm'), clamp(m.rpm, 700, TACH.redlineRPM * 1.1) * e.rev, 0.02); set(p.get('cyl'), e.cyl, 0.001); set(p.get('size'), e.size, 0.001); set(p.get('rough'), e.rough); set(p.get('whine'), e.whine); set(p.get('load'), active ? clamp(m.clutch ? 0.12 : m.throttle, 0, 1) : 0, 0.03); set(p.get('cabin'), inside, 0.2); set(nodes.engineGain.gain, active ? 0.40 + 0.18 * m.throttle : still ? 0 : 0.0, active ? 0.08 : 0.5); }
+    if (nodes.engine) { const p = nodes.engine.parameters; const e = game.car.spec.engine; set(p.get('rpm'), clamp(m.rpm, 700, TACH.redlineRPM * 1.1) * e.rev, 0.02); set(p.get('cyl'), e.cyl, 0.001); set(p.get('size'), e.size, 0.001); set(p.get('rough'), e.rough); set(p.get('whine'), e.whine); set(p.get('load'), active ? m.clutch ? 0.12 : heardLoad(m.throttle, m.rpm / TACH.redlineRPM) : 0, 0.03); set(p.get('cabin'), inside, 0.2); set(nodes.engineGain.gain, active ? 0.40 + 0.18 * m.throttle : still ? 0 : 0.0, active ? 0.08 : 0.5); }
     if (active && m.gear !== lastGear) { lastGear = m.gear; if (v > 2) thump(0.06 * settings.effects, 95, 0.07, 0.8); }
     const quiet = still ? 0 : 1; smooth.skid = damp(smooth.skid, smoothstep(0.92, 1.7, m.skid) * smoothstep(3, 9, v) * (game.car.surface.offroad ? 0.15 : 1), 14, dt); smooth.off = damp(smooth.off, game.car.surface.offroad || game.car.surface.gravel ? 1 : 0, 9, dt); smooth.scrape = damp(smooth.scrape, game.car.scrape, 16, dt);
     const gust = 0.82 + 0.18 * Math.sin(t * 0.9 + Math.sin(t * 0.37) * 3);

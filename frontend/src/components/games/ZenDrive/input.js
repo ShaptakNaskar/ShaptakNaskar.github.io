@@ -1,5 +1,6 @@
 // Keyboard, every connected gamepad, and touch, merged into one snapshot.
 import { clamp, damp } from './sim/noise.js';
+import { createTilt } from './tilt.js';
 
 export const KEYS = {
   throttle: ['KeyW', 'ArrowUp'], brake: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], handbrake: ['Space'], lookBack: ['KeyB'],
@@ -10,7 +11,7 @@ const dead = (v, d = 0.1) => Math.abs(v) < d ? 0 : Math.sign(v) * ((Math.abs(v) 
 
 export function createInput() {
   const held = new Set(), actions = new Set(), prev = new Map(); let device = 'keyboard', pad = null, onDevice = () => {};
-  const state = { throttle: 0, brake: 0, steer: 0, handbrake: false, lookBack: false, lookX: 0, lookY: 0 }, touch = { active: false, steer: 0, throttle: 0, brake: 0, handbrake: false }, menu = { x: 0, y: 0, ok: false, back: false };
+  const state = { throttle: 0, brake: 0, steer: 0, handbrake: false, lookBack: false, lookX: 0, lookY: 0 }, touch = { active: false, steer: 0, throttle: 0, brake: 0, handbrake: false }, menu = { x: 0, y: 0, ok: false, back: false }, tilt = createTilt();
   const switchTo = d => { if (device !== d) { device = d; onDevice(d); } }, typing = e => e.target?.closest?.('input, select, textarea, dialog, [role=slider]'), on = list => list.some(k => held.has(k)); let keySteer = 0, enabled = true;
   const down = e => { if (e.ctrlKey || e.metaKey || e.altKey) return; if (e.target?.closest?.('dialog') || (typing(e) && e.code !== 'Escape')) return; // dialogs handle their own Esc
     if (!enabled) return; const known = Object.values(KEYS).some(l => l.includes(e.code)); if (!known) return; if (e.target?.closest?.('button') && e.code === 'Space') return; e.preventDefault(); switchTo('keyboard'); if (!e.repeat) { held.add(e.code); for (const [a, l] of Object.entries(KEYS)) if (l.includes(e.code)) actions.add(a); } };
@@ -26,11 +27,11 @@ export function createInput() {
       for (const [ax, key] of [[0, 'x'], [1, 'y']]) { const k = `${g.index}:a${ax}`, val = Math.abs(g.axes[ax] ?? 0) > 0.6 ? Math.sign(g.axes[ax]) : 0; if (val && prev.get(k) !== val) menu[key] = val; prev.set(k, val); }
       if (live || Math.abs(s) > 0.2 || b(7) > 0.1 || b(6) > 0.1) { switchTo('gamepad'); pad = g; } }
     const want = (on(KEYS.right) ? 1 : 0) - (on(KEYS.left) ? 1 : 0); keySteer = want ? damp(keySteer, want, 26, dt) : damp(keySteer, 0, 30, dt); if (Math.abs(keySteer) < 0.004) keySteer = 0;
-    state.steer = clamp(p.steer || touch.steer || keySteer, -1, 1); state.throttle = Math.max(p.throttle, touch.throttle, on(KEYS.throttle) ? 1 : 0); state.brake = Math.max(p.brake, touch.brake, on(KEYS.brake) ? 1 : 0); state.handbrake = p.handbrake || touch.handbrake || on(KEYS.handbrake); state.lookBack = p.lookBack || on(KEYS.lookBack); state.lookX = p.lookX; state.lookY = p.lookY;
+    state.steer = clamp(p.steer || touch.steer || keySteer || tilt.steer, -1, 1); state.throttle = Math.max(p.throttle, touch.throttle, on(KEYS.throttle) ? 1 : 0); state.brake = Math.max(p.brake, touch.brake, on(KEYS.brake) ? 1 : 0); state.handbrake = p.handbrake || touch.handbrake || on(KEYS.handbrake); state.lookBack = p.lookBack || on(KEYS.lookBack); state.lookX = p.lookX; state.lookY = p.lookY;
   }
   return {
-    state, touch, menu, update, take(a) { const had = actions.has(a); actions.delete(a); return had; }, flush() { actions.clear(); }, get device() { return device; }, set onDevice(f) { onDevice = f; }, useTouch() { switchTo('touch'); touch.active = true; }, set enabled(v) { enabled = v; if (!v) blur(); },
+    state, touch, tilt, menu, update, take(a) { const had = actions.has(a); actions.delete(a); return had; }, flush() { actions.clear(); }, get device() { return device; }, set onDevice(f) { onDevice = f; }, useTouch() { switchTo('touch'); touch.active = true; }, set enabled(v) { enabled = v; if (!v) blur(); },
     rumble(strength, ms = 120, weak = strength) { if (device !== 'gamepad') return; pad?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: clamp(strength, 0, 1), weakMagnitude: clamp(weak, 0, 1) }).catch?.(() => {}); },
-    dispose() { removeEventListener('keydown', down); removeEventListener('keyup', up); removeEventListener('blur', blur); },
+    dispose() { tilt.stop(); removeEventListener('keydown', down); removeEventListener('keyup', up); removeEventListener('blur', blur); },
   };
 }

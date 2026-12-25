@@ -327,3 +327,33 @@ test('from a standstill the automatic uses every gear, and no value in the car i
     for (const wait of [0, 0.02, 1, 5]) for (const gas of [0.6, 1]) for (const ground of [{}, { grade: 0.05 }, { slide: 0.06 }]) { const m = createMotion(); let stuck = 0, worst = 0, top = 1; for (let t = 0; t < wait + 40; t += DT) { stepMotion(m, { throttle: t < wait ? 0 : gas }, tach, { height: 0, ...ground }, DT, 'automatic', H, V.dirt); stuck = m.rpm > 0.96 * 7200 && m.gear < N ? stuck + DT : 0; worst = Math.max(worst, stuck); top = Math.max(top, m.gear); } sound(m, `${id} after waiting ${wait}`); assert.ok(worst < 0.5, `${id} stuck in gear for ${worst} s after waiting ${wait} s at gas ${gas}`); if (gas === 1 && !ground.grade) assert.equal(top, N, `${id} never reached top gear after waiting ${wait} s`); }
     let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; const m = createMotion(); let inp = {}; for (let i = 0; i < 120 * 60; i++) { if (i % 30 === 0) inp = { throttle: rnd() < 0.6 ? rnd() : 0, brake: rnd() < 0.2 ? 1 : 0, steer: rnd() < 0.5 ? rnd() * 2 - 1 : 0, handbrake: rnd() < 0.2 }; if (rnd() < 0.01) shiftGear(m, rnd() < 0.5 ? 1 : -1, H); stepMotion(m, inp, tach, { height: 0, curvature: 0.004, heading: m.yaw, offroad: i % 900 > 700 }, DT, i % 2400 < 1200 ? 'automatic' : 'manual', H, V.dirt); if (i % 60 === 0) sound(m, `${id} with random keys`); } }
 });
+
+test('every car has a dash, and tilting a phone steers the right way however it is held', async () => {
+  const { CLUSTERS } = await import('./ZenDrive/ui/dashModel.js'); assert.deepEqual(Object.keys(CLUSTERS).sort(), [...VEHICLE_IDS].sort());
+  const { tiltOf, steerFrom } = await import('./ZenDrive/tilt.js'), D = Math.PI / 180;
+  // Build the phone's pose independently: which way is up, in the phone's own axes, after rolling the screen clockwise by `roll` and leaning it back.
+  for (const angle of [0, 90, 180, 270]) for (const lean of [15, 45, 75]) for (const roll of [-40, -12, 0, 12, 40]) {
+    const up = [-Math.sin(roll * D), Math.cos(roll * D) * Math.sin(lean * D), Math.cos(roll * D) * Math.cos(lean * D)], a = angle * D, x = up[0] * Math.cos(a) + up[1] * Math.sin(a), y = -up[0] * Math.sin(a) + up[1] * Math.cos(a), z = up[2];
+    const beta = Math.atan2(y, z), b = Math.cos(beta) < 0 ? beta : Math.asin(y), gamma = Math.atan2(-x, z); assert.ok(Math.abs(tiltOf(b / D, gamma / D, angle) - roll) < 0.5, `angle ${angle}, lean ${lean}, roll ${roll}: ${tiltOf(b / D, gamma / D, angle)}`);
+  }
+  assert.equal(steerFrom(1), 0); assert.ok(steerFrom(12) > 0.2 && steerFrom(12) < 0.5); assert.equal(steerFrom(35), 1); assert.equal(steerFrom(-35), -1);
+});
+
+test('the bike leans into the turn it is making, settles upright, and never flops or shivers', () => {
+  const { road, terrain } = world(21), car = createCar({ road, terrain, hasRail: () => false, vehicle: 'scrambler' }); let s = 2600; while ([0, 40, 80, 120].some(d => Math.abs(road.at(s + d).curvature) > 1 / 700)) s += 10;
+  for (const side of [1, -1]) for (const v of [8, 18, 32]) { car.place(s, 0); const m = car.motion; m.vx = Math.sin(m.yaw) * v; m.vz = Math.cos(m.yaw) * v; m.speed = v; let last = 0, fastest = 0, most = 0; for (let i = 0; i < 45; i++) { car.update(1 / 60, { throttle: 0.3, brake: 0, steer: side * 0.7, handbrake: false }); fastest = Math.max(fastest, Math.abs(car.pose.lean - last) * 60); last = car.pose.lean; most = Math.max(most, Math.abs(last)); }
+    assert.ok(car.pose.lean * side > 0.15, `leans the wrong way at ${v}: ${car.pose.lean}`); assert.ok(most < 0.95, `falls over: ${most}`); assert.ok(fastest < 6, `snaps over at ${fastest} rad/s`);
+    let turns = 0, dir = 0, was = car.pose.lean; for (let i = 0; i < 90; i++) { car.update(1 / 60, { throttle: 0.3, brake: 0, steer: 0, handbrake: false }); const d = car.pose.lean - was; if (Math.abs(d) > 0.002) { if (dir && Math.sign(d) !== dir) turns++; dir = Math.sign(d); } was = car.pose.lean; } assert.ok(Math.abs(car.pose.lean) < 0.12 && turns <= 1, `settles at ${car.pose.lean} after ${turns} swings`); }
+  car.place(s, 0); for (let i = 0; i < 120; i++) car.update(1 / 60, { throttle: 0, brake: 0, steer: 0, handbrake: false }); assert.ok(car.pose.lean < -0.03 && car.pose.lean > -0.08, 'rests on the left boot');
+  const other = world(21).car; other.place(s, 0); other.update(0.5, { throttle: 1, brake: 0, steer: 1, handbrake: false }); assert.equal(other.pose.lean, 0, 'cars do not lean');
+});
+
+test('an engine at high revs stays loud on a light throttle, as cruise control uses', async () => {
+  const { heardLoad } = await import('./ZenDrive/audio/audio.js'); assert.ok(heardLoad(0.22, 0.75) > 0.5); assert.ok(heardLoad(0.22, 0.75) > heardLoad(0.22, 0.2) + 0.1, 'revs count'); assert.equal(heardLoad(1, 0.8), 1); assert.ok(heardLoad(0, 0.8) > 0.08 && heardLoad(0, 0.8) < 0.25, 'quiet, not silent, off the gas'); for (let t = 0; t < 1; t += 0.05) assert.ok(heardLoad(t + 0.05, 0.6) > heardLoad(t, 0.6));
+});
+
+test('no comment has swallowed code that was meant to run', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs'), { fileURLToPath } = await import('node:url'), root = fileURLToPath(new URL('./ZenDrive/', import.meta.url)), bad = [];
+  for (const f of readdirSync(root, { recursive: true })) if (/\.jsx?$/.test(f)) readFileSync(root + f, 'utf8').split('\n').forEach((line, i) => { const m = /(?:[;{},]|^)\s*\/\/ (.*)$/.exec(line); if (m && /[\w)\]]\([^)]*\);|\w+\.\w+(\.\w+)* [-+*/]?= |;\s*[}\w]+.*;\s*$/.test(m[1])) bad.push(`${f}:${i + 1} ${m[1].slice(0, 90)}`); });
+  assert.deepEqual(bad, []);
+});

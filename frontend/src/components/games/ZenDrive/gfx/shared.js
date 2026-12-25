@@ -8,7 +8,7 @@ export const U = {
   uNight: { value: 0 }, uWet: { value: 0 }, uWind: { value: new THREE.Vector2(0.8, 0.45) },
   uNoise: { value: null }, uSky: { value: null }, uAmbient: { value: new THREE.Color() },
   uCarPos: { value: new THREE.Vector3() }, uCarDir: { value: new THREE.Vector3(0, 0, 1) },
-  uGust: { value: 1 }, uOver: { value: 0 }, uFlash: { value: 0 }, uRain: { value: 0 }, uBolt: { value: new THREE.Vector2() }, uLampOn: { value: 0 }, uLampAt: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uLampTo: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) },
+  uGust: { value: 1 }, uClear: { value: 0 }, uOver: { value: 0 }, uFlash: { value: 0 }, uRain: { value: 0 }, uBolt: { value: new THREE.Vector2() }, uLampOn: { value: 0 }, uLampAt: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uLampTo: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) },
   uCarSize: { value: new THREE.Vector4(2.2, 0.66, 2.35, 1.1) },
   uHead: { value: 0 }, uTail: { value: 0 }, uCloud: { value: 0.45 }, uHaze: { value: 1 },
 };

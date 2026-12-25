@@ -5,10 +5,22 @@ The game was rebuilt from scratch on branch `zendrive-premium`. See
 original prototype, kept for history. An untouched copy of its last version is in
 `~/Projects/zendrive-legacy`.
 
-- Gate 1 (released as a public beta 2026-12-25): coast, one car, any hour, free drive, photo mode.
-- Gate 2: other vehicles and landscapes, weather, traffic, races and leaderboard, journal,
-  shared odometer, key bindings.
+- Gate 1, released 2026-12-25: coast, one car, any hour, free drive, photo mode.
+- Gate 2, in progress.
+  - Done: 9 vehicles, one of them a motorcycle with a rider, weather, traffic, garage, overlooks with a coin viewer, gearboxes, a dash for every car,
+    phone buttons for reset and cruise, tilt steering.
+  - Not started: Night City and other landscapes, races and leaderboard, journal, key bindings.
+  - To check: whether the odometer is shared with the rest of the site.
 - Gate 3: sweep every combination.
+
+Asked for by players (2026-12-25), deferred, suggested order:
+
+1. iPhone 15 Pro Max drops frames. Not measured on a real iPhone. Ask whether Detail: Low helps, and whether it
+   starts at once or after a few minutes (heat). Phones start on Medium at up to 2.2 million pixels.
+2. Songs, and engine sounds from real recordings. Both need tracks and recordings with a free licence.
+3. Tunnel with echo, and a six-lane highway: planned together with Night City.
+
+Temporary: `?box=b` drives the old gearbox for the blind test. Delete `sim/boxTest.js` when that is over.
 
 ---
 
