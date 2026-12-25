@@ -4,7 +4,7 @@ import { SKY_NAMES } from '../sim/weather.js';
 const Range = ({ label, value, onChange, min = 0, max = 1, step = 0.05, show = v => `${Math.round(v * 100)}%` }) => <label className="zd-row"><span>{label}</span><input type="range" {...{ min, max, step, value }} aria-valuetext={show(value)} onChange={e => onChange(+e.target.value)} onInput={e => onChange(+e.target.value)} /><output>{show(value)}</output></label>;
 const Choice = ({ label, name, value, options, onChange, note }) => <fieldset className="zd-row"><legend>{label}</legend><div>{options.map(([v, t]) => <label key={v}><input type="radio" name={name} checked={value === v} onChange={() => onChange(v)} /><span>{t}</span></label>)}</div>{note && <small>{note}</small>}</fieldset>;
 
-export function SettingsDialog({ ref, settings: s, onChange }) {
+export function SettingsDialog({ ref, settings: s, onChange, onTest }) {
   return (
     <dialog ref={ref} className="zd-settings" aria-labelledby="zd-settings-title" closedby="any">
       <header><h1 id="zd-settings-title">Settings</h1><form method="dialog"><button autoFocus>Done</button></form></header>
@@ -21,11 +21,13 @@ export function SettingsDialog({ ref, settings: s, onChange }) {
           <Choice label="Detail" name="quality" value={s.quality} options={[['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]} onChange={v => onChange({ quality: v }, true)} />
           <label className="zd-row zd-check"><span>Lower resolution when frames drop</span><input type="checkbox" checked={s.adaptive} onChange={e => onChange({ adaptive: e.target.checked }, true)} /></label>
           <Range label="Brightness" value={s.brightness} min={0.7} max={1.4} onChange={v => onChange({ brightness: v })} />
-          <Range label="Motion blur" value={s.motionBlur} onChange={v => onChange({ motionBlur: v })} /><Range label="Camera shake and tilt" value={s.cameraMotion} onChange={v => onChange({ cameraMotion: v })} /></section>
+          <Range label="Motion blur" value={s.motionBlur} onChange={v => onChange({ motionBlur: v })} /><Range label="Camera shake and tilt" value={s.cameraMotion} onChange={v => onChange({ cameraMotion: v })} />
+          <Choice label="Performance" name="meter" value={s.meter} options={[['off', 'Hidden'], ['fps', 'Frame rate'], ['full', 'Everything']]} onChange={v => onChange({ meter: v })} />
+          <button type="button" className="zd-test-button" onClick={onTest}>Run a performance test</button><p className="zd-credit">Drives by itself for about a minute, then gives you a report to copy. Nothing is sent anywhere.</p></section>
         <section><h2>Sound</h2>
           <Range label="Overall" value={s.master} onChange={v => onChange({ master: v })} /><Range label="Car" value={s.effects} onChange={v => onChange({ effects: v })} /><Range label="Coast" value={s.ambience} onChange={v => onChange({ ambience: v })} /><Range label="Music" value={s.music} onChange={v => onChange({ music: v })} />
           <Choice label="On the road" name="tunes" value={s.tunes} options={[['songs', 'Songs'], ['calm', 'Quiet music']]} onChange={v => onChange({ tunes: v })} /></section>
-        <section className="zd-keys"><h2>Controls</h2><dl>{[['W S A D or arrows', 'Drive'], ['Space', 'Drift: tap it while steering'], ['C', 'Camera'], ['B', 'Look back'], ['K', 'Cruise'], ['L', 'Headlights'], ['P', 'Photo'], ['N', 'Next song'], ['R', 'Back on the road'], ['H', 'Hide the instruments']].map(([k, t]) => <div key={k}><dt>{k}</dt><dd>{t}</dd></div>)}</dl>
+        <section className="zd-keys"><h2>Controls</h2><dl>{[['W S A D or arrows', 'Drive'], ['Space', 'Drift: tap it while steering'], ['C', 'Camera'], ['B', 'Look back'], ['K', 'Cruise'], ['L', 'Headlights'], ['P', 'Photo'], ['N', 'Next song'], ['F3', 'Performance'], ['R', 'Back on the road'], ['H', 'Hide the instruments']].map(([k, t]) => <div key={k}><dt>{k}</dt><dd>{t}</dd></div>)}</dl>
           <p className="zd-credit">Car based on “Car Concept” by Eric Chadwick and Unity Fan, CC BY 4.0, modified. Other cars by Daniel Zhabotinsky, and the bus by own.guest. The scrambler is by kreems and its rider by savounited. All CC BY 4.0, modified. Ground textures from Poly Haven (CC0). Trees grown with ez-tree (MIT). Overlook sights by Connlan_Immure, JinnMx, cddtreborn, masterjack20, compost the second, naticelliers and Berk Gedik, CC BY 4.0, modified. Songs by Kevin MacLeod (incompetech.com), CC BY 4.0, shortened in file size and levelled: Chill Wave, Newer Wave, I Feel You, Cold Funk, Dream Culture, Space 1990-B, Night in Venice, Ethernight Club. Type: Overpass, Jost, Michroma, Barlow, Chakra Petch, Josefin Sans, Oswald, Saira and B612 (OFL).</p></section>
       </div>
     </dialog>

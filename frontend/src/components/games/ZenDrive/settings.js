@@ -1,11 +1,11 @@
 // Saved preferences. Anything unreadable or out of range falls back safely.
 export const DEFAULTS = {
-  quality: 'high', adaptive: true, brightness: 1, motionBlur: 1, cameraMotion: 1, units: 'kmh', hud: true, dash: 'road', tilt: false, tunes: 'songs',
+  quality: 'high', adaptive: true, brightness: 1, motionBlur: 1, cameraMotion: 1, units: 'kmh', hud: true, dash: 'road', tilt: false, tunes: 'songs', meter: 'off',
   master: 0.8, effects: 0.8, ambience: 0.8, music: 0.55, transmission: 'automatic', paint: 'signal', vehicle: 'halcyon', hour: 17.75, timeFlow: 1, seed: 21, curves: 'normal', weather: 'changing', traffic: 'normal',
 };
 const KEY = 'zendrive_v2', LIFETIME = 'zendrive_odo';
 const RANGE = { brightness: [0.7, 1.4], motionBlur: [0, 1], cameraMotion: [0, 1], master: [0, 1], effects: [0, 1], ambience: [0, 1], music: [0, 1], hour: [0, 24], timeFlow: [0, 6], seed: [1, 1e9] };
-const CHOICE = { quality: ['low', 'medium', 'high'], units: ['kmh', 'mph'], dash: ['road', 'analogue'], tunes: ['songs', 'calm'], transmission: ['automatic', 'manual'], vehicle: ['halcyon', 'tiara', 'phoenix', 'saba', 'lasley', 'bokaroo', 'rally', 'bus', 'scrambler'], paint: ['signal', 'fog', 'pine', 'deep', 'sodium', 'ink'], curves: ['easy', 'normal', 'windy'], weather: ['changing', 'clear', 'cloudy', 'mist', 'rain', 'storm'], traffic: ['none', 'light', 'normal', 'busy'] };
+const CHOICE = { quality: ['low', 'medium', 'high'], units: ['kmh', 'mph'], dash: ['road', 'analogue'], tunes: ['songs', 'calm'], meter: ['off', 'fps', 'full'], transmission: ['automatic', 'manual'], vehicle: ['halcyon', 'tiara', 'phoenix', 'saba', 'lasley', 'bokaroo', 'rally', 'bus', 'scrambler'], paint: ['signal', 'fog', 'pine', 'deep', 'sodium', 'ink'], curves: ['easy', 'normal', 'windy'], weather: ['changing', 'clear', 'cloudy', 'mist', 'rain', 'storm'], traffic: ['none', 'light', 'normal', 'busy'] };
 
 export function sanitize(raw) {
   const out = { ...DEFAULTS }; if (!raw || typeof raw !== 'object') return out;

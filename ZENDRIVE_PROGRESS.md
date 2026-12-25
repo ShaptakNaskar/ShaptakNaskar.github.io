@@ -19,7 +19,10 @@ steering on a real iPhone, the blind gearbox test (`?box=a` is new, `?box=b` is 
 
 Asked for by players (2026-12-25), deferred, suggested order:
 
-1. iPhone 15 Pro Max drops frames. Not measured on a real iPhone. Ask whether Detail: Low helps, and whether it
+1. iPhone frame drops. Get a report from the phone first: Settings, Picture, Run a performance test, Copy. On the
+   ROG Ally half of every frame is simply the number of pixels, so resolution is the first suspect. Also look at the
+   fine cross-hatch over dark areas seen on a real iPhone (2026-12-25); its cause is not known.
+   Before that: iPhone 15 Pro Max drops frames. Not measured on a real iPhone. Ask whether Detail: Low helps, and whether it
    starts at once or after a few minutes (heat). Phones start on Medium at up to 2.2 million pixels.
 2. Engine sounds from real recordings, with a free licence. (Songs are done.)
 3. Tunnel with echo, and a six-lane highway: planned together with Night City.

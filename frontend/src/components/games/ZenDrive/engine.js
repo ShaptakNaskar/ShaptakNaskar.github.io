@@ -15,6 +15,7 @@ import { createTrafficModel } from './gfx/trafficModel.js';
 import { createWeather } from './sim/weather.js';
 import { createTraffic } from './sim/traffic.js';
 import { loadGarageModel } from './gfx/garageModel.js';
+import { createRecorder, runTest } from './perf.js';
 import { loadBikeModel } from './gfx/bikeModel.js';
 import { VEHICLES } from './sim/vehicles.js';
 import { createEffects } from './gfx/effects.js';
@@ -69,7 +70,7 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
   function parkAt(s) { car.place(s, PARK.lateral, PARK.yaw); rig.reset(car.motion.yaw); }
   const blink = change => { if (sinking || (blinking && !blinking.done)) return false; blinking = { t: 0.18 * (1 - post.fade), done: false, change }; return true; };
   const resize = () => { const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, dpr = Math.min(devicePixelRatio || 1, 2), cap = Math.min(1, Math.sqrt(2.2e6 / (w * h * dpr * dpr))); renderer.setPixelRatio(1); renderer.setSize(Math.round(w * dpr), Math.round(h * dpr), false); post.samples = quality.samples; post.ao = quality.ao; post.mirror = quality.ao; post.setSize(w * dpr * cap * quality.scale * game.dynamicScale, h * dpr * cap * quality.scale * game.dynamicScale); camera.aspect = w / h; camera.updateProjectionMatrix(); post.cut(); };
-  game.dynamicScale = 1;
+  game.dynamicScale = 1; game.recorder = createRecorder(); game.cost = { logic: 0, draw: 0, sound: 0, hud: 0 };
 
   buildWorld(settings.seed, settings.curves); parkAt(START_S); applyTime(settings.hour, true);
   const span = () => ({ ahead: quality.view, behind: game.viewing == null ? 640 : 1900 });
@@ -87,7 +88,7 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
     // Weather first: light, road and tyres all follow it.
     if (live) weather.update(dt); car.wetness = weather.wet; U.uWet.value = weather.wet; U.uRain.value = weather.rain; U.uGust.value = weather.wind; U.uFlash.value = weather.flash * (settings.cameraMotion < 0.3 ? 0.35 : 1); U.uBolt.value.set(weather.boltAt, weather.boltSeed); scene.environmentIntensity = 1 + U.uFlash.value * lerp(0.6, 2.4, U.uNight.value); if (weather.thunder && live) emit('thunder', weather.thunder);
     if (live) {
-      let c = controls;
+      let c = game.autopilot ? game.autopilot() : controls;
       if (driving && game.cruise) { if (c.brake > 0.05 || c.handbrake) { game.cruise = 0; emit('cruise', 0); } else if (c.throttle < 0.05) c = { ...c, throttle: clamp((game.cruise - car.motion.speed) * 0.6 + 0.22, 0, 1) }; }
       obstacles = overlooks.solids(car.motion.x, car.motion.z, car.surface.s, world.near(car.motion.x, car.motion.z, 14, vegetation.trunks(car.motion.x, car.motion.z, 14, [])));
       const before = car.motion.distance; car.update(dt, c);
@@ -100,7 +101,7 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
     }
     const m = car.motion, p = car.pose; shoreClock += dt; if (shoreClock > 0.3) { shoreClock = 0; game.shore = terrain.shoreline(m.z, 0) - car.surface.lateral; }
     if (world.rebase(m.x, m.z)) { vegetation.rebase(); landmarks.rebase(); rebased = true; }
-    world.update(m.z, { ...span(), budget: 1 });
+    game.built = world.update(m.z, { ...span(), budget: 1 });
     view.x = p.x - origin.x; view.y = p.ground + p.lift; view.z = p.z - origin.z;
     // Sky and reflections follow the clock without a visible step.
     skyClock += dt; envClock += dt; if (Math.abs(game.hour - atmosphere.hour) > 0.004 || Math.abs(weather.over - atmosphere.weather.over) + Math.abs(weather.cloud - atmosphere.weather.cloud) > 0.0015 || skyClock > 5) { skyClock = 0; applyTime(game.hour, false); } if (envClock > (game.scrub ? 0.12 : 2.5) && Math.abs(game.hour - (game.envHour ?? -9)) * 50 + Math.abs(weather.over - (game.envOver ?? -9)) * 40 > 1) { envClock = 0; game.envHour = game.hour; game.envOver = weather.over; atmosphere.updateEnv(scene); }
@@ -139,17 +140,20 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
     key.color.copy(U.uKeyColor.value); { const peak = Math.max(key.color.r, key.color.g, key.color.b, 1e-4); key.color.multiplyScalar(1 / peak); key.intensity = peak; }
     vegetation.update(camera.position.x + origin.x, camera.position.z + origin.z, forward.x, forward.z); landmarks.update(dt, post, camera);
     post.exposure = atmosphere.exposure * settings.brightness; post.motionBlur = quality.blur ? settings.motionBlur * (driving ? 0.55 : 0) : 0; post.bloom = lerp(0.05, 0.11, night);
-    renderer.info.reset(); post.render(scene, camera, dt); game.draws = renderer.info.render.calls; game.triangles = renderer.info.render.triangles;
+    const t0 = performance.now(); renderer.info.reset(); post.render(scene, camera, dt); if (game.repeat) { for (let i = 1; i < game.repeat; i++) post.render(scene, camera, dt); post.finish(); } game.gpuMs = game.cost.draw = (performance.now() - t0) / (game.repeat || 1); game.draws = renderer.info.render.calls; game.triangles = renderer.info.render.triangles;
   }
 
   function adapt(ms) { // lower resolution before ever dropping frames
-    if (!settings.adaptive || game.state === 'loading') return; sinceScale += ms; slow = ms > 18.4 ? slow + 1 : Math.max(0, slow - 0.5); quick = ms < 17.4 ? quick + 1 : 0;
+    if (!settings.adaptive || game.testing || game.state === 'loading') return; sinceScale += ms; slow = ms > 18.4 ? slow + 1 : Math.max(0, slow - 0.5); quick = ms < 17.4 ? quick + 1 : 0;
     if (slow > 24 && sinceScale > 1500 && game.dynamicScale > 0.6) { game.dynamicScale = Math.max(0.6, game.dynamicScale - 0.1); slow = quick = sinceScale = 0; resize(); }
     void quick;
   }
   function loop(now) {
     raf = requestAnimationFrame(loop); const ms = now - last; last = now; if (ms <= 0) return; const dt = Math.min(ms / 1000, 0.1); game.frameMs = ms; game.fps = damp(game.fps, 1000 / ms, 3, dt);
-    try { input.update(dt); frame(dt); audio?.update(dt, game, rig, U); emit('frame', dt); adapt(ms); } catch (error) { cancelAnimationFrame(raf); onError?.(error); }
+    try {
+      const a = performance.now(); input.update(dt); frame(dt); const b = performance.now(); audio?.update(dt, game, rig, U); const c = performance.now(); emit('frame', dt); const k = game.cost; k.logic = b - a - k.draw; k.sound = c - b; k.hud = performance.now() - c;
+      game.recorder.add(ms, k, { scale: game.dynamicScale, state: game.state, built: game.built }); adapt(ms);
+    } catch (error) { cancelAnimationFrame(raf); onError?.(error); }
   }
 
   // Compile everything before the first visible frame.
@@ -192,6 +196,7 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
       g.putImageData(image, 0, 0); return Object.assign(out, { cell, cols, frames, span: span * (car.spec.bike ? 1.75 : 1), squash: Math.sin(tilt), length: car.spec.length, half: car.spec.halfWidth });
     },
     postFade: () => post.fade,
+    performanceTest: say => runTest(game, { renderer, scene, quality, post, key, resize, settings }, say),
     /** Step up to the coin viewer at the overlook the car is parked at. */
     openViewer() { const n = game.parkedAt; if (n === null || n === undefined || !overlookModel) return false; const o = overlooks.get(n); return blink(() => { if (game.state !== 'drive' || game.parkedAt !== n) return; game.viewing = n; Object.assign(rig.viewer, { yaw: o.viewer.out + o.angle * 0.45, pitch: 0, fov: 16, held: 0, found: false, since: 0, lost: 0, point: 0, kind: null, x: o.viewer.x - origin.x, y: o.viewer.eye, z: o.viewer.z - origin.z }); game.setState('viewer'); }); },
     closeViewer() { return blink(() => { if (game.state !== 'viewer') return; game.setState('drive'); game.viewing = null; rig.reset(car.motion.yaw); }); }, nudgeViewer(dx, dy) { rig.viewer.yaw -= dx * rig.viewer.fov * 0.00022; rig.viewer.pitch -= dy * rig.viewer.fov * 0.00022; },

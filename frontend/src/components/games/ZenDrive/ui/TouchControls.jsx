@@ -16,8 +16,8 @@ export function TouchControls({ game, input, tilt: wanted, onTilt, onPause, onCa
     <div className="zd-touch">
       {wanted ? <p className="zd-tilting">Tilt to steer</p> : <div className="zd-steer" onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); const r = e.currentTarget.getBoundingClientRect(); start.current = r.left + r.width / 2; steer(e); }} onPointerMove={steer} onPointerUp={stop} onPointerCancel={stop}><i ref={knob} /></div>}
       <div className="zd-pedals"><button type="button" className="zd-brake" {...hold('handbrake')}>Drift</button><button type="button" className="zd-brake" {...hold('brake')}>Brake</button><button type="button" className="zd-gas" {...hold('throttle')}>Go</button></div>
-      <div className="zd-extras"><button type="button" aria-pressed={!!wanted} onClick={flip}>Tilt</button><button type="button" aria-pressed={cruise} onClick={hold_speed}>Cruise</button><button type="button" onClick={() => game.resetCar()}>Reset</button></div>
-      <div className="zd-touch-top">{parked && <button type="button" onClick={() => game.openViewer()}>Look</button>}<button type="button" onClick={onCamera}>Camera</button><button type="button" onClick={onPause}>Pause</button></div>
+      <div className="zd-extras">{parked && <button type="button" className="zd-look" onClick={() => game.openViewer()}>Look</button>}<button type="button" className="zd-tilt" aria-pressed={!!wanted} onClick={flip}>Tilt</button><button type="button" className="zd-cruise" aria-pressed={cruise} onClick={hold_speed}>Cruise</button><button type="button" className="zd-reset" onClick={() => game.resetCar()}>Reset</button></div>
+      <div className="zd-touch-top"><button type="button" onClick={onCamera}>Camera</button><button type="button" onClick={onPause}>Pause</button></div>
       {note && <p className="zd-note" role="status">{note}</p>}
     </div>
   );

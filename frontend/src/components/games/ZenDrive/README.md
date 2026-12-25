@@ -94,9 +94,18 @@ three in a row fail, the generated score in `audio.js` takes over; it also plays
 add a song: a licence that allows redistribution (CC0 or CC BY, not Pixabay's, since this repository is public),
 level it with `ffmpeg -af loudnorm=I=-18:TP=-2:LRA=9 -b:a 112k`, list it in `SONGS`, and credit it in Settings.
 
+## Performance
+
+`perf.js`. Settings, Picture: a frame rate, or everything (F3 steps through them). "Run a performance test" drives
+by day and through a night storm, then switches one thing off at a time and gives a report to copy; nothing is sent.
+Three things make its numbers trustworthy, each found the hard way: it reads an internal image back to know when the
+graphics chip is done, it draws every frame several times so the chip cannot idle at a low speed, and it compares each
+effect only with its neighbours in time. "Nothing" is a control: if that line is not near zero, do not believe the rest.
+
 ## Phones
 
-Sideways, the speed goes in the top left corner: top centre is where the road ahead and oncoming cars are. When
+The speed goes in the top left corner: top centre is where the road ahead and oncoming cars are. Upright, one band
+at the top and one at the bottom, about 15 % and 21 % of the height on a usual phone; do not stack a third. When
 moving anything on screen, check the oncoming lane as well as your own.
 
 Any touch switches to touch controls. `tilt.js` turns the motion sensor into steering: it measures how far the

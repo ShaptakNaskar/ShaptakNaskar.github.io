@@ -4,7 +4,7 @@ import { createTilt } from './tilt.js';
 
 export const KEYS = {
   throttle: ['KeyW', 'ArrowUp'], brake: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], handbrake: ['Space'], lookBack: ['KeyB'],
-  camera: ['KeyC'], pause: ['Escape'], photo: ['KeyP'], reset: ['KeyR'], cruise: ['KeyK'], lights: ['KeyL'], look: ['KeyV'], gearUp: ['KeyE'], gearDown: ['KeyQ'], hud: ['KeyH'], song: ['KeyN'],
+  camera: ['KeyC'], pause: ['Escape'], photo: ['KeyP'], reset: ['KeyR'], cruise: ['KeyK'], lights: ['KeyL'], look: ['KeyV'], gearUp: ['KeyE'], gearDown: ['KeyQ'], hud: ['KeyH'], song: ['KeyN'], meter: ['F3'],
 };
 const PAD = { camera: 3, pause: 9, reset: 8, handbrake: 0, lookBack: 11, cruise: 2, lights: 12, look: 1, gearUp: 5, gearDown: 4, photo: 15, song: 13 };
 const dead = (v, d = 0.1) => Math.abs(v) < d ? 0 : Math.sign(v) * ((Math.abs(v) - d) / (1 - d)) ** 1.35;
@@ -13,7 +13,7 @@ export function createInput() {
   const held = new Set(), actions = new Set(), prev = new Map(); let device = 'keyboard', pad = null, onDevice = () => {};
   const state = { throttle: 0, brake: 0, steer: 0, handbrake: false, lookBack: false, lookX: 0, lookY: 0 }, touch = { active: false, steer: 0, throttle: 0, brake: 0, handbrake: false }, menu = { x: 0, y: 0, ok: false, back: false }, tilt = createTilt();
   const switchTo = d => { if (device !== d) { device = d; onDevice(d); } }, typing = e => e.target?.closest?.('input, select, textarea, dialog, [role=slider]'), on = list => list.some(k => held.has(k)); let keySteer = 0, enabled = true;
-  const down = e => { if (e.ctrlKey || e.metaKey || e.altKey) return; if (e.code === 'KeyN' && !e.repeat && enabled) { actions.add('song'); return; } if (e.target?.closest?.('dialog') || (typing(e) && e.code !== 'Escape')) return; // dialogs handle their own Esc
+  const down = e => { if (e.ctrlKey || e.metaKey || e.altKey) return; if ((e.code === 'KeyN' || e.code === 'F3') && !e.repeat && enabled) { e.preventDefault(); actions.add(e.code === 'F3' ? 'meter' : 'song'); return; } if (e.target?.closest?.('dialog') || (typing(e) && e.code !== 'Escape')) return; // dialogs handle their own Esc
     if (!enabled) return; const known = Object.values(KEYS).some(l => l.includes(e.code)); if (!known) return; if (e.target?.closest?.('button') && e.code === 'Space') return; e.preventDefault(); switchTo('keyboard'); if (!e.repeat) { held.add(e.code); for (const [a, l] of Object.entries(KEYS)) if (l.includes(e.code)) actions.add(a); } };
   const up = e => held.delete(e.code), blur = () => { held.clear(); touch.steer = touch.throttle = touch.brake = 0; touch.handbrake = false; };
   addEventListener('keydown', down); addEventListener('keyup', up); addEventListener('blur', blur);

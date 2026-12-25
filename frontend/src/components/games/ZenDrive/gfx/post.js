@@ -121,6 +121,8 @@ export function createPost(renderer) {
     const f = finalP.uniforms; f.tColor.value = src.texture; f.tBloom.value = down[0].texture; f.uExposure.value = state.exposure; f.uBloom.value = state.bloom / 2; f.uVignette.value = state.vignette; f.uFade.value = state.fade; f.uDrops.value = state.drops; f.uSlide.value = state.slide; f.uInside.value = state.inside ? 1 : 0; f.uAspect.value = w / h; fullscreen(renderer, finalP, ldr);
     screenP.uniforms.tColor.value = ldr.texture; screenP.uniforms.uPx.value.set(1 / w, 1 / h); fullscreen(renderer, screenP, null);
   }
+  /** Wait until everything drawn so far is really finished. Reads an internal image: the screen's own would wait for the display too. */
+  const finish = () => { const px = new Uint8Array(4); renderer.readRenderTargetPixels(ldr, 0, 0, 1, 1, px); return px[3]; };
   const dispose = () => { disposeAll(); [ao, compP, blurP, downP, upP, finalP, screenP].forEach(m => m.dispose()); };
-  return Object.assign(state, { setSize, render, cut, dispose });
+  return Object.assign(state, { setSize, render, cut, finish, dispose });
 }
