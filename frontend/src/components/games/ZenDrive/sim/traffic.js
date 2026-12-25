@@ -12,7 +12,7 @@ export const DENSITY = { none: 0, light: 9, normal: 17, busy: 28 };
 const TYPES = Object.keys(MODELS), AHEAD = 900, BEHIND = 260;
 
 export function createTraffic({ road, seed = 1, level = 'normal' }) {
-  const random = mulberry32(seed ^ 0x3c6ef372), cars = [], f = {}, g = {}, state = { cars, honk: null, nearMiss: null, level }; let nextId = 1, warm = false;
+  let random = mulberry32(seed ^ 0x3c6ef372); const cars = [], f = {}, g = {}, state = { cars, honk: null, nearMiss: null, level }; let nextId = 1, warm = false;
   const pick = () => { let r = random() * TYPES.reduce((s, t) => s + MODELS[t][4], 0); for (const t of TYPES) if ((r -= MODELS[t][4]) <= 0) return t; return TYPES[0]; };
   const clearAt = (s, dir) => cars.every(c => c.dir !== dir || Math.abs(c.s - s) > 32);
 
@@ -64,5 +64,7 @@ export function createTraffic({ road, seed = 1, level = 'normal' }) {
   return Object.assign(state, { update, collide,
     /** Empty a stretch of road before putting the player on it. */
     makeRoom(s, reach = 32) { for (let i = cars.length - 1; i >= 0; i--) if (Math.abs(cars[i].s - s) < reach) cars.splice(i, 1); },
-    clear() { cars.length = 0; warm = false; } });
+    clear() { cars.length = 0; warm = false; },
+    /** The same cars in the same places every time, for the performance test. */
+    restart() { cars.length = 0; warm = false; nextId = 1; random = mulberry32(seed ^ 0x3c6ef372); } });
 }

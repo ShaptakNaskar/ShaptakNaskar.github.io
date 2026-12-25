@@ -56,8 +56,20 @@ Asked for by players (2026-12-25), deferred, suggested order:
      340 draw calls; fewer calls is the thing to try. New road came with some hitches of 58 to 99 ms.
    - Its count of 80 stutters was the list's limit, not a total. Report 3 counts them all.
    - Phones with a 120 Hz screen are now held to 60 (`tooSoon` in `governor.js`).
+   **Android, report 3** (battery 6 %, so it may have been slowed by the phone): Low 60 / 57 / 57, Medium 46 / 41 / 42,
+   High 34 / 33 / 34, storm 31, Medium again 43, Automatic 40 at scale 0.50 (but on another stretch of road).
+   - A quarter of the pixels bought nothing in fps once hot: the processor is a limit there. Draw calls next: of about
+     260 to 380, the land and road pieces are 90 to 190, the car 77 (33 of them for its shadow), traffic 38.
+   - Its "saved by switching off" list is worthless: traffic pulled up behind the parked car during the trials (the
+     player saw it). Reports 1 to 3 all have this risk, also those of the iPhones; their control lines were near zero.
+     Report 4 freezes traffic, repeats it exactly, and says if the picture changed.
+   - The governor now gives the pixels back when far fewer of them bring less than 8 %.
    Done since: `governor.js` (reacts under 57 fps, recovers, floor 0.5 on phones), no MSAA on phones, report 3 with
    "Medium, again" and "Automatic" at the end. Next suspects: the land shader, then full-size half-float passes.
+   **Start here next time** (paused 2026-12-26): 1. a clean report 4 from the Android (above 50 % battery, unplugged,
+   cool) and from the iPhones, as the "before". 2. Fewer draw commands: join the land and road pieces, one simple
+   shadow shape for the car. Must look the same. 3. Then the land shader, and road built in smaller steps.
+   4. Perhaps a "Cool and quiet" setting that holds 30 fps; offered, not decided.
 2. Engine sounds from real recordings, with a free licence. (Songs are done.)
 3. Tunnel with echo, and a six-lane highway: planned together with Night City.
 

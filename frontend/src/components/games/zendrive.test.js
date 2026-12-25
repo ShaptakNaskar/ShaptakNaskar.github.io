@@ -385,9 +385,16 @@ test('automatic resolution reacts to a steady 55, recovers when it can, and is n
   const saver = run(createGovernor({ floor: 0.5 }), 40, () => 1000 / 30); assert.equal(saver.scale, 1, 'a screen held at 30 gets its pixels back');
   let n = 0; const hitch = run(createGovernor(), 60, () => (++n % 200 === 0 ? 90 : 1000 / 60)); assert.equal(hitch.scale, 1, 'a hitch now and then is not a reason to blur');
   assert.equal(run(createGovernor(), 60, () => 1000 / 120).scale, 1);
+  const busy = run(createGovernor({ floor: 0.5 }), 30, s => 22 + 1.5 * s * s); assert.equal(busy.scale, 1, 'when the processor is the limit, blurring is pointless');
 });
 
 test('a fast phone screen is held to 60, and 60 and 90 Hz screens are left alone', async () => {
   const { tooSoon } = await import('./ZenDrive/governor.js'), rate = hz => { let last = 0, n = 0; for (let i = 1; i <= hz * 10; i++) { const now = i * 1000 / hz; if (tooSoon(now - last)) continue; last = now; n++; } return Math.round(n / 10); };
   assert.equal(rate(120), 60); assert.equal(rate(60), 60); assert.equal(rate(90), 90);
+});
+
+test('traffic is the same every time the performance test starts a run', async () => {
+  const { createTraffic } = await import('./ZenDrive/sim/traffic.js');
+  const road = createRoad({ seed: 21 }), t = createTraffic({ road, seed: 21 }), go = () => { t.restart(); for (let i = 0; i < 300; i++) t.update(1 / 60, { s: 5200 + i * 0.4, lateral: 1.95, v: 25 }); return t.cars.map(c => [c.id, c.type, Math.round(c.s * 10)]); };
+  const a = go(); for (let i = 0; i < 500; i++) t.update(1 / 45, { s: 9000, lateral: 1.95, v: 0 }); assert.deepEqual(go(), a); assert.ok(a.length > 3);
 });

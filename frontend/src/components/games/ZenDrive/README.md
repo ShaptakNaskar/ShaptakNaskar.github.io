@@ -106,8 +106,8 @@ graphics chip is done, it draws every frame several times so the chip cannot idl
 effect only with its neighbours in time. "Nothing" is a control: if that line is not near zero, do not believe the rest.
 
 Automatic resolution is `governor.js`: whole seconds, not frames, decide; down below 57 fps, up a step after 20 good
-seconds, and twice as patient each time a step up fails. It gives pixels back if the screen is held at 30 (Low Power
-Mode). It is off during tests, except in the run called "Automatic".
+seconds, and twice as patient each time a step up fails. It gives the pixels back when
+fewer of them do not help: a busy processor, or a screen held at 30 by Low Power Mode. It is off during tests, except in the run called "Automatic".
 
 ## Phones
 
