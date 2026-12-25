@@ -9,16 +9,31 @@ const STACK_CELL = 120;
 export function createTerrain(road, seed = 1) {
   const { noise, fbm, ridged } = createNoise(seed + 1234);
   const { fbm: fbm2 } = createNoise(seed + 991);
-  const stackFrame = {}, zFrame = {}, near = {}, pull = {};
-  const viewpoints = new Map(), lights = new Map();
+  const stackFrame = {}, zFrame = {}, nearFrame = {}, pull = {};
+  const viewpoints = new Map(), lights = new Map(); let scouting = false;
+
+  /** What a person standing at the rail would see: open sea, headlands, and how near the drop is. */
+  function outlook(s, lateral = 17) {
+    const f = road.at(s, {}), x = f.x - Math.cos(f.heading) * lateral, z = f.z + Math.sin(f.heading) * lateral, eye = f.y + 1.6; let sea = 0, land = 0, blocked = 0, breaks = 0, last = null, drop = 90; const layers = new Set(), n = 21;
+    for (let i = 0; i < n; i++) { const a = f.heading - Math.PI / 2 + (i / (n - 1) - 0.5) * 3.4, dx = Math.sin(a), dz = Math.cos(a); let top = -1, at = 0; for (let d = 14; d < 2300; d *= 1.2) { const y = height(x + dx * d, z + dz * d), e = (Math.max(y, 0) - eye) / d; if (i === 10 && y < 2) drop = Math.min(drop, d); if (y > 1 && e > top) { top = e; at = d; } } const shut = top > 0.003; if (!shut) sea++; else if (at > 110) { land++; layers.add(Math.round(Math.log(at) * 2)); } else blocked++; if (last !== null && shut !== last) breaks++; last = shut; }
+    return { sea: sea / n, land: land / n, blocked: blocked / n, breaks, layers: layers.size, drop, height: eye, bend: Math.abs(f.curvature) };
+  }
+  /** Best mix nearby: plenty of sea, but framed by headlands, with the edge close and the road straight. */
+  function scout(near) {
+    // This can be triggered from inside height(), so its scratch values must survive.
+    const shared = [zFrame, nearFrame, pull, stackFrame], kept = shared.map(o => ({ ...o })); let best = near, top = -1e9; scouting = true;
+    for (let s = near - 560; s <= near + 560; s += 140) { const o = outlook(s), score = o.layers * 0.55 + Math.min(o.breaks, 5) * 0.35 - Math.abs(o.sea - 0.62) * 3.2 - o.blocked * 5 - o.drop * 0.012 + Math.min(o.height, 45) * 0.018 - o.bend * 160; if (score > top) { top = score; best = s; } }
+    scouting = false; shared.forEach((o, i) => Object.assign(o, kept[i])); return best;
+  }
 
   /** Scenic pull-offs on the sea side, roughly every 4 km (index 0 is the start). */
   function viewpoint(n) {
     let v = viewpoints.get(n);
-    if (!v) { v = { s: n === 0 ? START_S : START_S + n * 4200 + (hash2(n, 5, seed) - 0.5) * 1400 }; viewpoints.set(n, v); }
+    if (!v) { v = { s: START_S }; viewpoints.set(n, v); if (n > 0) v.s = scout(START_S + n * 4200 + (hash2(n, 5, seed) - 0.5) * 900); }
     return v;
   }
   function pulloff(s) {
+    if (scouting) return 0;
     const n = Math.round((s - START_S) / 4200);
     let best = 0;
     for (let k = n - 1; k <= n + 1; k++) {
@@ -49,7 +64,8 @@ export function createTerrain(road, seed = 1) {
     const n = Math.max(0, Math.round((road.sAtZ(z) - START_S - 760) / 6400)), light = lighthouse(n);
     const ld = Math.hypot(x - light.x, z - light.z);
     if (ld < 90) return lerp(-14, light.y + (ld < 11 ? 0 : 2.2 * noise(x / 9, z / 9) * smoothstep(11, 20, ld)), 1 - smoothstep(20, 50, ld * (1 + 0.22 * noise(x / 15, z / 15))));
-    const nearView = Math.abs(z - road.at(viewpoint(Math.max(0, Math.round((road.sAtZ(z) - START_S) / 4200))).s, stackFrame).z);
+    // While scouting, other stops are ignored: asking for them would scout those too, for ever.
+    const nearView = scouting ? 1e9 : Math.abs(z - road.at(viewpoint(Math.max(0, Math.round((road.sAtZ(z) - START_S) / 4200))).s, stackFrame).z);
     if (nearView < 210) return -100; // keep the view from the pull-offs open
     const ci = Math.floor(x / STACK_CELL), cj = Math.floor(z / STACK_CELL);
     let h = -100;
@@ -100,14 +116,14 @@ export function createTerrain(road, seed = 1) {
       if (info) { info.lateral = q; info.pull = 0; info.s = s; }
       return natural(x, z, zFrame, q, p);
     }
-    road.project(x, z, near);
-    const d = near.lateral, flatSea = HALF_WIDTH + 1.5 + pulloff(near.s) * 13, flatLand = HALF_WIDTH + 2.1;
-    if (info) { info.lateral = d; info.s = near.s; info.pull = pulloff(near.s); }
+    road.project(x, z, nearFrame);
+    const d = nearFrame.lateral, flatSea = HALF_WIDTH + 1.5 + pulloff(nearFrame.s) * 13, flatLand = HALF_WIDTH + 2.1;
+    if (info) { info.lateral = d; info.s = nearFrame.s; info.pull = pulloff(nearFrame.s); }
     const land = natural(x, z, zFrame, q, p);
     const edge = d > 0 ? flatSea : flatLand;
     const t = smoothstep(edge, edge + (d > 0 ? 13 : 20), Math.abs(d));
     // Verge falls away slightly so rain and grass both have somewhere to go.
-    const verge = near.y + near.bank * clamp(d, -HALF_WIDTH, HALF_WIDTH) - 0.09 - 0.05 * Math.max(0, Math.abs(d) - HALF_WIDTH);
+    const verge = nearFrame.y + nearFrame.bank * clamp(d, -HALF_WIDTH, HALF_WIDTH) - 0.09 - 0.05 * Math.max(0, Math.abs(d) - HALF_WIDTH);
     return lerp(verge, land, t);
   }
 
@@ -145,7 +161,7 @@ export function createTerrain(road, seed = 1) {
     return r;
   }
 
-  return { hasRail, lighthouse, height, surface, pulloff, viewpoint, shoreline, dropOnSeaSide, noise, fbm };
+  return { outlook, hasRail, lighthouse, height, surface, pulloff, viewpoint, shoreline, dropOnSeaSide, noise, fbm };
 }
 
 export const START_S = 2400;

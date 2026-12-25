@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { patch } from './shared.js';
 import { HEADLIGHTS, APPLY_LIGHTS, V_WORLD, V_WORLD_POST } from './ground.js';
-import { CAR, TACH } from '../sim/car.js';
+import { TACH } from '../sim/car.js';
 import { clamp, damp } from '../sim/noise.js';
 
 export const PAINTS = [
@@ -14,6 +14,9 @@ export const PAINTS = [
   { id: 'ink', name: 'Ink', a: [0.012, 0.012, 0.014], b: [0.010, 0.010, 0.011], trim: [0.14, 0.012, 0.010], rough: 0.25, metal: 0.60 },
 ];
 
+// The Halcyon's yoke is raked 19.5 degrees back from its column, so it must turn
+// about its own plane; spun about the column it wobbles like a dropped coin.
+const YOKE = new THREE.Vector3(0, 0.943, 0.333).normalize();
 const MASK = 'gl_FragColor.a=0.;'; // the motion-blur pass leaves alpha 0 sharp
 const V = { vPars: V_WORLD, vPost: V_WORLD_POST, fPars: HEADLIGHTS };
 
@@ -34,15 +37,26 @@ function dashboard() {
   draw(0, 800, 'P', 0, ''); return { texture, draw };
 }
 
+const flakes = { ...V, fPars: `${HEADLIGHTS} varying vec2 vFl;`, vPars: `${V_WORLD} varying vec2 vFl;`, vMain: 'vFl=uv;', fNormal: 'vec2 fl=texture2D(uNoise,vFl*vec2(9.)).ag-.5;float fd=distance(cameraPosition,vWp);normal=normalize(normal+vec3(fl*.13*smoothstep(12.,2.,fd),0.));', fLight: APPLY_LIGHTS, fEnd: `gl_FragColor.rgb=min(gl_FragColor.rgb,vec3(3.2));${MASK}` };
+/** Metallic paint under clear lacquer. */
+export const makePaint = o => patch(new THREE.MeshPhysicalMaterial({ clearcoat: 1, clearcoatRoughness: 0.025, side: THREE.DoubleSide, ...o }), 'zd-paint', flakes);
+/** Tinted glass that keeps its reflections at full strength. */
+export const makeGlass = (tint = 0.42) => patch(new THREE.MeshStandardMaterial({ color: 0x020303, roughness: 0.03, metalness: 0, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }), 'zd-glass', {
+  ...V, fPars: `${HEADLIGHTS} uniform float uTint;`, uniforms: { uTint: { value: tint } }, fEnd: 'float fr=pow(1.-abs(dot(normalize(vViewPosition),normal)),4.);gl_FragColor=vec4(min(outgoingLight,vec3(40.))*(.75+fr),clamp(uTint+fr*.5,0.,.96));',
+});
+/** Soft contact shadow so a car sits on the road under any light. */
+export function makeContact(width, length) {
+  const cs = document.createElement('canvas'); cs.width = 64; cs.height = 128; const g = cs.getContext('2d'), im = g.createImageData(64, 128); for (let y = 0; y < 128; y++) for (let x = 0; x < 64; x++) { const u = Math.max(0, Math.abs(x / 63 - 0.5) * 2 - 0.55) / 0.45, v = Math.max(0, Math.abs(y / 127 - 0.5) * 2 - 0.74) / 0.26, d = clamp(1 - Math.hypot(u, v), 0, 1); im.data[(y * 64 + x) * 4 + 3] = 235 * d * d * (3 - 2 * d); } g.putImageData(im, 0, 0);
+  const contact = new THREE.Mesh(new THREE.PlaneGeometry(width, length).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cs), color: 0, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor })); contact.position.y = 0.03; contact.renderOrder = 5; return contact;
+}
+
 export function createCarModel(assets) {
-  const root = new THREE.Group(), body = new THREE.Group(), dash = dashboard(), std = THREE.MeshStandardMaterial, phys = THREE.MeshPhysicalMaterial; root.name = 'car'; root.add(body);
+  const root = new THREE.Group(), body = new THREE.Group(), dash = dashboard(), std = THREE.MeshStandardMaterial; root.name = 'car'; root.add(body);
   const end = MASK, ao = { aoMap: assets.carAO, aoMapIntensity: 0.95 };
   assets.carAO.channel = 1;
-  const flakes = { ...V, fPars: `${HEADLIGHTS} varying vec2 vFl;`, vPars: `${V_WORLD} varying vec2 vFl;`, vMain: 'vFl=uv;', fNormal: 'vec2 fl=texture2D(uNoise,vFl*vec2(9.)).ag-.5;float fd=distance(cameraPosition,vWp);normal=normalize(normal+vec3(fl*.13*smoothstep(12.,2.,fd),0.));', fLight: APPLY_LIGHTS, fEnd: `gl_FragColor.rgb=min(gl_FragColor.rgb,vec3(3.2));${end}` };
-  const paint = o => patch(new phys({ clearcoat: 1, clearcoatRoughness: 0.025, side: THREE.DoubleSide, ...o }), 'zd-paint', flakes);
   // UVs are needed even though paint uses no texture map.
   const M = {
-    paint1: paint({}), paint2: paint({ clearcoatRoughness: 0.05 }),
+    paint1: makePaint({}), paint2: makePaint({ clearcoatRoughness: 0.05 }),
     black: patch(new std({ color: 0x08080a, roughness: 0.5, side: THREE.DoubleSide, ...ao }), 'zd-c1', { ...V, fLight: APPLY_LIGHTS, fEnd: end }),
     trim: patch(new std({ roughness: 0.55, side: THREE.DoubleSide, normalMap: assets.weave, ...ao }), 'zd-c2', { ...V, fEnd: end }),
     mirror: patch(new std({ color: 0xffffff, roughness: 0.02, metalness: 1 }), 'zd-c3', { ...V, fEnd: end }),
@@ -56,29 +70,28 @@ export function createCarModel(assets) {
     brakelight: patch(new std({ color: 0x140202, emissive: 0xff0a05, emissiveIntensity: 0, roughness: 0.25 }), 'zd-c1b', { ...V, fEnd: end }),
     signal: patch(new std({ color: 0x120702, emissive: 0xff7a12, emissiveIntensity: 0, roughness: 0.25 }), 'zd-c1b', { ...V, fEnd: end }),
     dash: patch(new std({ color: 0x030303, emissive: 0xffffff, emissiveMap: dash.texture, emissiveIntensity: 1, roughness: 0.35 }), 'zd-c5', { ...V, fEnd: end }),
-    glass: patch(new std({ color: 0x020303, roughness: 0.03, metalness: 0, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }), 'zd-glass', {
-      ...V, fPars: `${HEADLIGHTS} uniform float uTint;`, uniforms: { uTint: { value: 0.42 } }, fEnd: 'float fr=pow(1.-abs(dot(normalize(vViewPosition),normal)),4.);gl_FragColor=vec4(min(outgoingLight,vec3(40.))*(.75+fr),clamp(uTint+fr*.5,0.,.96));',
-    }),
+    glass: makeGlass(),
   };
   const weave = M.trim.normalMap; weave.repeat.set(200, 400); M.tyretread.normalMap.repeat.set(1, 4);
   M.interior1 = patch(new std({ color: 0x0a0a0b, roughness: 0.7, side: THREE.DoubleSide, ...ao }), 'zd-c1', { ...V, fLight: APPLY_LIGHTS, fEnd: end }); M.interior2 = M.interior1; M.mat = M.interior1;
   M.mech = M.black; M.hardware = patch(new std({ color: 0x8a8c90, roughness: 0.4, metalness: 0.9 }), 'zd-c1b', { ...V, fEnd: end });
 
-  const steer = new THREE.Group(), hubs = {}, wheels = [], add = (parent, geometry, mat, name) => { const m = new THREE.Mesh(geometry, M[mat] ?? M.black); m.name = name; m.castShadow = mat !== 'glass'; m.receiveShadow = mat !== 'glass'; if (mat === 'glass') m.renderOrder = 970; parent.add(m); return m; };
+  const steer = Object.assign(new THREE.Group(), { name: 'steering' }), hubs = {}, wheels = [], add = (parent, geometry, mat, name) => { const m = new THREE.Mesh(geometry, M[mat] ?? M.black); m.name = name; m.castShadow = mat !== 'glass'; m.receiveShadow = mat !== 'glass'; if (mat === 'glass') m.renderOrder = 970; parent.add(m); return m; };
   const parts = {}; assets.car.scene.updateMatrixWorld(true);
   assets.car.scene.traverse(o => { if (!o.isMesh) return; const [group, mat] = (o.name.includes('__') ? o.name : o.parent.name).split('__'); const src = o.geometry, g = new THREE.BufferGeometry();
     for (const n of Object.keys(src.attributes)) { const a = src.attributes[n], arr = new Float32Array(a.count * a.itemSize); for (let i = 0; i < a.count; i++) for (let c = 0; c < a.itemSize; c++) arr[i * a.itemSize + c] = a.getComponent(i, c); g.setAttribute(n === 'uv2' ? 'uv1' : n, new THREE.BufferAttribute(arr, a.itemSize)); }
     g.setIndex(src.index); g.applyMatrix4(o.matrixWorld); (parts[group] ??= {})[mat] = g; });
   const mounts = assets.car.parser.json.extras?.mounts ?? assets.car.userData.mounts;
   const cabin = []; for (const [mat, g] of Object.entries(parts.body)) { const m = add(body, g, mat, `body-${mat}`); if (['interior1', 'interior2', 'mat', 'trim', 'dash'].includes(mat)) { m.castShadow = false; cabin.push(m); } }
-  const steerMount = new THREE.Group(); steerMount.applyMatrix4(new THREE.Matrix4().fromArray(mounts.steer)); steerMount.add(steer); body.add(steerMount); for (const [mat, g] of Object.entries(parts.steer)) add(steer, g, mat, `steer-${mat}`).castShadow = false;
+  const steerMount = new THREE.Group(); steerMount.applyMatrix4(new THREE.Matrix4().fromArray(mounts.steer)); steerMount.add(steer); body.add(steerMount); 
+  // The round boss turns on the column; everything outside it turns with the yoke.
+  const boss = new THREE.Group(); steerMount.add(boss);
+  for (const [mat, g] of Object.entries(parts.steer)) { const a = g.attributes.position, inner = [], outer = [], ix = g.index; for (let i = 0; i < ix.count; i += 3) { const t = [ix.getX(i), ix.getX(i + 1), ix.getX(i + 2)]; (t.every(v => Math.hypot(a.getX(v), a.getZ(v)) < 0.076) ? inner : outer).push(...t); }
+    for (const [list, home, tag] of [[inner, boss, 'boss'], [outer, steer, 'steer']]) if (list.length) { const part = g.clone(); part.setIndex(list); (parts[tag === 'boss' ? 'bossParts' : 'yokeParts'] ??= {})[mat] = part; add(home, part, mat, `${tag}-${mat}`).castShadow = false; } }
   ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'].forEach((id, i) => { const hub = new THREE.Group(), spin = new THREE.Group(); hub.position.fromArray(mounts[id]); hub.add(spin); root.add(hub); hubs[id] = hub;
     for (const [mat, g] of Object.entries(parts[i % 2 ? 'wheel_R' : 'wheel_L'])) add(spin, g, mat, `wheel-${mat}`); add(hub, parts[`caliper_${id}`].caliper, 'caliper', 'caliper'); wheels.push({ hub, spin, y: mounts[id][1], front: i < 2 }); });
 
-  // Soft contact shadow so the car sits on the road under any light.
-  const cs = document.createElement('canvas'); cs.width = 64; cs.height = 128; { const g = cs.getContext('2d'), im = g.createImageData(64, 128); for (let y = 0; y < 128; y++) for (let x = 0; x < 64; x++) { const u = Math.max(0, Math.abs(x / 63 - 0.5) * 2 - 0.55) / 0.45, v = Math.max(0, Math.abs(y / 127 - 0.5) * 2 - 0.74) / 0.26, d = clamp(1 - Math.hypot(u, v), 0, 1); im.data[(y * 64 + x) * 4 + 3] = 235 * d * d * (3 - 2 * d); } g.putImageData(im, 0, 0); }
-  const contact = new THREE.Mesh(new THREE.PlaneGeometry(2.75, 5.3).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cs), color: 0, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }));
-  contact.position.y = 0.03; contact.renderOrder = 5; root.add(contact);
+  const contact = makeContact(2.75, 5.3); root.add(contact);
 
   const lamp = { head: 0, tail: 0 }, target = { a: new THREE.Color(), b: new THREE.Color(), t: new THREE.Color() };
   function setPaint(id, instant) { const p = PAINTS.find(x => x.id === id) ?? PAINTS[0]; target.a.setRGB(...p.a); target.b.setRGB(...p.b); target.t.setRGB(...p.trim); M.paint1.roughness = p.rough; M.paint1.metalness = p.metal; M.paint2.roughness = 0.3; M.paint2.metalness = 0.5; if (instant) { M.paint1.color.copy(target.a); M.paint2.color.copy(target.b); M.trim.color.copy(target.t); } }
@@ -89,7 +102,7 @@ export function createCarModel(assets) {
     root.position.set(view.x, view.y, view.z); root.quaternion.setFromEuler(eul.set(p.groundPitch, p.yaw, p.groundRoll)); // sit on the ground plane
     body.rotation.set(p.pitch, 0, p.roll); body.position.y = p.heave;
     wheels.forEach((w, i) => { w.hub.position.y = w.y - 0.004 + car.wheels[i].travel; w.hub.rotation.y = w.front ? m.wheelAngle : 0; w.spin.rotation.x = car.wheels[i].spin; });
-    steer.rotation.y = -m.steer * 1.9;
+    steer.quaternion.setFromAxisAngle(YOKE, -m.steer * 1.15); boss.rotation.y = -m.steer * 1.15;
     lamp.head = damp(lamp.head, view.lights, 9, dt); lamp.tail = damp(lamp.tail, car.braking ? 1 : 0, car.braking ? 40 : 14, dt);
     M.headlight.emissiveIntensity = 1.6 + lamp.head * view.glow * 7; M.brakelight.emissiveIntensity = lamp.head * view.glow * 0.7 + lamp.tail * (3 + view.glow * 5); M.signal.emissiveIntensity = lamp.head * view.glow * 0.25;
     M.dash.emissiveIntensity = view.dash; contact.material.opacity = view.contact; if (view.cockpit) dash.draw(Math.round(m.speed * 3.6), m.rpm, m.reverse ? 'R' : m.gear ? String(m.gear) : 'N', m.distance / 1000, view.clock);
@@ -97,6 +110,6 @@ export function createCarModel(assets) {
     for (const c of body.children) if (c.name === 'body-glass') c.visible = !view.cockpit;
   }
   function dispose() { Object.values(parts).forEach(o => Object.values(o).forEach(g => g.dispose())); new Set(Object.values(M)).forEach(x => x.dispose()); dash.texture.dispose(); contact.geometry.dispose(); contact.material.map.dispose(); contact.material.dispose(); }
-  void CAR; void cabin;
+  void cabin;
   return { root, body, lamp, setPaint, update, dispose, hubs };
 }

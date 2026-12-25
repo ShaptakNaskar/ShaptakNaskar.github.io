@@ -9,6 +9,7 @@ export const U = {
   uNoise: { value: null }, uSky: { value: null }, uAmbient: { value: new THREE.Color() },
   uCarPos: { value: new THREE.Vector3() }, uCarDir: { value: new THREE.Vector3(0, 0, 1) },
   uGust: { value: 1 }, uOver: { value: 0 }, uFlash: { value: 0 }, uRain: { value: 0 }, uBolt: { value: new THREE.Vector2() }, uLampOn: { value: 0 }, uLampAt: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) }, uLampTo: { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) },
+  uCarSize: { value: new THREE.Vector4(2.2, 0.66, 2.35, 1.1) },
   uHead: { value: 0 }, uTail: { value: 0 }, uCloud: { value: 0.45 }, uHaze: { value: 1 },
 };
 
@@ -36,7 +37,8 @@ export function patch(material, key, p) {
 // GLSL leaves smoothstep undefined when edge0 > edge1; this version is not.
 export const SAFE_STEP = 'float zdStep(float a,float b,float x){float t=clamp((x-a)/(b-a),0.,1.);return t*t*(3.-2.*t);}\nvec2 zdStep(vec2 a,vec2 b,vec2 x){vec2 t=clamp((x-a)/(b-a),0.,1.);return t*t*(3.-2.*t);}\n#define smoothstep(a,b,x) zdStep(a,b,x)\n';
 export const COMMON = /* glsl */`
-uniform float uTime,uNight,uWet,uHead,uTail,uCloud,uHaze,uGust,uOver,uFlash,uRain,uLampOn; uniform vec4 uLampAt[4],uLampTo[4]; uniform vec2 uBolt; uniform vec3 uSunDir,uSunColor,uKeyDir,uKeyColor,uAmbient,uCarPos,uCarDir; uniform vec2 uWind; uniform sampler2D uNoise,uSky;
+uniform float uTime,uNight,uWet,uHead,uTail,uCloud,uHaze,uGust,uOver,uFlash,uRain,uLampOn; uniform vec4 uLampAt[4],uLampTo[4]; uniform vec2 uBolt; uniform vec4 uCarSize; // lamp z, lamp y, tail z, half width
+ uniform vec3 uSunDir,uSunColor,uKeyDir,uKeyColor,uAmbient,uCarPos,uCarDir; uniform vec2 uWind; uniform sampler2D uNoise,uSky;
 `;
 
 export const SKY_LOOKUP = /* glsl */`

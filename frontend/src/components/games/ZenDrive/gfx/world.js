@@ -83,7 +83,7 @@ export function createWorld({ road, terrain, materials, seed, vegetation }) {
     // Sea shares the land's seaward grid, so depth (and foam) is exact per vertex.
     const W = SEA_COLUMNS + 1, sp = new Float32Array((ROWS + 1) * W * 3), sd = new Float32Array((ROWS + 1) * W), sn = new Float32Array((ROWS + 1) * W * 3), si = [];
     for (let r = 0; r <= ROWS; r++) for (let c = 0; c < W; c++) {
-      const i = r * W + c, k = (r + 1) * CN + Math.max(0, c - 1); sp[i * 3] = c ? PX[k] - ox : PX[k] - ox - 11000; sp[i * 3 + 2] = z0 + r * ROW - oz; sd[i] = c ? -H[k] : 30; sn[i * 3 + 1] = 1;
+      const i = r * W + c, k = (r + 1) * CN + Math.max(0, c - 1); sp[i * 3] = c ? PX[k] - ox : PX[k] - ox - 40000; sp[i * 3 + 2] = z0 + r * ROW - oz; sd[i] = c ? -H[k] : 30; sn[i * 3 + 1] = 1;
       if (r < ROWS && c < W - 1) { const b = i + W; if (!(sd[i] < -3 && c && H[k + 1] > 3)) si.push(i, b, i + 1, i + 1, b, b + 1); }
     }
     const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(sp, 3)); sg.setAttribute('normal', new THREE.BufferAttribute(sn, 3)); sg.setAttribute('aDepth', new THREE.BufferAttribute(sd, 1)); sg.setIndex(si); sg.computeBoundingSphere();
@@ -170,6 +170,13 @@ export function createWorld({ road, terrain, materials, seed, vegetation }) {
     c.group.traverse(o => { if (o.isInstancedMesh) o.dispose(); else if (o.geometry) o.geometry.dispose(); }); chunks.delete(ci); solids.delete(ci); vegetation.uproot(ci);
   }
 
+  // Past the last slice of coast the sea simply carries on, so the horizon never shows an edge.
+  const wings = new THREE.BufferGeometry(); wings.setAttribute('position', new THREE.BufferAttribute(new Float32Array(24), 3)); wings.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(24).map((_, i) => i % 3 === 1 ? 1 : 0), 3)); wings.setAttribute('aDepth', new THREE.BufferAttribute(new Float32Array(8).fill(30), 1)); wings.setIndex([0, 1, 2, 2, 1, 3, 4, 5, 6, 6, 5, 7]);
+  const farSea = new THREE.Mesh(wings, materials.sea); farSea.name = 'far-sea'; farSea.renderOrder = 949; farSea.frustumCulled = false; root.add(farSea); let ends = '';
+  function stretch(here) {
+    let a = here, b = here; while (chunks.has(a - 1)) a--; while (chunks.has(b + 1)) b++; const key = `${a}|${b}|${origin.x}|${origin.z}`; if (key === ends) return; ends = key; const p = wings.attributes.position;
+    [[a * CHUNK, -1], [(b + 1) * CHUNK, 1]].forEach(([z, dir], w) => { road.at(road.sAtZ(z), f); const x = f.x - 260; [[x, z], [x - 40000, z], [x, z + dir * 40000], [x - 40000, z + dir * 40000]].forEach(([px, pz], i) => p.setXYZ(w * 4 + i, px - origin.x, 0, pz - origin.z)); }); p.needsUpdate = true;
+  }
   /** Keep the world built around z; at most `budget` new slices per call. */
   function update(carZ, { ahead = 3200, behind = 640, budget = 1 } = {}) {
     const lo = Math.floor((carZ - behind) / CHUNK), hi = Math.floor((carZ + ahead) / CHUNK), here = Math.floor(carZ / CHUNK); let built = 0;
@@ -177,7 +184,7 @@ export function createWorld({ road, terrain, materials, seed, vegetation }) {
     for (let r = 0; r <= hi - here + 1 && built < budget; r++) for (const ci of r ? [here + r, here - r] : [here]) { if (ci >= Math.max(0, lo) && ci <= hi && !chunks.has(ci) && built < budget) { build(ci); built++; } }
     // Small roadside things stop drawing long before they stop being visible.
     if (here !== lastHere || built) { lastHere = here; for (const c of chunks.values()) { const away = Math.abs(c.ci - here) * CHUNK; for (const o of c.group.children) { const limit = REACH[o.name]; if (limit) o.visible = away <= limit; } } }
-    return built;
+    stretch(here); return built;
   }
   /** Move render space so coordinates near the car stay small. True if it moved. */
   function rebase(x, z) {
@@ -185,9 +192,9 @@ export function createWorld({ road, terrain, materials, seed, vegetation }) {
     if (Math.abs(x - origin.x) < ORIGIN_STEP * 0.75 && Math.abs(z - origin.z) < ORIGIN_STEP * 0.75) return false;
     origin.x = nx; origin.z = nz;
     for (const c of chunks.values()) { c.group.position.set(c.group.userData.ox - nx, 0, c.group.userData.oz - nz); c.group.updateMatrixWorld(true); }
-    return true;
+    stretch(lastHere); return true;
   }
-  function dispose() { for (const ci of [...chunks.keys()]) drop(ci); Object.values(geo).forEach(g => g.dispose()); boulders.forEach(g => g.dispose()); wireMat.dispose(); }
+  function dispose() { for (const ci of [...chunks.keys()]) drop(ci); wings.dispose(); Object.values(geo).forEach(g => g.dispose()); boulders.forEach(g => g.dispose()); wireMat.dispose(); }
   function near(x, z, reach, out) { const c = Math.floor(z / CHUNK); for (let i = c - 1; i <= c + 1; i++) for (const o of solids.get(i) ?? []) if (Math.abs(o.x - x) < reach && Math.abs(o.z - z) < reach) out.push(o); return out; }
   return { root, chunks, near, update, rebase, dispose };
 }

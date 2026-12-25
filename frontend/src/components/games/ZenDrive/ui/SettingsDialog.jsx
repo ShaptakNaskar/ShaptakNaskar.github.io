@@ -1,5 +1,6 @@
 import React from 'react';
 import { SKY_NAMES } from '../sim/weather.js';
+import { hasDash } from './dashes.js';
 
 const Range = ({ label, value, onChange, min = 0, max = 1, step = 0.05, show = v => `${Math.round(v * 100)}%` }) => <label className="zd-row"><span>{label}</span><input type="range" {...{ min, max, step, value }} aria-valuetext={show(value)} onChange={e => onChange(+e.target.value)} onInput={e => onChange(+e.target.value)} /><output>{show(value)}</output></label>;
 const Choice = ({ label, name, value, options, onChange, note }) => <fieldset className="zd-row"><legend>{label}</legend><div>{options.map(([v, t]) => <label key={v}><input type="radio" name={name} checked={value === v} onChange={() => onChange(v)} /><span>{t}</span></label>)}</div>{note && <small>{note}</small>}</fieldset>;
@@ -15,6 +16,7 @@ export function SettingsDialog({ ref, settings: s, onChange }) {
           <Choice label="Traffic" name="traffic" value={s.traffic} options={[['none', 'None'], ['light', 'Light'], ['normal', 'Normal'], ['busy', 'Busy']]} onChange={v => onChange({ traffic: v })} />
           <Choice label="Gearbox" name="gearbox" value={s.transmission} options={[['automatic', 'Automatic'], ['manual', 'Manual']]} onChange={v => onChange({ transmission: v })} note={s.transmission === 'manual' ? 'Shift with Q and E, or the shoulder buttons.' : null} />
           <Choice label="Speed in" name="units" value={s.units} options={[['kmh', 'km/h'], ['mph', 'mph']]} onChange={v => onChange({ units: v })} />
+          <Choice label="Instruments" name="dash" value={s.dash} options={[['road', 'Road strip'], ['analogue', 'Analogue dash']]} onChange={v => onChange({ dash: v })} note={s.dash === 'analogue' && !hasDash(s.vehicle) ? 'This car keeps the road strip for now. The Halcyon, Phoenix and Saba have their own dash.' : null} />
           <Range label="Passing of time" value={s.timeFlow} max={6} step={0.5} show={v => v ? `${v} min per second`.replace('1 min per', '1 min per') : 'Stopped'} onChange={v => onChange({ timeFlow: v })} /></section>
         <section><h2>Picture</h2>
           <Choice label="Detail" name="quality" value={s.quality} options={[['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]} onChange={v => onChange({ quality: v }, true)} />
@@ -23,8 +25,8 @@ export function SettingsDialog({ ref, settings: s, onChange }) {
           <Range label="Motion blur" value={s.motionBlur} onChange={v => onChange({ motionBlur: v })} /><Range label="Camera shake and tilt" value={s.cameraMotion} onChange={v => onChange({ cameraMotion: v })} /></section>
         <section><h2>Sound</h2>
           <Range label="Overall" value={s.master} onChange={v => onChange({ master: v })} /><Range label="Car" value={s.effects} onChange={v => onChange({ effects: v })} /><Range label="Coast" value={s.ambience} onChange={v => onChange({ ambience: v })} /><Range label="Music" value={s.music} onChange={v => onChange({ music: v })} /></section>
-        <section className="zd-keys"><h2>Controls</h2><dl>{[['W S A D or arrows', 'Drive'], ['Space', 'Drift: tap it while steering'], ['C', 'Camera'], ['B', 'Look back'], ['K', 'Cruise'], ['L', 'Headlights'], ['P', 'Photo'], ['R', 'Back on the road'], ['H', 'Hide the road strip']].map(([k, t]) => <div key={k}><dt>{k}</dt><dd>{t}</dd></div>)}</dl>
-          <p className="zd-credit">Car based on “Car Concept” by Eric Chadwick and Unity Fan, CC BY 4.0, modified. Traffic by Daniel Zhabotinsky, CC BY 4.0, modified. Ground textures from Poly Haven (CC0). Trees grown with ez-tree (MIT). Type: Overpass (OFL).</p></section>
+        <section className="zd-keys"><h2>Controls</h2><dl>{[['W S A D or arrows', 'Drive'], ['Space', 'Drift: tap it while steering'], ['C', 'Camera'], ['B', 'Look back'], ['K', 'Cruise'], ['L', 'Headlights'], ['P', 'Photo'], ['R', 'Back on the road'], ['H', 'Hide the instruments']].map(([k, t]) => <div key={k}><dt>{k}</dt><dd>{t}</dd></div>)}</dl>
+          <p className="zd-credit">Car based on “Car Concept” by Eric Chadwick and Unity Fan, CC BY 4.0, modified. Other cars by Daniel Zhabotinsky, and the bus by own.guest, CC BY 4.0, modified. Ground textures from Poly Haven (CC0). Trees grown with ez-tree (MIT). Overlook sights by Connlan_Immure, JinnMx, cddtreborn, masterjack20, compost the second, naticelliers and Berk Gedik, CC BY 4.0, modified. Type: Overpass, Jost, Michroma and Barlow (OFL).</p></section>
       </div>
     </dialog>
   );

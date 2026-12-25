@@ -1,7 +1,6 @@
 // Tyre smoke, dust and rubber on the road.
 import * as THREE from 'three';
 import { COMMON, SAFE_STEP, U, origin } from './shared.js';
-import { CAR } from '../sim/car.js';
 import { smoothstep } from '../sim/noise.js';
 
 const PUFFS = 110, MARKS = 900;
@@ -23,7 +22,7 @@ export function createEffects({ groundAt }) {
   const marks = new THREE.Mesh(mg, markMat); marks.frustumCulled = false; marks.renderOrder = 4; group.add(marks); let head = 0, ox = origin.x, oz = origin.z; const trail = [null, null];
 
   function update(dt, car) {
-    const m = car.motion, s = Math.sin(m.yaw), c = Math.cos(m.yaw), off = car.surface.offroad || car.surface.gravel ? 1 : 0, heat = m.grounded ? smoothstep(1.02, 1.5, m.skid) * smoothstep(3, 9, m.speed + (m.throttle > 0.9 ? 4 : 0)) : 0, dust = off && m.grounded ? smoothstep(5, 22, m.speed) * 0.6 : 0;
+    const CAR = car.spec, m = car.motion, s = Math.sin(m.yaw), c = Math.cos(m.yaw), off = car.surface.offroad || car.surface.gravel ? 1 : 0, heat = m.grounded ? smoothstep(1.02, 1.5, m.skid) * smoothstep(3, 9, m.speed + (m.throttle > 0.9 ? 4 : 0)) : 0, dust = off && m.grounded ? smoothstep(5, 22, m.speed) * 0.6 : 0;
     if (origin.x !== ox || origin.z !== oz) { const dx = ox - origin.x, dz = oz - origin.z; for (let i = 0; i < MARKS * 4; i++) { pos.array[i * 3] += dx; pos.array[i * 3 + 2] += dz; } for (const p of puffs) { p.x += dx; p.z += dz; } trail[0] = trail[1] = null; ox = origin.x; oz = origin.z; pos.clearUpdateRanges(); pos.needsUpdate = true; }
     const wheels = [1, -1].map(k => ({ x: m.x - s * CAR.rear + c * CAR.halfTrack * k - ox, z: m.z - c * CAR.rear - s * CAR.halfTrack * k - oz }));
     owed += dt * Math.max(heat * 46, dust * 30); let guard = 0;

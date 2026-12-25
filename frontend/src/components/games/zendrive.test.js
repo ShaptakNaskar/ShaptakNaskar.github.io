@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRoad, HALF_WIDTH, STEP } from './ZenDrive/sim/road.js';
 import { createTerrain, START_S } from './ZenDrive/sim/terrain.js';
-import { createCar, CAR } from './ZenDrive/sim/car.js';
+import { createCar } from './ZenDrive/sim/car.js';
 
 const seeds = [1, 7, 42, 2026];
 function world(seed = 42, curves = 'normal', hasRail = () => false) {
@@ -201,14 +201,14 @@ test('driving off-road does not shake the camera', async () => {
 });
 
 test('the HUD model shows every driving moment from real driving, and settles when it is over', async () => {
-  const { createHudModel } = await import('./ZenDrive/ui/hudModel.js');
-  const make = (seed = 21) => { const w = world(seed); w.car.place(START_S + 600, 0); const h = createHudModel(), game = { car: w.car, road: w.road, terrain: w.terrain, cruise: 0, stats: { trip: 0 } }; const run = (seconds, input, each) => { for (let i = 0; i < seconds * 60; i++) { w.car.update(1 / 60, { throttle: 0, brake: 0, steer: 0, handbrake: false, ...input }); h.update(1 / 60, game); each?.(); } }; return { ...w, h, game, run }; };
+  const { createHudModel } = await import('./ZenDrive/ui/hudModel.js'), { createOverlooks } = await import('./ZenDrive/sim/overlooks.js');
+  const make = (seed = 21) => { const w = world(seed); w.car.place(START_S + 600, 0); const h = createHudModel(), game = { car: w.car, road: w.road, terrain: w.terrain, overlooks: createOverlooks({ road: w.road, terrain: w.terrain, seed }), cruise: 0, stats: { trip: 0 } }; const run = (seconds, input, each) => { for (let i = 0; i < seconds * 60; i++) { w.car.update(1 / 60, { throttle: 0, brake: 0, steer: 0, handbrake: false, ...input }); h.update(1 / 60, game); each?.(); } }; return { ...w, h, game, run }; };
   const a = make(); let shifts = 0, red = 0, launch = 0; a.run(3.2, { throttle: 1 }, () => { if (a.h.shift > 0.9) shifts++; red = Math.max(red, a.h.red); launch = Math.max(launch, a.h.launch); });
   assert.ok(shifts >= 1, 'gear change'); assert.ok(red > 0.5, `redline ${red}`); assert.ok(launch > 0.6, `launch ${launch}`); a.run(0.5, { brake: 1 }); assert.ok(a.h.brake > 0.9, 'braking'); a.game.cruise = 20; a.run(0.5, { throttle: 0.5 }); assert.ok(a.h.cruise > 0.9 && a.h.brake < 0.05, 'cruise');
   a.h.hit(6, -1); assert.ok(a.h.impact > 0.5 && a.h.impactSide === -1); a.run(1, {}); assert.equal(a.h.impact, 0);
   const d = make(); let at = START_S + 600; while (Math.abs(d.road.at(at).curvature) < 1 / 230) at += 5; d.car.place(at, 0); const m = d.car.motion, side = -Math.sign(d.road.at(at + 20).curvature); m.vx = Math.sin(m.yaw) * 27; m.vz = Math.cos(m.yaw) * 27; m.speed = 27; d.run(0.25, { throttle: 1, steer: side, handbrake: true }); let peak = 0; d.run(1, { throttle: 1, steer: side * 0.3 }, () => { peak = Math.max(peak, Math.abs(d.h.angle)); });
   assert.ok(d.h.open > 0.9 && peak > 0.3 && Math.abs(d.h.angle - m.slip) < 0.06, 'live drift angle'); let exit = 0; d.run(1.6, { throttle: 1, steer: -side * 0.7 }, () => { exit = Math.max(exit, d.h.exit); }); assert.ok(exit > 0.9, 'clean exit pays off'); d.run(1.5, { throttle: 0.3 }); assert.ok(d.h.open < 0.05 && d.h.exit === 0, 'and settles');
-  const o = make(); o.car.place(START_S + 900, -16); o.run(1, { throttle: 1 }); assert.ok(o.h.dirt > 0.9 && o.h.lateral < -8, 'off-road, on the correct side'); assert.ok(o.h.overlook > 0 && o.h.overlook < 4400, 'overlook distance');
+  const o = make(); o.car.place(START_S + 900, -16); o.run(1, { throttle: 1 }); assert.ok(o.h.dirt > 0.9 && o.h.lateral < -8, 'off-road, on the correct side'); assert.ok(o.h.overlook > 0 && o.h.overlook < 4400, 'overlook distance'); assert.ok(Math.abs(o.h.overlook - (o.terrain.viewpoint(o.h.overlookN).s - o.car.surface.s)) < 2, 'overlook distance is the real road distance');
   const p = make(); p.run(0.1, {}); const b = p.road.at(p.car.surface.s + 200), f = p.road.at(p.car.surface.s); let best = 1e9; for (const q of p.h.road) { const x = f.x - Math.cos(f.heading) * q.x + Math.sin(f.heading) * q.z, z = f.z + Math.sin(f.heading) * q.x + Math.cos(f.heading) * q.z; best = Math.min(best, Math.hypot(x - b.x, z - b.z)); } assert.ok(best < 14, `drawn bends match the real road (${best})`);
 });
 
@@ -234,4 +234,96 @@ test('hitting traffic is solid, shares momentum by weight, and the driver recove
     traffic.update(1 / 60, { s: START_S + 600, lateral: 1.95, v: 30 }); traffic.cars.length = 1; const c = traffic.cars[0]; Object.assign(c, { type, dir: 1, s: START_S + 609, d: 1.95, v: 12, cruise: 20, length: type === 'mini' ? 3.1 : 6.1, half: type === 'mini' ? 0.73 : 1.2, mass: type === 'mini' ? 0.7 : 5.5 }); let hit = 0, before = 0, pushed = 0;
     for (let i = 0; i < 180; i++) { traffic.level = 'light'; const v = m.speed; car.update(1 / 60, { throttle: 0.3, brake: 0, steer: 0 }); if (car.impact > 1 && !hit) { hit = car.impact; before = v; pushed = c.v; c.after = Math.hypot(m.vx, m.vz); } traffic.update(1 / 60, { s: car.surface.s, lateral: car.surface.lateral, v: m.speed }); traffic.cars.splice(1); const dx = m.x - c.x, dz = m.z - c.z; assert.ok(Math.hypot(dx, dz) > 1.3, 'inside the other car'); }
     assert.ok(hit > 5, `${type} was not solid (${hit})`); assert.ok(pushed > 13, 'it should be shoved forward'); assert.ok(before - c.after > (type === 'boxtruck' ? 10 : 3), `${type} lost ${before - c.after}`); for (let i = 0; i < 900; i++) { traffic.update(1 / 60, { s: 100, lateral: 0, v: 0 }); if (!traffic.cars.includes(c)) break; } }
+});
+
+const { VEHICLES, VEHICLE_IDS, ratings } = await import('./ZenDrive/sim/vehicles.js');
+const inCar = (vehicle, kmh) => { const car = createCar({ ...pad, vehicle }); car.place(0, 0); car.motion.vz = kmh / 3.6; car.motion.speed = kmh / 3.6; return car; };
+
+test('every vehicle launches, tops out, stops, turns and drifts as its numbers promise', () => {
+  const seen = {}; for (const id of VEHICLE_IDS) { const v = VEHICLES[id], top = v.handling.topSpeed * 3.6;
+    const a = inCar(id, 0); let sixty = 0; hold(a, 70, { throttle: 1 }, (m, t) => { if (!sixty && m.speed * 3.6 >= 60) sixty = t; }); assert.ok(Math.abs(a.motion.speed * 3.6 - top) < top * 0.05, `${id} top ${a.motion.speed * 3.6} of ${top}`);
+    const b = inCar(id, 60), z = b.motion.z; let stop = 0; hold(b, 8, { brake: 1 }, m => { if (m.speed < 0.3) stop ||= m.z - z; }); assert.ok(stop > 5 && stop < 26, `${id} 60-0 in ${stop}`);
+    const c = inCar(id, 60); hold(c, 1.2, { throttle: 0.5, steer: 1 }); const g = Math.abs(c.motion.pathRate) * c.motion.speed / 9.81; assert.ok(g > v.handling.grip * 0.72, `${id} corners at ${g} g`);
+    const d = inCar(id, 62); hold(d, 0.35, { throttle: 1, steer: 1, handbrake: true }); hold(d, 0.9, { throttle: 1, steer: 1 }); assert.ok(d.motion.drift && slideOf(d.motion) > 14, `${id} will not drift (${slideOf(d.motion)})`); hold(d, 1.4, { throttle: 0.6 }); assert.ok(!d.motion.drift && slideOf(d.motion) < 3, `${id} exit`);
+    seen[id] = { sixty, g, slide: v.handling.drift.angle }; for (const x of Object.values(ratings(v))) assert.ok(x > 0 && x <= 1); }
+  const least = k => VEHICLE_IDS.reduce((a, b) => seen[a][k] < seen[b][k] ? a : b), most = k => VEHICLE_IDS.reduce((a, b) => seen[a][k] > seen[b][k] ? a : b); assert.equal(least('sixty'), 'saba'); assert.equal(most('sixty'), 'bus'); assert.equal(most('g'), 'lasley'); assert.equal(most('slide'), 'tiara');
+});
+
+test('every vehicle can hold a drift through a real bend, and stays planted on descents', () => {
+  for (const id of VEHICLE_IDS) { const road = createRoad({ seed: 21 }), terrain = createTerrain(road, 21), car = createCar({ road, terrain, hasRail: () => false, vehicle: id }); let at = 2600; while (Math.abs(road.at(at).curvature) < 1 / 260 || Math.abs(road.at(at + 60).curvature) < 1 / 260) at += 5; car.place(at, 0); const m = car.motion, v = id === 'bus' ? 17 : 23, side = -Math.sign(road.at(at + 20).curvature); m.vx = Math.sin(m.yaw) * v; m.vz = Math.cos(m.yaw) * v; m.speed = v; let slid = 0, worst = 0, air = 0;
+    for (let i = 0; i < 130; i++) { const over = side * car.surface.lateral; car.update(1 / 60, { throttle: 0.7, brake: 0, steer: i < 18 ? side : over > 1.2 ? -side * 0.25 : over < -0.6 ? side : 0, handbrake: i < 16 }); if (m.drift) slid++; if (!m.grounded) air++; worst = Math.max(worst, Math.abs(car.surface.lateral)); }
+    assert.ok(slid > 50, `${id} slid for ${slid} frames`); assert.ok(worst < HALF_WIDTH + 0.6, `${id} left the road (${worst})`); assert.equal(air, 0, `${id} hopped`); }
+});
+
+test('the HUD shows as many gears as the car really has', async () => {
+  const { createHudModel } = await import('./ZenDrive/ui/hudModel.js');
+  for (const id of VEHICLE_IDS) { const road = createRoad({ seed: 21 }), terrain = createTerrain(road, 21), car = createCar({ road, terrain, hasRail: () => false, vehicle: id }), h = createHudModel(); car.place(START_S, 0); let top = 0; for (let i = 0; i < 60; i++) { car.update(1 / 60, { throttle: 1, brake: 0, steer: 0 }); h.update(1 / 60, { car, road, terrain, stats: { trip: 0 } }); top = Math.max(top, h.gear); } assert.equal(h.gears, VEHICLES[id].handling.gears.length); assert.ok(top <= h.gears); }
+});
+
+test('the HUD car points where the real car points, and its tracks stay where they were laid', async () => {
+  const { createHudModel } = await import('./ZenDrive/ui/hudModel.js'), wrap = a => Math.atan2(Math.sin(a), Math.cos(a)); const { road, terrain, car } = world(21), h = createHudModel(), game = { car, road, terrain, stats: { trip: 0 } }; car.place(3000, -20); const m = car.motion;
+  for (const off of [0, 1.2, -1.6, 3]) { const yaw = road.at(car.surface.s ?? 3000).heading + off; m.yaw = yaw; m.vx = Math.sin(yaw) * 9; m.vz = Math.cos(yaw) * 9; m.speed = 9; m.yawRate = m.pathRate = 0; for (let i = 0; i < 40; i++) { car.update(1 / 60, { throttle: 0.3, brake: 0, steer: 0 }); h.update(1 / 60, game); } const f = road.at(car.surface.s); assert.ok(Math.abs(wrap(h.heading - (m.yaw - f.heading))) < 0.08, `shown ${h.heading}, real ${wrap(m.yaw - f.heading)}`);
+    for (const t of h.tracks) { const u = -((t.x - m.x) * Math.cos(f.heading) - (t.z - m.z) * Math.sin(f.heading)), v = (t.x - m.x) * Math.sin(f.heading) + (t.z - m.z) * Math.cos(f.heading); assert.ok(Math.hypot(t.u - u, t.v - v) < 1.2, 'track slid'); } }
+});
+
+test('putting the car back on the road clears a space in traffic first', async () => {
+  const { createTraffic } = await import('./ZenDrive/sim/traffic.js'); const { road } = world(21), t = createTraffic({ road, seed: 3, level: 'busy' }); t.update(1 / 60, { s: 3000, lateral: 1.95, v: 20 }); const s = t.cars[4].s; t.makeRoom(s); assert.ok(t.cars.length > 5 && t.cars.every(c => Math.abs(c.s - s) >= 32));
+});
+
+test('overlooks frame the sea with land, and every sight has a clear line from its viewer', async () => {
+  const { createOverlooks, SIGHTS } = await import('./ZenDrive/sim/overlooks.js'); let framed = 0, clear = 0, all = 0;
+  for (const seed of seeds) { const { road, terrain } = world(seed), o = createOverlooks({ road, terrain, seed }), kinds = [];
+    for (let n = 0; n < 12; n++) { const v = o.get(n); all++; kinds.push(v.kind); if (v.clear) clear++; if (n) { const view = terrain.outlook(v.s); if (view.sea > 0.4 && view.land > 0.12) framed++; assert.ok(v.s - o.get(n - 1).s > 2200, 'stops too close together'); } }
+    assert.equal(new Set(kinds.slice(0, 6)).size, 6, 'six different sights before any repeat'); assert.equal(kinds[0], 'whale'); for (const k of kinds) assert.ok(SIGHTS[k]);
+    for (let s = 2500; s < 30000; s += 997) { const nx = o.next(s); assert.ok(nx.distance > 0 && Math.abs(s + nx.distance - terrain.viewpoint(nx.n).s) < 1e-6); if (nx.n > 0) assert.ok(terrain.viewpoint(nx.n - 1).s <= s + 12, 'skipped an overlook'); } }
+  assert.ok(framed / (all - seeds.length) > 0.8, `framed ${framed}/${all}`); assert.equal(clear, all, `clear ${clear}/${all}`);
+});
+
+test('scouting for overlooks never disturbs the ground being measured', () => {
+  const a = world(21), b = world(21); for (let n = 0; n < 9; n++) b.terrain.viewpoint(n); // a scouts mid-measurement, b did it beforehand
+  for (let s = 1500; s < 30000; s += 311) { const f = a.road.at(s, {}); for (const d of [-60, -9, 9, 30, 140]) { const x = f.x - Math.cos(f.heading) * d, z = f.z + Math.sin(f.heading) * d; assert.equal(a.terrain.height(x, z), b.terrain.height(x, z), `at ${s}, ${d}`); } }
+});
+
+test('every analogue dash reads true from rest to flat out, arrives without wobble, and never runs off its scale', async () => {
+  const { CLUSTERS, angleAt, createNeedle, swing, drums } = await import('./ZenDrive/ui/dashModel.js'), { VEHICLES } = await import('./ZenDrive/sim/vehicles.js'), { TACH } = await import('./ZenDrive/sim/car.js');
+  for (const [id, c] of Object.entries(CLUSTERS)) { const top = VEHICLES[id].handling.topSpeed, red = TACH.redlineRPM * VEHICLES[id].engine.rev / 1000;
+    for (const [s, most, settle] of [[c.speed.kmh, top * 3.6, c.settle.speed], [c.speed.mph, top * 2.23694, c.settle.speed], [c.rev, red, c.settle.rev]]) {
+      assert.ok(most < s.max && most > s.max * 0.7, `${id}: ${most} on a dial to ${s.max}`); assert.equal((s.max / s.label) % 1, 0);
+      for (let i = 0; i <= 40; i++) { const v = most * i / 40, n = createNeedle(settle); let peak = 0; for (let t = 0; t < 1.5; t += 1 / 60) peak = Math.max(peak, swing(n, v, 1 / 60)); const read = (angleAt(s, n.x) - s.from) / (s.to - s.from) * s.max; assert.ok(Math.abs(read - v) < s.max * 0.01, `${id} reads ${read} at ${v}`); assert.ok(peak <= v + s.max * 1e-3, 'overshoot'); }
+      const a = createNeedle(settle), b = createNeedle(settle); for (let i = 0; i < 30; i++) swing(a, most, 1 / 30); for (let i = 0; i < 144; i++) swing(b, most, 1 / 144); assert.ok(Math.abs(a.x - b.x) < s.max * 1e-3, 'frame rate'); } }
+  for (const [v, want] of [[0, '00000'], [12.3, '00123'], [999.9, '09999'], [1000, '10000']]) assert.equal(drums(v, 5).map(d => d.digit).join(''), want); assert.ok(drums(9.95, 5).slice(2).every(d => Math.abs(d.roll - 0.5) < 1e-6), 'the drums roll over together');
+});
+
+test('gears behave like gears: they bog, brake the car, hit a limit, refuse a burst engine, and never hunt', async () => {
+  const { createMotion, stepMotion, shiftGear } = await import('./ZenDrive/sim/arcade.js'), { VEHICLES } = await import('./ZenDrive/sim/vehicles.js'), tach = { idleRPM: 800, redlineRPM: 7200 }, DT = 1 / 120;
+  for (const [id, V] of Object.entries(VEHICLES)) { const H = V.handling, D = H.drive; if (!D) continue; const N = D.gears.length, limit = g => D.gears[g - 1] * H.topSpeed;
+    const run = ({ gear = 1, v = 0, input = {}, secs = 5, box = 'manual', grade = 0, each, until }) => { const m = createMotion(); m.gear = gear; m.vz = m.speed = v; m.rpm = Math.max(800, D.road(v, gear) * 7200); const ground = { height: 0, grade }; let t = 0; for (; t < secs; t += DT) { stepMotion(m, typeof input === 'function' ? input(t) : input, tach, ground, DT, box, H, V.dirt); each?.(m, t); if (until?.(m)) break; } return { m, t }; };
+    const mark = Math.min(30 / 3.6, limit(1) * 0.75), to30 = g => run({ gear: g, input: { throttle: 1 }, secs: 90, until: m => m.speed > mark }).t; /* the bus runs out of first before 30 */ const times = D.gears.map((_, i) => to30(i + 1)); for (let i = 1; i < N; i++) assert.ok(times[i] > times[i - 1], `${id}: ${times}`); assert.ok(times.at(-1) >= 4 * times[0], `${id} pulls away too well in top: ${times.at(-1)} s`); assert.ok(run({ gear: N, input: { throttle: 1 }, secs: 3 }).m.speed > 0.5, `${id}: but it never stalls`); assert.ok(times.at(-1) < 60, `${id} cannot crawl away in top: ${times}`);
+    const v0 = limit(1) * 0.9, lose = D.gears.map((_, i) => v0 - run({ gear: i + 1, v: v0, secs: 1 }).m.speed); for (let i = 1; i < N; i++) assert.ok(lose[i] < lose[i - 1] - 0.05, `${id} engine braking ${lose}`); assert.ok(lose[0] > 1.6 * lose.at(-1));
+    for (let g = 1; g < N; g++) { const r = run({ gear: g, v: limit(g) * 1.2, input: { throttle: 1 }, secs: 1 }); assert.ok(r.m.speed < limit(g) * 1.2 - 0.8, `${id} holds speed past the limit of ${g}`); const held = run({ gear: g, v: limit(g) * 0.9, input: { throttle: 1 }, secs: 6 }).m.speed; assert.ok(held < limit(g) * 1.02 && held > limit(g) * 0.96, 'sits on the limiter'); }
+    for (let g = 1; g <= N; g++) run({ gear: g, v: limit(g) * 0.45, input: { throttle: 1 }, secs: 1.5, each: (m, t) => { if (t > 0.1) assert.ok(Math.abs(m.rpm / 7200 - Math.min(1.06, m.speed / limit(g))) < 0.01, `${id} revs ${m.rpm / 7200} at ${m.speed / limit(g)}`); } });
+    const m = createMotion(); m.gear = 2; m.vz = m.speed = limit(1) * 1.15; shiftGear(m, -1, H); assert.equal(m.gear, 2); assert.ok(m.refused > 0); m.speed = limit(1) * 0.9; shiftGear(m, -1, H); assert.equal(m.gear, 1);
+    // Automatic: up through the box, no hunting at any steady pedal, flat or hilly; a press of the pedal changes down.
+    for (const gas of [0.15, 0.3, 0.5, 0.75, 1]) for (const grade of [-0.06, 0, 0.06]) { let last = 1, turns = 0, dir = 1; run({ box: 'automatic', input: { throttle: gas }, secs: 60, grade, each: x => { if (x.gear !== last) { const d = Math.sign(x.gear - last); if (d !== dir) { turns++; dir = d; } last = x.gear; } } }); assert.ok(turns <= 1, `${id} hunts at ${gas} on ${grade}: ${turns}`); }
+    let biggest = 0, was = null; run({ box: 'automatic', input: t => ({ throttle: t % 4 < 2 ? 1 : 0 }), secs: 20, each: x => { if (was !== null) biggest = Math.max(biggest, Math.abs(x.load - was)); was = x.load; } }); assert.ok(biggest < 2.6, `${id} body load jumps ${biggest} in one step`); }
+});
+
+test('the handbrake only slides the car when a turn is held, and the automatic never sits at the redline', async () => {
+  const { createMotion, stepMotion } = await import('./ZenDrive/sim/arcade.js'), { VEHICLES } = await import('./ZenDrive/sim/vehicles.js'), tach = { idleRPM: 800, redlineRPM: 7200 }, DT = 1 / 120;
+  for (const [id, V] of Object.entries(VEHICLES)) { const H = V.handling; const go = (secs, input, v = Math.min(25, H.topSpeed * 0.6)) => { const m = createMotion(); m.vz = m.speed = v; m.gear = 1; while (v / (H.topSpeed * H.gears[m.gear - 1]) > 0.9) m.gear++; m.rpm = 4000; let slid = 0, pinned = 0, worst = 0; for (let t = 0; t < secs; t += DT) { stepMotion(m, input(t), tach, { height: 0, heading: 0 }, DT, 'automatic', H, V.dirt); if (m.drift) slid += DT; pinned = m.rpm > 0.965 * 7200 && m.gear < H.gears.length ? pinned + DT : 0; worst = Math.max(worst, pinned); } return { m, slid, worst }; };
+    for (const gas of [0, 1]) { const straight = go(2, () => ({ handbrake: true, throttle: gas })); assert.ok(straight.slid === 0 && Math.abs(straight.m.x) < 0.05, `${id} bends on a straight`); const nudge = go(2, t => ({ handbrake: true, throttle: gas, steer: t % 0.7 < 0.12 ? (t % 1.4 < 0.7 ? 1 : -1) : 0 })); const plain = go(2, t => ({ throttle: gas, steer: t % 0.7 < 0.12 ? (t % 1.4 < 0.7 ? 1 : -1) : 0 })); assert.ok(nudge.slid === 0 && Math.abs(nudge.m.yaw) < Math.abs(plain.m.yaw) + 0.06, `${id} slides on small corrections: ${nudge.slid}, ${nudge.m.yaw}, ${plain.m.yaw}`); }
+    const slow = go(1.5, () => ({ handbrake: true })); assert.ok(slow.m.speed < Math.min(25, H.topSpeed * 0.6) - 7, 'the handbrake still brakes');
+    for (const side of [1, -1]) { const tap = go(0.6, t => ({ throttle: 1, steer: side, handbrake: t < 0.1 })); assert.ok(tap.slid > 0.3, `${id}: a quick tap while turning in still starts a drift, side ${side}`); }
+    const let_go = go(1.6, t => ({ throttle: 0.6, steer: t < 0.6 ? 1 : 0, handbrake: true })); assert.equal(let_go.m.drift, 0, `${id} keeps sliding with the wheel centred`);
+    for (const v of [12, 20, 30]) { const long = go(6, t => ({ throttle: 1, steer: t < 0.3 ? 1 : 0.5, handbrake: t < 0.2 }), Math.min(v, H.topSpeed * 0.8)); assert.ok(long.worst < 0.5, `${id} sits at the redline for ${long.worst} s`); }
+  }
+});
+
+test('from a standstill the automatic uses every gear, and no value in the car is ever missing or invalid', async () => {
+  const { createMotion, stepMotion, shiftGear } = await import('./ZenDrive/sim/arcade.js'), { VEHICLES } = await import('./ZenDrive/sim/vehicles.js'), tach = { idleRPM: 800, redlineRPM: 7200 }, DT = 1 / 120; const born = Object.keys(createMotion()).sort().join();
+  const sound = (m, when) => { assert.equal(Object.keys(m).sort().join(), born, `a value appeared that createMotion does not set, ${when}`); for (const k in m) if (typeof m[k] === 'number') assert.ok(Number.isFinite(m[k]), `${k} is ${m[k]}, ${when}`); };
+  for (const [id, V] of Object.entries(VEHICLES)) { const H = V.handling, N = H.gears.length;
+    // As it is really driven: sit for a while first, then hold the pedal, on the level, uphill and in the wet.
+    for (const wait of [0, 0.02, 1, 5]) for (const gas of [0.6, 1]) for (const ground of [{}, { grade: 0.05 }, { slide: 0.06 }]) { const m = createMotion(); let stuck = 0, worst = 0, top = 1; for (let t = 0; t < wait + 40; t += DT) { stepMotion(m, { throttle: t < wait ? 0 : gas }, tach, { height: 0, ...ground }, DT, 'automatic', H, V.dirt); stuck = m.rpm > 0.96 * 7200 && m.gear < N ? stuck + DT : 0; worst = Math.max(worst, stuck); top = Math.max(top, m.gear); } sound(m, `${id} after waiting ${wait}`); assert.ok(worst < 0.5, `${id} stuck in gear for ${worst} s after waiting ${wait} s at gas ${gas}`); if (gas === 1 && !ground.grade) assert.equal(top, N, `${id} never reached top gear after waiting ${wait} s`); }
+    let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; const m = createMotion(); let inp = {}; for (let i = 0; i < 120 * 60; i++) { if (i % 30 === 0) inp = { throttle: rnd() < 0.6 ? rnd() : 0, brake: rnd() < 0.2 ? 1 : 0, steer: rnd() < 0.5 ? rnd() * 2 - 1 : 0, handbrake: rnd() < 0.2 }; if (rnd() < 0.01) shiftGear(m, rnd() < 0.5 ? 1 : -1, H); stepMotion(m, inp, tach, { height: 0, curvature: 0.004, heading: m.yaw, offroad: i % 900 > 700 }, DT, i % 2400 < 1200 ? 'automatic' : 'manual', H, V.dirt); if (i % 60 === 0) sound(m, `${id} with random keys`); } }
 });

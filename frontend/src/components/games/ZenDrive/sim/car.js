@@ -3,19 +3,19 @@
 import { createMotion, stepMotion, shiftGear } from './arcade.js';
 import { clamp, damp, smoothstep } from './noise.js';
 import { HALF_WIDTH } from './road.js';
+import { VEHICLES } from './vehicles.js';
+import { oldBox, wantsOldBox } from './boxTest.js';
 
-export const CAR = {
-  halfTrack: 0.98, front: 1.486, rear: 1.314, wheelRadius: 0.38, halfWidth: 1.05,
-};
 export const TACH = { idleRPM: 800, redlineRPM: 7200 };
 const RATE = 1 / 120;
 export const RAIL_OFFSET = HALF_WIDTH + 1.25;
 
-export function createCar({ road, terrain, hasRail, solids = () => [], contact = () => 0 }) {
+export function createCar({ road, terrain, hasRail, solids = () => [], contact = () => 0, vehicle = 'halcyon' }) {
+  const specOf = id => wantsOldBox() ? oldBox(id, VEHICLES[id]) : VEHICLES[id]; let CAR = specOf(vehicle);
   const surface = {}, probe = {};
   const wheels = [0, 1, 2, 3].map(() => ({ y: 0, spin: 0, travel: 0 })); // FL FR RL RR
   const car = {
-    motion: createMotion(), prev: { x: 0, y: 0, z: 0, yaw: 0 }, wheels,
+    spec: CAR, motion: createMotion(), prev: { x: 0, y: 0, z: 0, yaw: 0 }, wheels,
     pose: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, groundPitch: 0, groundRoll: 0 },
     surface, transmission: 'automatic', wetness: 0, impact: 0, impactSide: 1, scrape: 0, braking: false, input: { throttle: 0, brake: 0, steer: 0, handbrake: false },
   };
@@ -30,7 +30,7 @@ export function createCar({ road, terrain, hasRail, solids = () => [], contact =
     car.motion = createMotion({ x, z, y: surface.height + 0.05, yaw: f.heading + yawOffset });
     car.motion.distance = distance; car.motion.rpm = TACH.idleRPM;
     accumulator = 0; pitch = roll = pitchV = rollV = heave = heaveV = 0; groundPitch = groundRoll = 0;
-    gap = 0; copyPrev(); settle(0.5); Object.assign(posePrev, poseNow); Object.assign(car.pose, poseNow);
+    gap = 0; copyPrev(); settle(0.5); Object.assign(posePrev, poseNow); Object.assign(car.pose, poseNow, { x: car.motion.x, y: car.motion.y, z: car.motion.z, yaw: car.motion.yaw }); // drawn there at once, even while the world is frozen
   }
   const copyPrev = () => { const m = car.motion, p = car.prev; p.x = m.x; p.y = m.y; p.z = m.z; p.yaw = m.yaw; };
 
@@ -38,7 +38,7 @@ export function createCar({ road, terrain, hasRail, solids = () => [], contact =
     // A guard rail is a soft wall: it takes the sideways speed and some paint.
     if (surface.lateral < 0 || !hasRail(surface.s)) return;
     const heading = m.yaw - surface.heading;
-    const reach = Math.abs(Math.cos(heading)) * CAR.halfWidth + Math.abs(Math.sin(heading)) * 2.2;
+    const reach = Math.abs(Math.cos(heading)) * CAR.halfWidth + Math.abs(Math.sin(heading)) * CAR.length / 2;
     const over = surface.lateral + reach - RAIL_OFFSET;
     if (over <= 0 || surface.lateral > RAIL_OFFSET + 1) return;
     const rx = -Math.cos(surface.heading), rz = Math.sin(surface.heading);
@@ -57,8 +57,8 @@ export function createCar({ road, terrain, hasRail, solids = () => [], contact =
   function collideSolids(m) {
     const fx = Math.sin(m.yaw), fz = Math.cos(m.yaw);
     for (const o of solids(m.x, m.z)) {
-      const along = clamp((o.x - m.x) * fx + (o.z - m.z) * fz, -1.35, 1.45), cx = m.x + fx * along, cz = m.z + fz * along;
-      const dx = cx - o.x, dz = cz - o.z, d = Math.hypot(dx, dz) || 0.001, over = o.r + 0.95 - d; if (over <= 0) continue;
+      const along = clamp((o.x - m.x) * fx + (o.z - m.z) * fz, -CAR.reach, CAR.reach + 0.1), cx = m.x + fx * along, cz = m.z + fz * along;
+      const dx = cx - o.x, dz = cz - o.z, d = Math.hypot(dx, dz) || 0.001, over = o.r + CAR.halfWidth * 0.905 - d; if (over <= 0) continue;
       const nx = dx / d, nz = dz / d, into = -(m.vx * nx + m.vz * nz); m.x += nx * over; m.z += nz * over;
       if (into > 0) { m.drift = 0; m.vx += nx * into * 1.18; m.vz += nz * into * 1.18; m.yawRate = clamp(m.yawRate + (fz * nx - fx * nz) * along * into * 0.10, -1.6, 1.6); car.impact = Math.max(car.impact, into); car.impactSide = nx * fz - nz * fx > 0 ? 1 : -1; }
     }
@@ -73,10 +73,10 @@ export function createCar({ road, terrain, hasRail, solids = () => [], contact =
     terrain.surface(m.x - fx * 1.4, m.z - fz * 1.4, probe); const behind = probe.height;
     surface.grade = clamp((ahead - behind) / 2.8, -0.8, 0.8);
     surface.rise = surface.grade * (m.vx * fx + m.vz * fz);
-    surface.slide = car.wetness * 0.06;
-    stepMotion(m, input, TACH, surface, RATE, car.transmission);
+    surface.slide = car.wetness * 0.06 * (1 - (CAR.wetproof ?? 0));
+    stepMotion(m, input, TACH, surface, RATE, car.transmission, CAR.handling, CAR.dirt);
     collideRail(m); collideSolids(m);
-    const hit = contact(m); if (hit > 0.3) { car.impact = Math.max(car.impact, hit); car.impactSide = contact.side ?? 1; }
+    const hit = contact(m, CAR); if (hit > 0.3) { car.impact = Math.max(car.impact, hit); car.impactSide = contact.side ?? 1; }
     settle(RATE);
   }
 
@@ -127,6 +127,8 @@ export function createCar({ road, terrain, hasRail, solids = () => [], contact =
     car.braking = m.reverse ? input.throttle > 0.05 : input.brake > 0.05;
   }
 
-  return Object.assign(car, { place, update, shift: d => shiftGear(car.motion, d) });
+  /** Swap to another vehicle where the car stands. */
+  function setVehicle(id) { if (!VEHICLES[id]) return; CAR = car.spec = specOf(id); car.motion.gear = 1; car.motion.drift = 0; settle(0.5); Object.assign(posePrev, poseNow); }
+  return Object.assign(car, { place, update, setVehicle, shift: d => shiftGear(car.motion, d, CAR.handling) });
 }
 const LANE_RIGHT = 1.95;

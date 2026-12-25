@@ -7,6 +7,7 @@
 // Rules of the drift: speed stays, steering shapes the line, the exit is clean.
 // Metres, seconds, radians; +yaw turns left; steer +1 is right. Run at 120 Hz.
 import { clamp, lerp, smoothstep } from './noise.js';
+import { chooseGear, wouldOverRev } from './drivetrain.js';
 
 const G = 9.81, wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const approach = (v, target, seconds, dt) => target + (v - target) * Math.exp(-dt / seconds);
@@ -19,18 +20,22 @@ export const HANDLING = {
   drift: { minSpeed: 10, grip: 1.95, angle: 0.47, into: 0.22, out: 0.30 },
 };
 
+const LOOSE = { grip: 0.70, top: 0.52, pull: 0.72 }; // what gravel and grass leave you with
+
+/** Every value the car keeps between steps starts here. One left out turns into NaN and quietly breaks a rule. */
 export function createMotion({ x = 0, z = 0, y = 0, yaw = 0 } = {}) {
   return { x, z, y, yaw, vx: 0, vz: 0, vy: 0, yawRate: 0, pathRate: 0, steer: 0, throttle: 0, brake: 0, rpm: 0, gear: 1, shiftTime: 0, autoCooldown: 0,
-    distance: 0, speed: 0, slip: 0, drift: 0, driftTime: 0, driftOut: 0, kick: 0, grounded: true, longAcceleration: 0, lateralAcceleration: 0, wheelAngle: 0, clutch: 0, load: 0, skid: 0, reverse: false, restReady: true };
+    distance: 0, speed: 0, slip: 0, drift: 0, driftTime: 0, driftOut: 0, kick: 0, grounded: true, longAcceleration: 0, lateralAcceleration: 0, wheelAngle: 0, turning: 0, tapped: 0, pinned: 0, refused: 0, flying: 0, brakeTap: 0, driftFrom: 0, demand: 0, engaged: 1, clutch: 0, load: 0, skid: 0, reverse: false, restReady: true };
 }
 
-export function shiftGear(m, direction) {
-  const next = clamp(m.gear + direction, 1, HANDLING.gears.length); if (next === m.gear) return;
-  m.gear = next; m.shiftTime = 0.09; m.autoCooldown = 0.35;
+export function shiftGear(m, direction, H = HANDLING) {
+  const next = clamp(m.gear + direction, 1, H.gears.length); if (next === m.gear) return false;
+  if (H.drive) { if (m.shiftTime > 0) return false; if (direction < 0 && wouldOverRev(H.drive, m.speed, next)) { m.refused = 0.45; return false; } } // the box will not take a gear that would burst the engine
+  m.gear = next; m.shiftTime = H.drive?.shift ?? 0.09; m.autoCooldown = H.drive ? 0.55 + H.drive.shift : 0.35; return true;
 }
 
-export function stepMotion(m, input, tach, surface, dt, transmission = 'automatic') {
-  const H = HANDLING, D = H.drift, steerIn = clamp(input.steer || 0, -1, 1), gas = clamp(input.throttle || 0, 0, 1), stop = clamp(input.brake || 0, 0, 1), hand = !!input.handbrake;
+export function stepMotion(m, input, tach, surface, dt, transmission = 'automatic', H = HANDLING, loose = LOOSE) {
+  const D = H.drift, steerIn = clamp(input.steer || 0, -1, 1), gas = clamp(input.throttle || 0, 0, 1), stop = clamp(input.brake || 0, 0, 1), hand = !!input.handbrake;
   const forwardX = Math.sin(m.yaw), forwardZ = Math.cos(m.yaw), along = m.vx * forwardX + m.vz * forwardZ, speed0 = Math.hypot(m.vx, m.vz);
 
   // Reverse: stop, release the brake, press it again.
@@ -43,21 +48,23 @@ export function stepMotion(m, input, tach, surface, dt, transmission = 'automati
   // Work in course + slide angle. Signed speed is negative when backing up.
   let u = backing ? -speed0 : speed0; const dir = u < 0 ? -1 : 1;
   let course = speed0 > 0.6 ? Math.atan2(m.vx * dir, m.vz * dir) : m.yaw, slide = wrap(m.yaw - course); const turn = -m.steer;
-  const dirt = surface.offroad ? 1 : 0, grip = (dirt ? 0.70 : 1) * (1 - clamp((surface.slide || 0) * 2.6, 0, 0.35)), air = !m.grounded;
+  const dirt = surface.offroad ? 1 : 0, grip = (dirt ? loose.grip : 1) * (1 - clamp((surface.slide || 0) * 2.6, 0, 0.35)), air = !m.grounded;
 
   // How far a slide may borrow the road's own bend: full on the tarmac while
   // roughly following it, fading to nothing off-road or when facing away.
   const borrow = dirt || backing ? 0 : smoothstep(1.1, 0.6, Math.abs(wrap(course - (surface.heading || 0)))) * smoothstep(9, 5, Math.abs(surface.lateral || 0)) * 0.85, bend = surface.curvature || 0;
 
   // --- Drift state -----------------------------------------------------------
-  const want = Math.sign(steerIn);
-  if (!m.drift && !air && !backing && speed0 > D.minSpeed && Math.abs(steerIn) > 0.3 && (hand || (stop > 0.5 && gas > 0.5) || (m.brakeTap > 0 && gas > 0.5 && Math.abs(steerIn) > 0.6))) { m.drift = -want; m.driftTime = 0; m.driftOut = 0; }
+  // The handbrake alone is a brake. It starts a slide only when a turn is clearly being held, not on a small correction.
+  const want = Math.sign(steerIn); m.turning = Math.abs(steerIn) > 0.5 ? (m.turning * want > 0 ? m.turning : 0) + want * dt : 0; m.tapped = hand ? 0.3 : Math.max(0, m.tapped - dt); const meant = m.tapped > 0 && Math.abs(m.turning) > 0.14; // a quick tap is remembered while the turn builds
+  if (!m.drift && !air && !backing && speed0 > D.minSpeed && Math.abs(steerIn) > 0.3 && (meant || (stop > 0.5 && gas > 0.5) || (m.brakeTap > 0 && gas > 0.5 && Math.abs(steerIn) > 0.6))) { m.drift = -want; m.driftTime = 0; m.driftOut = 0; m.driftFrom = speed0; m.tapped = 0; }
   // Lift onto the brake, then back on the gas while turning: the classic flick.
-  m.brakeTap = stop > 0.4 && Math.abs(steerIn) > 0.4 && speed0 > 16 ? 0.28 : Math.max(0, (m.brakeTap || 0) - dt);
+  m.brakeTap = stop > 0.4 && Math.abs(steerIn) > 0.4 && speed0 > 16 ? 0.28 : Math.max(0, m.brakeTap - dt);
   if (m.drift) {
     m.driftTime += dt; const into = turn * m.drift; // 1 steering into the slide, -1 out of it
-    const leaving = !hand && ((into < 0.12 && !(into > -0.3 && gas > 0.5 && borrow > 0.4 && bend * m.drift > 1 / 420)) || speed0 < D.minSpeed * 0.75 || (stop > 0.6 && gas < 0.3)); m.driftOut = leaving ? m.driftOut + dt * (into < -0.5 ? 1.5 : 1) : 0;
-    if (m.driftOut > 0.26 || speed0 < 6 || air) { if (m.driftTime > 0.8 && gas > 0.4 && speed0 > 9) m.kick = Math.min(1, m.driftTime / 2.2); m.drift = 0; }
+    const leaving = (!hand || Math.abs(steerIn) < 0.15) && ((into < 0.12 && !(into > -0.3 && gas > 0.5 && borrow > 0.4 && bend * m.drift > 1 / 420)) || speed0 < D.minSpeed * 0.75 || (stop > 0.6 && gas < 0.3)); m.driftOut = leaving ? m.driftOut + dt * (into < -0.5 ? 1.5 : 1) : 0;
+    m.flying = air ? m.flying + dt : 0; if (m.driftOut > 0.26 || speed0 < 6 || m.flying > 0.35) { // going light over a crest does not end a slide; a real jump does
+      if (m.driftTime > 0.8 && gas > 0.4 && speed0 > 9) m.kick = Math.min(1, m.driftTime / 2.2); m.drift = 0; }
   }
 
   // --- Path --------------------------------------------------------------------
@@ -79,17 +86,24 @@ export function stepMotion(m, input, tach, surface, dt, transmission = 'automati
   else { m.pathRate = approach(m.pathRate, pathGoal * dir * dir, m.drift ? 0.13 : 0.055 + 0.035 * dirt, dt); slideRate += (stiffness * stiffness * wrap(slideGoal - slide) - 2 * damping * stiffness * slideRate) * dt; }
   const settle = smoothstep(0.2, 2.5, speed0); slide = wrap(slide + slideRate * dt) * (settle < 1 ? 1 - (1 - settle) * 0.2 : 1); course += m.pathRate * dt;
 
-  // --- Gears are theatre: they pace the engine note and give the pull a pulse ---
-  m.shiftTime = Math.max(0, m.shiftTime - dt); m.autoCooldown = Math.max(0, m.autoCooldown - dt); const share = speed0 / H.topSpeed, revs = share / H.gears[m.gear - 1];
-  if (m.reverse) m.gear = 1; else if (transmission === 'automatic' && !m.autoCooldown) { if (revs > 0.96 && m.gear < H.gears.length && !m.drift) shiftGear(m, 1); else if (m.gear > 1 && share / H.gears[m.gear - 2] < (throttle > 0.6 ? 0.74 : 0.52)) shiftGear(m, -1); }
+  // --- Engine and gears. Cars without a `drive` still use the older, simpler box ---
+  m.shiftTime = Math.max(0, m.shiftTime - dt); m.autoCooldown = Math.max(0, m.autoCooldown - dt); m.refused = Math.max(0, m.refused - dt);
+  // Spinning wheels reach the redline before the road does. An automatic changes up for that too.
+  m.pinned = m.drift && m.throttle > 0.3 && m.rpm > tach.redlineRPM * 0.955 ? m.pinned + dt : 0; const box = H.drive, share = speed0 / H.topSpeed, revs = share / H.gears[m.gear - 1];
+  if (m.reverse) m.gear = 1; else if (box) { if (transmission === 'automatic' && (!m.autoCooldown || m.pinned > 0.25 || box.road(speed0, m.gear) > 1.02)) { const go = chooseGear(box, m, speed0, throttle, dt); if (m.drift ? m.pinned > 0.25 || (go < 0 && box.road(speed0, m.gear - 1) < 0.5) : go) shiftGear(m, m.drift && m.pinned > 0.25 ? 1 : go, H); } } else if (transmission === 'automatic' && !m.autoCooldown) { if (m.gear < H.gears.length && (m.drift ? m.pinned > 0.25 : revs > 0.96)) shiftGear(m, 1, H); else if (m.gear > 1 && share / H.gears[m.gear - 2] < (m.drift ? 0.6 : throttle > 0.6 ? 0.74 : 0.52)) shiftGear(m, -1, H); }
   const lugging = transmission === 'manual' ? lerp(0.55, 1, smoothstep(0.12, 0.5, revs)) : 1, limiter = m.gear < H.gears.length || revs > 1.01 ? 1 - smoothstep(0.995, 1.03, revs) : 1; m.clutch = m.shiftTime > 0 ? 1 : 0;
-  const slipRevs = clamp(0.30 + 0.42 * m.throttle, 0, 1) * (1 - smoothstep(0.1, 0.5, revs)), spin = m.drift ? 0.10 + 0.12 * Math.abs(slide) : 0; m.rpm = approach(m.rpm || tach.idleRPM, clamp(Math.max(revs + spin * m.throttle, slipRevs * m.throttle) * tach.redlineRPM, tach.idleRPM, tach.redlineRPM * 1.03), m.clutch ? 0.07 : 0.045, dt);
+  m.engaged = m.clutch ? 0 : approach(m.engaged, 1, 0.05, dt); // the clutch comes back in over a tenth of a second, not as a kick
+  const slipRevs = clamp(0.30 + 0.42 * m.throttle, 0, 1) * (1 - smoothstep(0.1, 0.5, revs)), spin = m.drift ? 0.10 + 0.12 * Math.abs(slide) : 0;
+  if (box) { const road = box.road(speed0, m.gear), held = box.slip(m.gear, m.throttle), want = Math.max(road + spin * m.throttle, held); m.rpm = approach(m.rpm || tach.idleRPM, clamp(want, box.idle, 1.06) * tach.redlineRPM, m.clutch ? 0.07 : road > held && !m.drift ? 0.008 : 0.045, dt); }
+  else m.rpm = approach(m.rpm || tach.idleRPM, clamp(Math.max(revs + spin * m.throttle, slipRevs * m.throttle) * tach.redlineRPM, tach.idleRPM, tach.redlineRPM * 1.03), m.clutch ? 0.07 : 0.045, dt);
 
   // --- Speed -------------------------------------------------------------------------
-  const top = dirt ? H.topSpeed * 0.52 : H.topSpeed, pull = H.launch * (dirt ? 0.72 : 1) * Math.max(-0.6, 1 - (speed0 / top) ** 1.55) * (m.shiftTime > 0 ? 0.35 : 1) * lugging * limiter; let a = 0;
+  const top = dirt ? H.topSpeed * loose.top : H.topSpeed, pull = H.launch * (dirt ? loose.pull : 1) * Math.max(-0.6, 1 - (speed0 / top) ** 1.55) * (m.shiftTime > 0 ? 0.35 : 1) * lugging * limiter; let a = 0;
+  const push = box ? Math.min(H.launch * (dirt ? loose.pull : 1), box.push(speed0, m.gear, m.throttle) * (dirt && m.throttle ? loose.pull * Math.max(-0.6, 1 - (speed0 / top) ** 1.55) : 1)) * m.engaged - box.resist(speed0) - H.coast * 0.6 * (1 - m.throttle) * smoothstep(0, 1, speed0) * (1 - smoothstep(3, 10, speed0)) : 0;
   if (!air) {
-    a = m.reverse ? -m.throttle * 6 * clamp((9 - speed0) / 2, 0, 1) : m.throttle * pull; const drag = H.coast * (1 - m.throttle) * smoothstep(0, 4, speed0) + 0.0011 * speed0 * speed0 * (1 - m.throttle) + (dirt && speed0 > top ? (speed0 - top) * 0.7 : 0) + dirt * (1 - m.throttle) * 1.5;
+    a = m.reverse ? -m.throttle * 6 * clamp((9 - speed0) / 2, 0, 1) : box ? (dir < 0 ? m.throttle * pull : push) : m.throttle * pull; const drag = (box && !m.reverse && dir > 0 ? 0 : H.coast * (1 - m.throttle) * smoothstep(0, 4, speed0) + 0.0011 * speed0 * speed0 * (1 - m.throttle)) + (dirt && speed0 > top ? (speed0 - top) * 0.7 : 0) + dirt * (1 - m.throttle) * 1.5 * (1.4 - loose.top);
     const scrub = m.drift ? 0.9 + 3.4 * Math.max(0, Math.abs(slide) - 0.5) + (1 - m.throttle) * 3.2 : Math.abs(m.steer) ** 2 * 0.9 * smoothstep(10, 30, speed0), bite = m.brake * H.brake * (dirt ? 0.62 : 1) * (m.drift ? 0.45 : 1) + (hand ? (m.drift ? 2.6 : 7.5) : 0);
+    if (m.drift && a > 0) a *= 1 - smoothstep(4, 13, speed0 - m.driftFrom); // a slide keeps its speed; it is not a way to gain a lot of it
     a -= dir * (drag + scrub); if (m.kick > 0) { a += 5.5 * m.kick * smoothstep(1, 0.8, share); m.kick = Math.max(0, m.kick - dt * 1.6); }
     a -= G * 0.55 * clamp(surface.grade || 0, -0.5, 0.5) * (speed0 > 0.5 || throttle ? 1 : 0); const hold = bite + (throttle ? 0 : 0.6); const next = u + (a - dir * bite) * dt;
     if (!throttle && next * dir <= 0 && hold > 0) { a = -u / dt; u = 0; } else { u = next; a -= dir * bite; }

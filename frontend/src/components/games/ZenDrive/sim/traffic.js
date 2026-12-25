@@ -61,5 +61,8 @@ export function createTraffic({ road, seed = 1, level = 'normal' }) {
         road.at(c.s, f); const kick = j * (1 - share), along = -(nx * Math.sin(f.heading) + nz * Math.cos(f.heading)) * kick, across = (nx * Math.cos(f.heading) - nz * Math.sin(f.heading)) * kick; c.v = clamp(c.v + along * c.dir, 0, 60); c.pushV = clamp(c.pushV + across * 0.8, -6, 6); c.turnV = clamp(c.turnV - (cz * nx - cx * nz) * best.t * into * 0.06, -1.6, 1.6); c.stunned = Math.max(c.stunned, 1.2 + into * 0.12); if (into > worst) { worst = into; state.hitSide = nx * fz - nz * fx > 0 ? 1 : -1; } } }
     return worst;
   }
-  return Object.assign(state, { update, collide, clear() { cars.length = 0; warm = false; } });
+  return Object.assign(state, { update, collide,
+    /** Empty a stretch of road before putting the player on it. */
+    makeRoom(s, reach = 32) { for (let i = cars.length - 1; i >= 0; i--) if (Math.abs(cars[i].s - s) < reach) cars.splice(i, 1); },
+    clear() { cars.length = 0; warm = false; } });
 }

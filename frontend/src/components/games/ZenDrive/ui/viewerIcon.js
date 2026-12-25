@@ -1,0 +1,2 @@
+/** The overlook symbol, shared by the road signs and the HUD: a coin viewer on its post. */
+export function drawViewer(g, x, y, k) { g.save(); g.translate(x, y); g.scale(k, k); g.beginPath(); g.roundRect(-34, -36, 30, 40, 11); g.roundRect(4, -36, 30, 40, 11); g.rect(-8, -28, 16, 16); g.fill(); g.beginPath(); g.moveTo(-9, 4); g.lineTo(9, 4); g.lineTo(13, 42); g.lineTo(-13, 42); g.fill(); g.restore(); }

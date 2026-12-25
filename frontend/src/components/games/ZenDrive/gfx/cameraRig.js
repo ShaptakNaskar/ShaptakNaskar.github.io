@@ -12,7 +12,7 @@ const smoother = t => t * t * t * (t * (t * 6 - 15) + 10);
 
 export function createCameraRig(camera, groundAt) {
   const pos = new THREE.Vector3(), quat = new THREE.Quaternion(), fromPos = new THREE.Vector3(), fromQuat = new THREE.Quaternion(), look = new THREE.Vector3(), m = new THREE.Matrix4(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), local = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, 'YXZ');
-  const rig = { mode: 'menu', shot: 1, blend: 1, blendTime: 1, heading: 0, lag: 0, y: null, vy: 0, climb: 0, floor: 0, headPitch: 0, headRoll: 0, gaze: null, gazeRate: 0, pathRate: 0, glance: 0, rush: 0, straight: false, time: 0, shotTime: 0, shake: 0, side: 0, tilt: 0, lookBack: false, orbit: { yaw: 0.6, pitch: 0.12, dist: 6, fov: 40, x: 0, y: 0 }, motionScale: 1, look: { yaw: 0, pitch: 0 }, pitchLag: 0 };
+  const rig = { mode: 'menu', shot: 1, blend: 1, blendTime: 1, heading: 0, lag: 0, y: null, vy: 0, climb: 0, floor: 0, headPitch: 0, headRoll: 0, gaze: null, gazeRate: 0, pathRate: 0, glance: 0, rush: 0, straight: false, time: 0, shotTime: 0, shake: 0, side: 0, tilt: 0, lookBack: false, viewer: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, fov: 9, held: 0, found: false }, orbit: { yaw: 0.6, pitch: 0.12, dist: 6, fov: 40, x: 0, y: 0 }, motionScale: 1, look: { yaw: 0, pitch: 0 }, pitchLag: 0 };
   const from = { angle: 0, radius: 1, height: 0, turn: new THREE.Quaternion(), rel: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 50 }, face = new THREE.Quaternion(), heart = new THREE.Vector3(), turn = new THREE.Quaternion(); let primed = false, carYaw = 0, queued = null;
   const inside = mode => mode === 'cockpit' || mode === 'bonnet', driving = mode => DRIVE_CAMS.includes(mode), shortest = a => Math.atan2(Math.sin(a), Math.cos(a));
   /** The rotation that looks straight at the car from p. */
@@ -28,13 +28,13 @@ export function createCameraRig(camera, groundAt) {
   function to(mode, seconds = 0.9) {
     queued = null; if (rig.mode === mode) return;
     // Between an orbit and a seat inside the car, always pass through the chase view.
-    if (inside(mode) && !driving(rig.mode)) { queued = [mode, 0.7]; mode = 'chase'; } else if (inside(rig.mode) && !driving(mode)) { queued = [mode, seconds]; mode = 'chase'; seconds = 0.55; }
-    rig.straight = inside(rig.mode) || inside(mode); capture(seconds); rig.mode = mode; rig.shotTime = 0;
+    if (inside(mode) && !driving(rig.mode) && rig.mode !== 'viewer') { queued = [mode, 0.7]; mode = 'chase'; } else if (inside(rig.mode) && !driving(mode) && mode !== 'viewer') { queued = [mode, seconds]; mode = 'chase'; seconds = 0.55; }
+    rig.straight = inside(rig.mode) || inside(mode) || mode === 'viewer' || rig.mode === 'viewer'; capture(seconds); rig.mode = mode; rig.shotTime = 0;
   }
   const aim = (p, t, roll = 0) => { m.lookAt(p, t, up); quat.setFromRotationMatrix(m); if (roll) quat.multiply(local.setFromEuler(eul.set(0, 0, roll))); };
 
   function update(dt, car, view) { // view: car position in render space
-    const mo = car.motion, p = car.pose, kmh = mo.speed * 3.6, fast = smoothstep(20, 235, kmh); rig.time += dt; rig.shotTime += dt;
+    const spec = car.spec, mo = car.motion, p = car.pose, kmh = mo.speed * 3.6, fast = smoothstep(20, 235, kmh); rig.time += dt; rig.shotTime += dt;
     rig.anchor = (rig.anchor ?? new THREE.Vector3()).set(view.x, view.y, view.z);
     carYaw = p.yaw; if (!primed) { rig.heading = p.yaw; primed = true; } if (queued && rig.blend >= 1) { const [mode, seconds] = queued; to(mode, seconds); }
     // Follow where the car is going more than where it points, so slides read.
@@ -59,20 +59,23 @@ export function createCameraRig(camera, groundAt) {
     const t = rig.time, jolt = rig.shake * rig.shake * 0.045 * rig.motionScale, sx = Math.sin(t * 23) * jolt, sy = Math.sin(t * 29 + 1) * jolt;
     let fov = 50; const back = rig.lookBack ? Math.PI : 0;
     if (rig.mode === 'chase' || rig.mode === 'far') {
-      const far = rig.mode === 'far', d = (far ? 7.6 : 5.55) * clamp(1.25 / camera.aspect, 1, 1.75) + rig.lag + fast * (far ? 0.5 : 0.35), h = (far ? 2.35 : 1.62) - fast * 0.22, a = rig.heading + back + rig.look.yaw;
+      const far = rig.mode === 'far', d = ((far ? 7.6 : 5.55) + spec.cam.d) * clamp(1.25 / camera.aspect, 1, 1.75) + rig.lag + fast * (far ? 0.5 : 0.35), h = (far ? 2.35 : 1.62) + spec.cam.h - fast * 0.22, a = rig.heading + back + rig.look.yaw;
       pos.set(view.x - Math.sin(a) * d + Math.cos(a) * rig.side * 0.22, rig.y + h + Math.sin(rig.pitchLag) * d * 0.85 + rig.look.pitch * 3, view.z - Math.cos(a) * d - Math.sin(a) * rig.side * 0.22);
       const low = Math.max(0, groundAt(pos.x, pos.z) + 0.6 - pos.y); rig.floor = damp(rig.floor, low, low > rig.floor ? 14 : 2.5, dt); pos.y += rig.floor;
-      look.set(view.x + Math.sin(a) * 7, rig.y + (far ? 0.95 : 1.02) - Math.sin(rig.pitchLag) * 6, view.z + Math.cos(a) * 7);
+      look.set(view.x + Math.sin(a) * 7, rig.y + (far ? 0.95 : 1.02) + spec.cam.h * 0.7 - Math.sin(rig.pitchLag) * 6, view.z + Math.cos(a) * 7);
       aim(pos, look, -rig.side * 0.007 * rig.motionScale); fov = lerp(far ? 50 : 54, far ? 70 : 80, fast * rig.motionScale) + rig.rush * 3.5 * rig.motionScale;
     } else if (rig.mode === 'cockpit' || rig.mode === 'bonnet') {
-      const c = rig.mode === 'cockpit'; local.setFromEuler(eul.set(rig.headPitch, p.yaw + back, rig.headRoll)); v.set(c ? rig.side * 0.035 : 0, c ? 1.035 : 1.04, (c ? 0.36 : 1.72) * (back ? -1 : 1) - rig.lag * 0.06).applyQuaternion(local); pos.set(view.x + v.x, view.y + v.y + p.heave * 0.35, view.z + v.z);
+      const c = rig.mode === 'cockpit'; local.setFromEuler(eul.set(rig.headPitch, p.yaw + back, rig.headRoll)); const seat = c ? spec.eye ?? spec.bonnet : spec.bonnet; v.set(seat[0] + (c ? rig.side * 0.035 : 0), seat[1], (back ? -Math.abs(seat[2]) - (c ? 0 : 0.6) : seat[2]) - rig.lag * 0.06).applyQuaternion(local); pos.set(view.x + v.x, view.y + v.y + p.heave * 0.35, view.z + v.z);
       local.setFromEuler(eul.set(rig.headPitch, rig.gaze + rig.glance + back + rig.look.yaw, rig.headRoll)); v.set(0, (c ? -0.13 : -0.05) + rig.look.pitch, 1).applyQuaternion(local); aim(pos, look.copy(pos).add(v)); fov = lerp(c ? 62 : 60, c ? 74 : 80, fast * rig.motionScale);
+    } else if (rig.mode === 'viewer') { // eye to the glass: a breath of movement, nothing more
+      const w = rig.viewer, y = w.yaw + Math.sin(t * 0.9) * 0.0006, q = w.pitch - w.fov * Math.PI / 180 * 8 / 90 + Math.sin(t * 0.7 + 1) * 0.0006; // the eyepieces sit above centre, leaving room for words
+      pos.set(w.x, w.y, w.z); look.set(w.x + Math.sin(y) * Math.cos(q), w.y + Math.sin(q), w.z + Math.cos(y) * Math.cos(q)); aim(pos, look); fov = w.fov;
     } else if (rig.mode === 'photo') {
       const o = rig.orbit, a = p.yaw + o.yaw; pos.set(view.x + Math.sin(a) * Math.cos(o.pitch) * o.dist, view.y + 0.7 + Math.sin(o.pitch) * o.dist + o.y, view.z + Math.cos(a) * Math.cos(o.pitch) * o.dist); const g = groundAt(pos.x, pos.z) + 0.22; if (pos.y < g) pos.y = g; look.set(view.x, view.y + 0.7 + o.y, view.z); aim(pos, look); v.set(1, 0, 0).applyQuaternion(quat); pos.addScaledVector(v, o.x); fov = o.fov;
     } else { // menu and pause: slow orbiting beauty shots
-      const s = SHOTS[(rig.mode === 'pause' ? 1 : rig.shot) % SHOTS.length], a = p.yaw + s.a + s.w * rig.shotTime * 0.9; const wide = clamp(camera.aspect / 1.6, 0.62, 1.15), d = s.d / wide * 1.02;
+      const s = SHOTS[(rig.mode === 'pause' ? 1 : rig.shot) % SHOTS.length], a = p.yaw + s.a + s.w * rig.shotTime * 0.9; const wide = clamp(camera.aspect / 1.6, 0.62, 1.15), d = s.d / wide * 1.02 * clamp(spec.length / 4.4, 0.8, 2.1);
       pos.set(view.x + Math.sin(a) * d * Math.cos(s.e), view.y + s.h + Math.sin(s.e) * d + 0.05 * Math.sin(t * 0.3), view.z + Math.cos(a) * d * Math.cos(s.e)); const g = groundAt(pos.x, pos.z) + 0.3; if (pos.y < g) pos.y = g;
-      look.set(view.x, view.y + s.h, view.z); aim(pos, look); if (camera.aspect > 1.15) { v.set(1, 0, 0).applyQuaternion(quat); pos.addScaledVector(v, -1.3 * (rig.frame ?? 1)); } else pos.y -= 0.55; fov = s.fov * (camera.aspect < 1 ? 1.5 : 1);
+      look.set(view.x, view.y + s.h, view.z); aim(pos, look); if (camera.aspect > 1.15) { v.set(1, 0, 0).applyQuaternion(quat); pos.addScaledVector(v, -1.3 * clamp(spec.length / 4.4, 0.85, 2) * (rig.frame ?? 1)); } else pos.y -= 0.55; fov = s.fov * (camera.aspect < 1 ? 1.5 : 1);
     }
     if (rig.blend < 1) {
       rig.blend = Math.min(1, rig.blend + dt / rig.blendTime); const k = smoother(rig.blend);
@@ -84,7 +87,7 @@ export function createCameraRig(camera, groundAt) {
       fov = lerp(from.fov, fov, k);
     }
     camera.position.copy(pos); camera.quaternion.copy(quat); if (jolt > 1e-5 && rig.mode !== 'photo') { v.set(sx, sy, 0).applyQuaternion(quat); camera.position.add(v); }
-    if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; } camera.near = rig.mode === 'cockpit' ? 0.12 : 0.25; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+    if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; } camera.near = rig.mode === 'viewer' && rig.blend >= 1 ? 30 : rig.mode === 'cockpit' ? 0.12 : 0.25; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
   }
   return Object.assign(rig, { to, update, showShot(s) { if (s === rig.shot) return; rig.straight = false; capture(2); rig.shot = s; rig.shotTime = 0; }, reset(yaw) { rig.heading = yaw; rig.y = null; rig.lastY = undefined; rig.floor = 0; rig.gaze = null; rig.pathRate = rig.glance = 0; } });
 }

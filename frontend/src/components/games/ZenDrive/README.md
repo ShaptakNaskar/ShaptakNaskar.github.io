@@ -17,6 +17,13 @@ slide angle directly; drifting is a mode. Weight belongs in the body and camera,
 steering. Tune with numbers: `HANDLING` holds them, and the tests check response time, cornering,
 drift speed and clean exits as a keyboard player would feel them.
 
+## Garage
+
+`sim/vehicles.js` is the whole definition of a car: handling overrides, size, seat, sound. Handling
+starts from `HANDLING` in `sim/arcade.js`. `gfx/garageModel.js` draws every car except the Halcyon and
+loads it on first visit. Rebuild models with `zendrive-tools/assets/build-garage.mjs`. The showroom
+bars come from the same numbers the car drives with.
+
 ## Weather and traffic
 
 `sim/weather.js` eases a few numbers (cloud, overcast, fog, rain, wind, wetness) that the sky, road,
@@ -29,10 +36,43 @@ Rebuild the cars with `zendrive-tools/assets/build-traffic.mjs`.
 
 ## HUD
 
-One strip of the real road (`ui/hudRoad.js`), drawn from eased values in `ui/hudModel.js`. The speed
-is the only permanent text: revs are the glowing edges, gears the kerb stones, braking the stop line,
-cruise the bracket, overlooks the sun, and the car shows its true position and slide. Before adding a
-label, find a way to show it. Clock, distance and controls live on the pause screen.
+Two styles, chosen in Settings. Both read the eased values in `ui/hudModel.js`.
+
+The road strip (`ui/hudRoad.js`, the default) shows revs as glowing edges, gears as kerb stones, braking
+as the stop line and cruise as a bracket. Beside it are two numbers that stay on: road distance to the
+next overlook, because that is where the drive is going, and distance driven. The overlook's sign also
+appears on the strip once it is within 340 m, where it really stands.
+
+The analogue dash: `ui/dashModel.js` holds the scales and needles and is pure; `ui/dashes.js` holds one
+face per car. To add a car, give it an entry in `CLUSTERS` and in `FACES`. Faces are painted once for day
+and once for night and cached, so a frame only draws needles and readings. Cars without a face keep the
+strip. Halcyon, Phoenix and Saba have one; each starts from the dash modelled inside that car.
+
+Nothing in the HUD may cover the car or the road. The CSS widths come from how far the car swings right on
+a hard bend: 30 vh from the centre.
+
+## Overlooks
+
+`terrain.viewpoint(n)` tries nine places around each planned stop and keeps the best view: mostly sea,
+framed by headlands, close to the edge. `sim/overlooks.js` decides what is out there and checks a clear
+line down to the waterline. `gfx/overlooks.js` draws the signs, rail, viewer, vane and sight. The vane has
+the shape of the thing to find. All six sights appear before any repeats. Nothing is counted or saved.
+While scouting, `pulloff()` returns 0 and sea stacks ignore other stops; otherwise each stop would scout
+the next one for ever.
+
+## Gears
+
+`sim/drivetrain.js` is engine, clutch, gears, wheels, in that order: torque curve times ratio, a clutch that
+slips at low speed, closed-throttle friction, and a fuel cut at the redline. Bogging, engine braking and the
+rev limit all fall out of `push()`, so do not add rules per gear. Specs are in `BOXES` in `sim/vehicles.js`,
+marked real or estimate. `force` and `launch` are tuned so each car keeps its arcade 0-100 and top speed; if a
+spec changes, tune them again. Tyres, steering and drifting are untouched by any of this. Every value the car
+keeps between steps must start in `createMotion`; a missing one becomes NaN and silently disables a rule.
+
+`sim/boxTest.js` is temporary: `?box=b` drives the older gearbox for a blind comparison by players.
+
+HUD size: about a sixth of the width and a fifth of the height, the middle of seven games measured in
+December 2026 (1.8 to 5.2 % of the screen). Draw a new dash for that size; do not scale a big one down.
 
 ## Rules worth keeping
 
@@ -53,4 +93,8 @@ the interface: `s` distance, `h` hour, `auto` autopilot km/h, `cam`, `shot`, `se
 Car: "Car Concept" (Khronos glTF Sample Assets, CC BY 4.0, after Unity Fan's CC0 model), logos
 removed and simplified. Textures: Poly Haven, CC0. Trees: ez-tree, MIT. Type: Overpass, OFL.
 Traffic: Daniel Zhabotinsky (Sketchfab), CC BY 4.0, simplified and stripped of badges: Sialia SW '68,
-Conquer '89, Fairheaven LT '80, LCT 3000 '95, Urban '10, Kiri '10, Bokaroo '67, Miner W4 '70, Lasley '67.
+Conquer '89, Fairheaven LT '80, LCT 3000 '95, Urban '10, Kiri '10, Bokaroo '67, Miner W4 '70, Lasley '67. Garage, same artist and licence: Tiara GT '83 Tuned, Phoenix 455 '71,
+Saba V12 '95, Lasley '67, Bokaroo '67, Placeholder MV6 '83. Town Bus: "Generic Town Bus" by own.guest, CC BY 4.0.
+Sights, CC BY 4.0, simplified: "Humpback Whale (Swimming)" by Connlan_Immure, "Sailboat" by JinnMx, "Hot Air
+Balloon" by cddtreborn, "Fishing Boat" by masterjack20 (repainted), "shipwreck low poly" by compost the second,
+"Biplane" by naticelliers, "Classic Park Bench" by Berk Gedik. Dash lettering: Jost, Michroma, Barlow, OFL.

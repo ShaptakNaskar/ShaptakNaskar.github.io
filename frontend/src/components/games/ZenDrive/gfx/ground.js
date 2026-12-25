@@ -9,11 +9,11 @@ export const V_WORLD_POST = 'vec4 wq=vec4(transformed,1.);\n#ifdef USE_INSTANCIN
 export const HEADLIGHTS = /* glsl */`
 varying vec3 vWp;
 vec3 carLight(vec3 wp,vec3 n){vec3 c=vec3(0.);
- if(uHead>0.){vec3 r=normalize(cross(vec3(0.,1.,0.),uCarDir)),u=cross(uCarDir,r);vec3 p=wp-(uCarPos+uCarDir*2.2+u*.66);float z=dot(p,uCarDir);
+ if(uHead>0.){vec3 r=normalize(cross(vec3(0.,1.,0.),uCarDir)),u=cross(uCarDir,r);vec3 p=wp-(uCarPos+uCarDir*uCarSize.x+u*uCarSize.y);float z=dot(p,uCarDir);
   if(z>.05){float d2=dot(p,p);vec2 a=vec2(dot(p,r),dot(p,u))/z;float side=a.x+.035;float low=smoothstep(.022,-.030,a.y-.012*smoothstep(0.,-.2,side));
    float wide=exp(-a.x*a.x*2.6)*smoothstep(-.55,-.07,a.y)*.42,hot=exp(-a.x*a.x*17.)*exp(-(a.y+.035)*(a.y+.035)*150.)*1.5;
    float two=.75+.25*smoothstep(.0,.22,abs(a.x)/(1.+z*.03));float e=(wide+hot)*(low+.028)*two*uHead/(d2*.0016+1.+z*.012);float nl=max(dot(n,-normalize(p)),0.);nl=sqrt(nl);e=min(e,2.6+.05*z);c+=vec3(1.,.93,.80)*e*nl;}}
- if(uTail>0.){vec3 p=wp-(uCarPos-uCarDir*2.35+vec3(0.,.75,0.));float back=max(dot(normalize(p),-uCarDir),0.);c+=vec3(1.,.035,.02)*uTail*(.2+back)*max(dot(n,-normalize(p)),.12)/(dot(p,p)*.55+.8);}
+ if(uTail>0.){vec3 p=wp-(uCarPos-uCarDir*uCarSize.z+vec3(0.,.75,0.));float back=max(dot(normalize(p),-uCarDir),0.);c+=vec3(1.,.035,.02)*uTail*(.2+back)*max(dot(n,-normalize(p)),.12)/(dot(p,p)*.55+.8);}
  if(uLampOn>0.)for(int i=0;i<4;i++){vec3 p=wp-uLampAt[i].xyz;float d2=dot(p,p);if(uLampAt[i].w<=0.||d2>4900.)continue;vec3 q=p/sqrt(d2);float fw=dot(q,uLampTo[i].xyz);float nl=sqrt(max(dot(n,-q),0.));
   c+=vec3(1.,.90,.74)*uLampAt[i].w*uLampOn*smoothstep(.80,.985,fw)*smoothstep(.10,-.03,q.y)*nl/(1.+d2*.010);c+=vec3(1.,.04,.02)*uLampTo[i].w*uLampOn*max(-fw,0.)*max(dot(n,-q),.1)/(1.+d2*.45);}
  return c;}

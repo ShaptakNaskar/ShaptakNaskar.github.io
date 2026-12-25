@@ -3,9 +3,9 @@ import { clamp, damp } from './sim/noise.js';
 
 export const KEYS = {
   throttle: ['KeyW', 'ArrowUp'], brake: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], handbrake: ['Space'], lookBack: ['KeyB'],
-  camera: ['KeyC'], pause: ['Escape'], photo: ['KeyP'], reset: ['KeyR'], cruise: ['KeyK'], lights: ['KeyL'], gearUp: ['KeyE'], gearDown: ['KeyQ'], hud: ['KeyH'],
+  camera: ['KeyC'], pause: ['Escape'], photo: ['KeyP'], reset: ['KeyR'], cruise: ['KeyK'], lights: ['KeyL'], look: ['KeyV'], gearUp: ['KeyE'], gearDown: ['KeyQ'], hud: ['KeyH'],
 };
-const PAD = { camera: 3, pause: 9, reset: 8, handbrake: 0, lookBack: 11, cruise: 2, lights: 12, gearUp: 5, gearDown: 4, photo: 15 };
+const PAD = { camera: 3, pause: 9, reset: 8, handbrake: 0, lookBack: 11, cruise: 2, lights: 12, look: 1, gearUp: 5, gearDown: 4, photo: 15 };
 const dead = (v, d = 0.1) => Math.abs(v) < d ? 0 : Math.sign(v) * ((Math.abs(v) - d) / (1 - d)) ** 1.35;
 
 export function createInput() {

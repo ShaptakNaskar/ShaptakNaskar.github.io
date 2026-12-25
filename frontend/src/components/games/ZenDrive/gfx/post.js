@@ -9,11 +9,12 @@ float lin(float d){return uNF.x*uNF.y/(uNF.y-d*(uNF.y-uNF.x));}
 vec3 viewPos(vec2 uv){float d=texture(tDepth,uv).r;vec4 p=uInvProj*vec4(vec3(uv,d)*2.-1.,1.);return p.xyz/p.w;}`;
 
 const AO = `${HEAD}${DEPTH} uniform vec2 uPx; uniform float uProj,uFrame;
-void main(){float dz=texture(tDepth,vUv).r;if(dz>=.99999){o=vec4(1.);return;}vec3 p=viewPos(vUv);if(-p.z>220.){o=vec4(1.);return;}
- vec3 dx=viewPos(vUv+vec2(uPx.x,0.))-p,dx2=p-viewPos(vUv-vec2(uPx.x,0.)),dy=viewPos(vUv+vec2(0.,uPx.y))-p,dy2=p-viewPos(vUv-vec2(0.,uPx.y));
+void main(){vec2 c0=(floor(gl_FragCoord.xy)*2.+.5)*uPx; // pixel centres: at half size vUv falls between texels and one row reads the wrong depth
+ float dz=texture(tDepth,c0).r;if(dz>=.99999){o=vec4(1.);return;}vec3 p=viewPos(c0);if(-p.z>220.){o=vec4(1.);return;}
+ vec3 dx=viewPos(c0+vec2(uPx.x,0.))-p,dx2=p-viewPos(c0-vec2(uPx.x,0.)),dy=viewPos(c0+vec2(0.,uPx.y))-p,dy2=p-viewPos(c0-vec2(0.,uPx.y));
  vec3 n=normalize(cross(abs(dx.z)<abs(dx2.z)?dx:dx2,abs(dy.z)<abs(dy2.z)?dy:dy2));
  float r=mix(.55,2.2,smoothstep(6.,60.,-p.z)),rs=clamp(r*uProj/-p.z,.004,.10);float ign=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
- float occ=0.;for(int i=0;i<10;i++){float a=(float(i)+ign)*2.39996,q=sqrt((float(i)+.5+ign*.4)/10.);vec2 s=vUv+vec2(cos(a),sin(a)*uPx.y/uPx.x)*q*rs;vec3 v=viewPos(s)-p;float l=dot(v,v);occ+=max(0.,dot(v,n)-.012*-p.z*.12-.012)/(l+.04)*smoothstep(r*r*2.2,0.,l);}
+ float occ=0.;for(int i=0;i<10;i++){float a=(float(i)+ign)*2.39996,q=sqrt((float(i)+.5+ign*.4)/10.);vec2 s=c0+vec2(cos(a),sin(a)*uPx.y/uPx.x)*q*rs;vec3 v=viewPos(s)-p;float l=dot(v,v);occ+=max(0.,dot(v,n)-.012*-p.z*.12-.012)/(l+.04)*smoothstep(r*r*2.2,0.,l);}
  o=vec4(clamp(1.-occ*r*.34,0.,1.));}`;
 
 const COMP = `${HEAD}${COMMON}${SKY_LOOKUP}${DEPTH} uniform sampler2D tColor,tAO; uniform vec2 uPx; uniform vec3 uCam; uniform float uAO,uFog; uniform vec3 uBeamPos,uBeamDir; uniform float uBeam,uSSR; uniform mat4 uVP;
@@ -49,14 +50,14 @@ const UP = `${HEAD} uniform sampler2D tColor; uniform vec2 uPx; uniform float uG
 vec3 s(float x,float y){return texture(tColor,vUv+vec2(x,y)*uPx).rgb;}
 void main(){o=vec4((s(0.,0.)*4.+(s(-1.,0.)+s(1.,0.)+s(0.,1.)+s(0.,-1.))*2.+s(-1.,1.)+s(1.,1.)+s(-1.,-1.)+s(1.,-1.))/16.*uGain,1.);}`;
 
-const FINAL = `${HEAD} uniform sampler2D tColor,tBloom; uniform float uExposure,uBloom,uTime,uVignette,uNight,uWarm,uFade,uDrops,uSlide,uAspect; uniform vec2 uPx; uniform sampler2D uNoise;
+const FINAL = `${HEAD} uniform sampler2D tColor,tBloom; uniform float uExposure,uBloom,uTime,uVignette,uNight,uWarm,uFade,uDrops,uSlide,uAspect,uInside; uniform vec2 uPx; uniform sampler2D uNoise;
 const mat3 IN=mat3(.842479062253094,.0423282422610123,.0423756549057051,.0784335999999992,.878468636469772,.0784336,.0792237451477643,.0791661274605434,.879142973793104);
 const mat3 OUT=mat3(1.19687900512017,-.0528968517574562,-.0529716355144438,-.0980208811401368,1.15190312990417,-.0980434501171241,-.0990297440797205,-.0989611768448433,1.15107367264116);
 vec3 curve(vec3 x){vec3 a=x*x,b=a*a;return 15.5*b*a-40.14*b*x+31.96*b-6.868*a*x+.4298*a+.1191*x-.00232;}
 vec3 agx(vec3 v){v=IN*max(v,0.);v=clamp(log2(max(v,1e-10)),-12.47393,4.026069);return curve((v+12.47393)/16.5);}
 // Raindrops on the glass bend the picture; at speed they are pushed up and away.
 vec3 drops(vec2 uv,float n,float rate,float slide){vec2 g=vec2(uv.x*uAspect,uv.y)*n;g.y-=uTime*slide*(.4+.6*texture(uNoise,vec2(floor(g.x)*.137,.3)).a);vec2 id=floor(g);vec4 h=texture(uNoise,(id+.5)*.0371);vec2 f=fract(g)-.5-(h.rg-.5)*.55;f.y*=mix(1.,.62,clamp(abs(slide),0.,1.));float life=fract(uTime*rate+h.a*9.);float r=(.10+.20*h.b)*smoothstep(0.,.06,life)*(1.-life*.75);float d=length(f);float m=smoothstep(r,r*.55,d)*step(h.a,uDrops*.8);return vec3(f/max(r,.02)*m,m);}
-void main(){vec2 uv=vUv;float glint=0.;if(uDrops>.01){vec3 a=drops(vUv,7.,.31,uSlide),q=drops(vUv+3.7,15.,.47,uSlide*1.5);vec2 o=a.xy*.030+q.xy*.014;uv=clamp(vUv-o,.001,.999);glint=(a.z*max(a.y,0.)+q.z*max(q.y,0.))*.10;}
+void main(){vec2 uv=vUv;float glint=0.;float pane=uInside>.5?smoothstep(.45,.75,texture(tColor,vUv).a):1.;if(uDrops>.01&&pane>0.){vec3 a=drops(vUv,7.,.31,uSlide),q=drops(vUv+3.7,15.,.47,uSlide*1.5);vec2 o=a.xy*.030+q.xy*.014;vec2 at=clamp(vUv-o*pane,.001,.999);if(uInside<.5||texture(tColor,at).a>.5){uv=at;glint=(a.z*max(a.y,0.)+q.z*max(q.y,0.))*.10*pane;}}
  vec3 c=texture(tColor,uv).rgb*(1.+glint);vec3 b=texture(tBloom,vUv).rgb;c=mix(c,b,uBloom);
  c*=uExposure;vec2 q=vUv-.5;c*=mix(1.,smoothstep(.95,.22,length(q*vec2(1.,.82))),uVignette);
  vec3 a=agx(c);
@@ -88,9 +89,9 @@ export function createPost(renderer) {
   const blurP = pass(BLUR, { ...depth, tColor: tex(), uPrev: { value: new THREE.Matrix4() }, uAmount: { value: 0.5 } });
   const downP = pass(DOWN, { tColor: tex(), uPx: v2(), uFirst: { value: 0 } });
   const upP = pass(UP, { tColor: tex(), uPx: v2(), uGain: { value: 1 } }, { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, transparent: true });
-  const finalP = pass(FINAL, { tColor: tex(), tBloom: tex(), uExposure: { value: 1 }, uBloom: { value: 0.05 }, uTime: U.uTime, uVignette: { value: 0.5 }, uNight: U.uNight, uWarm: { value: 1 }, uFade: { value: 1 }, uPx: v2(), uDrops: { value: 0 }, uSlide: { value: 0 }, uAspect: { value: 1.6 }, uNoise: U.uNoise });
+  const finalP = pass(FINAL, { tColor: tex(), tBloom: tex(), uExposure: { value: 1 }, uBloom: { value: 0.05 }, uTime: U.uTime, uVignette: { value: 0.5 }, uNight: U.uNight, uWarm: { value: 1 }, uFade: { value: 1 }, uPx: v2(), uDrops: { value: 0 }, uSlide: { value: 0 }, uAspect: { value: 1.6 }, uInside: { value: 0 }, uNoise: U.uNoise });
   const screenP = pass(SCREEN, { tColor: tex(), uPx: v2(), uSharp: { value: 0.7 } });
-  const state = { ao: true, motionBlur: 0.5, exposure: 1, bloom: 0.055, vignette: 0.45, fade: 1, samples: 4, mirror: true, drops: 0, slide: 0, fog: 1, uniforms: compP.uniforms };
+  const state = { ao: true, motionBlur: 0.5, exposure: 1, bloom: 0.055, vignette: 0.45, fade: 1, samples: 4, mirror: true, drops: 0, slide: 0, inside: false, fog: 1, uniforms: compP.uniforms };
   const disposeAll = () => { for (const t of [scene, half, comp, blur, ldr, ...down, ...up]) { t?.depthTexture?.dispose(); t?.dispose(); } down.length = up.length = 0; };
   function setSize(w, h) {
     disposeAll(); w = Math.max(16, Math.round(w)); h = Math.max(16, Math.round(h));
@@ -117,7 +118,7 @@ export function createPost(renderer) {
     prev.copy(vp); primed = true;
     let from = src; for (let i = 0; i < MIPS; i++) { downP.uniforms.tColor.value = from.texture; downP.uniforms.uPx.value.set(1 / from.width, 1 / from.height); downP.uniforms.uFirst.value = i ? 0 : 1; fullscreen(renderer, downP, down[i]); from = down[i]; }
     for (let i = MIPS - 1; i > 0; i--) { upP.uniforms.tColor.value = down[i].texture; upP.uniforms.uPx.value.set(1 / down[i].width, 1 / down[i].height); upP.uniforms.uGain.value = 1; fullscreen(renderer, upP, down[i - 1]); }
-    const f = finalP.uniforms; f.tColor.value = src.texture; f.tBloom.value = down[0].texture; f.uExposure.value = state.exposure; f.uBloom.value = state.bloom / 2; f.uVignette.value = state.vignette; f.uFade.value = state.fade; f.uDrops.value = state.drops; f.uSlide.value = state.slide; f.uAspect.value = w / h; fullscreen(renderer, finalP, ldr);
+    const f = finalP.uniforms; f.tColor.value = src.texture; f.tBloom.value = down[0].texture; f.uExposure.value = state.exposure; f.uBloom.value = state.bloom / 2; f.uVignette.value = state.vignette; f.uFade.value = state.fade; f.uDrops.value = state.drops; f.uSlide.value = state.slide; f.uInside.value = state.inside ? 1 : 0; f.uAspect.value = w / h; fullscreen(renderer, finalP, ldr);
     screenP.uniforms.tColor.value = ldr.texture; screenP.uniforms.uPx.value.set(1 / w, 1 / h); fullscreen(renderer, screenP, null);
   }
   const dispose = () => { disposeAll(); [ao, compP, blurP, downP, upP, finalP, screenP].forEach(m => m.dispose()); };
