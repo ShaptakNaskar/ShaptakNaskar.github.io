@@ -27,15 +27,16 @@ export function createOverlooks({ road, terrain, seed = 1 }) {
     // Put it where the rail really has a clear line to it.
     // Checked down to the waterline and across its whole beat, since boats move and a storm puts a trawler here.
     const seen = (a, d) => { let worst = 1e9; for (const side of [-0.08, 0, 0.08]) { const tx = viewer.x + Math.sin(out + a + side) * d, tz = viewer.z + Math.cos(out + a + side) * d; if (terrain.height(tx, tz) > -2) return -1; for (let r = 8; r < d; r += r < 110 ? 3 : 14) worst = Math.min(worst, eye + (0.6 - eye) * r / d - terrain.height(viewer.x + (tx - viewer.x) * r / d, viewer.z + (tz - viewer.z) * r / d)); } return worst; };
-    let angle = 0, d = info.d, best = -1e9; search: for (const k of [1, 1.25, 1.6, 2.1]) for (let i = 0; i < 14; i++) { const a = (i % 2 ? 1 : -1) * (info.off[0] + (info.off[1] - info.off[0]) * hash2(n, i, seed + 5)), room = seen(a, info.d * k); if (room > best) { best = room; angle = a; d = info.d * k; } if (room > 1) break search; }
+    let angle = 0, d = info.d, best = -1e9; search: for (const k of [1, 1.25, 1.6, 2.1, 2.8, 3.6]) for (let i = 0; i < 14; i++) { const a = (i % 2 ? 1 : -1) * (info.off[0] + (info.off[1] - info.off[0]) * hash2(n, i, seed + 5)), room = seen(a, info.d * k); if (room > best) { best = room; angle = a; d = info.d * k; } if (room > 1) break search; }
     o = { n, s, kind: what, info, viewer: { ...viewer, eye, out }, angle, clear: best > 0.4, sight: { x: viewer.x + Math.sin(out + angle) * d, y: info.y, z: viewer.z + Math.cos(out + angle) * d }, spot }; cache.set(n, o); return o;
   }
   /** The next overlook ahead of arc length s, and the road distance to it. */
   function next(s) { let n = Math.max(0, Math.floor((s - terrain.viewpoint(0).s) / 4200) - 1); while (terrain.viewpoint(n).s <= s + 12) n++; return { n, distance: terrain.viewpoint(n).s - s }; }
   function nearest(s) { const n = Math.max(0, Math.round((s - terrain.viewpoint(0).s) / 4200)); let b = n; for (const k of [n - 1, n + 1]) if (k >= 0 && Math.abs(terrain.viewpoint(k).s - s) < Math.abs(terrain.viewpoint(b).s - s)) b = k; return b; }
+  function passed(s) { let n = nearest(s); while (n > 0 && terrain.viewpoint(n).s > s + 24) n--; return n; }
   /** The overlook the car is parked at, or null. */
   function parkedAt(s, lateral, speed) { const n = nearest(s); return Math.abs(terrain.viewpoint(n).s - s) < 24 && lateral > HALF_WIDTH + 0.6 && lateral < RAIL + 1 && speed < 1.4 ? n : null; }
   /** Solid things at an overlook, for collisions. */
   function solids(x, z, s, out) { const o = get(nearest(s)); if (Math.abs(o.s - s) > 70) return out; o.solids ??= [[2, RAIL - 0.75, 0.22], [12, RAIL - 1.6, 0.16], [-7, RAIL - 1.5, 0.5], ...Array.from({ length: 27 }, (_, i) => [-19.5 + i * 1.5, RAIL, 0.16])].map(([ds, l, r]) => ({ ...spot(o.s + ds, l), r })); for (const q of o.solids) if (Math.abs(q.x - x) < 14 && Math.abs(q.z - z) < 14) out.push(q); return out; }
-  return { get, next, nearest, parkedAt, solids, spot, kind };
+  return { get, next, nearest, passed, parkedAt, solids, spot, kind };
 }

@@ -58,7 +58,10 @@ precision highp float; in vec3 vDir; out vec4 o; uniform vec3 uMoonDir; uniform 
 ${SAFE_STEP}${COMMON}${SKY_LOOKUP}${CLOUDS}
 float h3(vec3 p){p=fract(p*vec3(443.897,441.423,437.195));p+=dot(p,p.yzx+19.19);return fract((p.x+p.y)*p.z);}
 vec3 stars(vec3 d){d=normalize(vec3(d.x,d.y*.86+d.z*.5,d.z*.86-d.y*.5));vec3 c=vec3(0.);for(int i=0;i<2;i++){float k=i==0?95.:210.;vec3 g=floor(d*k),f=fract(d*k)-.5;float r=h3(g+float(i)*7.);if(r>.987){vec3 j=(vec3(h3(g+1.),h3(g+2.),h3(g+3.))-.5)*.5;float s=smoothstep(.16,.0,length(f-j));float m=pow(h3(g+4.),5.)*1.4+.12;c+=s*m*mix(vec3(1.,.78,.6),vec3(.7,.84,1.),h3(g+5.));}}
- float band=exp(-pow(dot(d,normalize(vec3(.5,.35,-.6)))*3.2,2.));vec2 q=vec2(atan(d.x,d.z),d.y);c+=band*vec3(.020,.022,.034)*(texture(uNoise,q*.7).r*1.8*smoothstep(.2,.8,texture(uNoise,q*1.9+.2).g));return c;}
+ float band=exp(-pow(dot(d,normalize(vec3(.5,.35,-.6)))*3.2,2.));
+ // Measured along the Milky Way and across it. Measured round the zenith it was pinched there into long streaks. The turn
+ // (whole repeats of the texture, so it closes) meets itself straight down, out of sight.
+ vec2 q=vec2(atan(dot(d,vec3(.565,.414,.713)),dot(d,vec3(-.582,.813,-.011)))/6.2831853,dot(d,vec3(.584,.409,-.701)));c+=band*vec3(.020,.022,.034)*(texture(uNoise,q*vec2(4.,.7)).r*1.8*smoothstep(.2,.8,texture(uNoise,q*vec2(12.,1.9)+.2).g));return c;}
 void main(){vec3 d=normalize(vDir);vec3 sky=skyLookup(vec3(d.x,max(d.y,.0),d.z));vec3 c=sky;
  if(uNight>.02&&uEnv<.5)c+=stars(d)*uNight*(1.-uOver)*smoothstep(-.02,.25,d.y)*.9;
  float mu=dot(d,uSunDir);if(uEnv<.5){float disc=smoothstep(.99994,.99997,mu);c+=uSunColor*disc*26.*pow(1.-uOver,2.)*smoothstep(-.01,.0,d.y);

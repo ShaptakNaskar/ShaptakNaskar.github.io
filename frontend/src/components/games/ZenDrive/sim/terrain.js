@@ -3,6 +3,7 @@
 import { clamp, createNoise, hash2, lerp, smoothstep } from './noise.js';
 import { HALF_WIDTH } from './road.js';
 import { createPier } from './places.js';
+import { bridgeNear, regionsAt } from './regions.js';
 
 export const SEA_LEVEL = 0;
 const STACK_CELL = 120;
@@ -44,8 +45,23 @@ export function createTerrain(road, seed = 1) {
     return best;
   }
 
-  /** Distance from the road's centre to the cliff edge. */
+  const land = {}, shape = {}, walls = {};
+  /** Where a low wall runs along the sea side of the road: metres from the centre line, or 0 for none. In the town it has
+   *  openings, wide enough to drive down to the beach. */
+  function wallAt(s) {
+    const w = regionsAt(s, walls); if (w.town >= 0.5) return pulloff(s) > 0 || pulloff(s + 4) > 0 || pulloff(s - 4) > 0 || s % 260 < 16 ? 0 : 14.5;
+    return w.pass >= 0.25 && !hasRail(s) && pulloff(s) <= 0.01 ? HALF_WIDTH + 1.55 : 0;
+  }
+  /** 0 to 1: how far out over the inlet the bridge is at s. */
+  function span(s) { const b = bridgeNear(s); return smoothstep(b.from, b.from + 75, s) * (1 - smoothstep(b.to - 75, b.to, s)); }
+  const onBridge = s => span(s) > 0.02;
+
+  /** Distance from the road's centre to the edge of the land: woods stand well back from the sea, the pass hangs over it. */
   function shoreline(z, pullAmount) {
+    const w = regionsAt(road.sAtZ(z), shape), plain = cliffline(z, pullAmount); if (!(w.forest || w.town || w.pass)) return plain;
+    return Math.max(lerp(lerp(plain + 190 * w.forest, 24, w.town), 15 + 5 * noise(z / 90, 9.1), w.pass), 13 + pullAmount * 17);
+  }
+  function cliffline(z, pullAmount) {
     const n = 0.5 + 0.5 * noise(z / 460, 1.7);
     const cove = smoothstep(0.35, 0.75, noise(z / 900, 40.2)); // wide coves with a beach
     return Math.max(18 + 38 * n * n + 6 * noise(z / 70, 9.1) + 60 * cove, 17 + pullAmount * 17);
@@ -58,7 +74,7 @@ export function createTerrain(road, seed = 1) {
     let l = lights.get(n);
     if (!l) {
       if (n === 0) { l = { ...pier.centre, s: pier.s, y: 11.5, isle: true }; lights.set(n, l); return l; } // this one has the island
-      const at = START_S + 760 + n * 6400, f = road.at(at, {}), off = 215 + 60 * hash2(n, 9, seed);
+      const at = START_S + 760 + n * 6400, f = road.at(at, {}), off = Math.max(215, shoreline(f.z, 0) + 150) + 60 * hash2(n, 9, seed);
       l = { x: f.x - Math.cos(f.heading) * off, z: f.z + Math.sin(f.heading) * off, s: at, y: 15 }; lights.set(n, l);
     }
     return l;
@@ -86,12 +102,13 @@ export function createTerrain(road, seed = 1) {
 
   /** Land shape ignoring the road's own cut and fill. q: metres seaward of the road. */
   function natural(x, z, frame, q, pullAmount) {
+    const W = regionsAt(frame.s, land), wild = W.forest || W.town || W.pass;
     if (q > 0) {
       const edge = shoreline(z, pullAmount);
       const plateau = frame.y - 0.035 * q + 1.7 * fbm(x / 32, z / 32, 3) * smoothstep(8, 26, q);
       if (q < edge - 6) return plateau;
-      const cove = smoothstep(0.35, 0.75, noise(z / 900, 40.2));
-      const run = lerp(20 + 16 * (0.5 + 0.5 * noise(z / 120, 77)), 95, cove);
+      let cove = smoothstep(0.35, 0.75, noise(z / 900, 40.2)); if (wild) cove = lerp(cove * (1 - W.pass), 1, W.town);
+      let run = lerp(20 + 16 * (0.5 + 0.5 * noise(z / 120, 77)), 95, cove); if (W.pass) run = lerp(run, 60 + frame.y * 1.25, W.pass); if (W.town) run = lerp(run, 62, W.town);
       const t = (q - edge + 6 + 5 * fbm(x / 17, z / 17, 2)) / run;
       const drop = lerp(smoothstep(0, 1, t), clamp(t, 0, 1) ** 0.6, 0.35);
       // Ledges give the cliff faces strata instead of a smooth ramp.
@@ -108,14 +125,22 @@ export function createTerrain(road, seed = 1) {
     const range = smoothstep(140, 2300, far);
     const mountains = 500 * range * ridged(x / 1500, z / 1500, far > 900 ? 3 : 4) + 60 * range * fbm2(x / 330, z / 330, 3);
     const valley = -13 * smoothstep(18, 70, u) * smoothstep(0.1, 0.6, noise(z / 340, 61)) * (1 - smoothstep(110, 330, u));
-    return frame.y + Math.max(-frame.y + 3, foothills + valley) + mountains;
+    if (!wild) return frame.y + Math.max(-frame.y + 3, foothills + valley) + mountains;
+    // The town needs level ground behind the road; the pass has a wall of rock beside it and peaks above.
+    const level = 1 - W.town * smoothstep(330, 170, u), crag = W.pass * (52 * smoothstep(9, 70, u) * (0.62 + 0.6 * noise(x / 60, z / 48)) + 26 * fbm(x / 34, z / 34, 3) * smoothstep(12, 40, u));
+    return frame.y + Math.max(-frame.y + 3, (foothills + valley) * level) + mountains * (0.35 + 0.65 * level) + crag;
   }
 
   /** Ground height. `lod` skips the exact road projection for distant columns. */
   function height(x, z, info) { return pier.carve(x, z, coast(x, z, info)); }
   /** The same, but standing on whatever has been built there: for cameras. */
   function top(x, z) { const h = height(x, z), p = pier.at(x, z, stand); return p ? Math.max(h, p.height) : h; }
+  /** The inlet under the bridge, and the river valley it comes down. */
   function coast(x, z, info) {
+    const h = shore(x, z, info), s = road.sAtZ(z), b = span(s); if (b <= 0) return h; road.at(s, zFrame); const u = -(zFrame.x - x) * Math.cos(zFrame.heading);
+    return Math.min(h, lerp(h, -9 + 1.5 * noise(x / 40, z / 40), b * (1 - smoothstep(420, 1100, u))));
+  }
+  function shore(x, z, info) {
     const s = road.sAtZ(z);
     road.at(s, zFrame);
     const p = pulloff(s);
@@ -162,7 +187,7 @@ export function createTerrain(road, seed = 1) {
   const railCache = new Map();
   /** Guard rail wherever the sea-side verge ends in a drop. 16 m sections. */
   function hasRail(s) {
-    if (pier.mouth(s)) return false;
+    if (pier.mouth(s) || onBridge(s) || onBridge(s + 16) || onBridge(s - 16)) return false;
     const i = Math.floor(s / 16);
     let r = railCache.get(i);
     if (r === undefined) {
@@ -172,7 +197,7 @@ export function createTerrain(road, seed = 1) {
     return r;
   }
 
-  return { pier, top, outlook, hasRail, lighthouse, height, surface, pulloff, viewpoint, shoreline, dropOnSeaSide, noise, fbm };
+  return { pier, top, wallAt, span, onBridge, outlook, hasRail, lighthouse, height, surface, pulloff, viewpoint, shoreline, dropOnSeaSide, noise, fbm };
 }
 
 export const START_S = 2400;

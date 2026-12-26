@@ -25,7 +25,7 @@
 .zd-menu nav > button small { font-size: 1rem; font-weight: 500; color: var(--soft); }
 .zd-menu nav > button::before { content: ''; align-self: center; width: 0; height: 4px; margin-right: -.7rem; background: var(--sodium); transition: width .22s cubic-bezier(.2, .8, .2, 1), margin .22s cubic-bezier(.2, .8, .2, 1); }
 .zd-menu nav > button:is(:hover, :focus-visible) { color: var(--ivory); outline: 0; } .zd-menu nav > button:is(:hover, :focus-visible)::before { width: 1.9rem; margin-right: 0; }
-.zd-menu nav > .zd-primary { font-size: 2.5rem; font-weight: 800; letter-spacing: -.03em; color: var(--ivory); }
+.zd-menu nav > .zd-primary { white-space: nowrap; font-size: 2.5rem; font-weight: 800; letter-spacing: -.03em; color: var(--ivory); }
 .zd-pause h1 { font-size: clamp(2.6rem, 6vw, 5rem); }
 .zd-pause dl { display: flex; flex-wrap: wrap; gap: 1rem 2.6rem; margin-top: 1.5rem; } .zd-pause dt { color: var(--soft); font-size: .95rem; } .zd-pause dd { font-size: 1.45rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .zd-paints { display: flex; flex-wrap: wrap; gap: .55rem; padding: .35rem 0 .7rem; }
@@ -110,3 +110,5 @@ fieldset.zd-row > div { display: flex; background: rgb(247 240 227 / .08); borde
 @media (max-width: 620px) { .zd-settings-body { grid-template-columns: minmax(0, 1fr); padding-inline: 1.2rem; } .zd-settings header { padding-inline: 1.2rem; } .zd-settings section, fieldset.zd-row, .zd-settings .zd-row > * { min-width: 0; } .zd-settings label.zd-row:not(.zd-check) { grid-template-columns: minmax(0, 7.4rem) minmax(0, 1fr) auto; gap: .7rem; } .zd-settings .zd-check { grid-template-columns: minmax(0, 1fr) auto; } fieldset.zd-row { display: block; } fieldset.zd-row legend { margin-bottom: .35rem; } fieldset.zd-row > div { flex-wrap: wrap; } fieldset.zd-row label { flex: 1 0 auto; } fieldset.zd-row label span { padding-inline: .6rem; } }
 .zd-result { padding-bottom: 0; } .zd-result-buttons { position: sticky; bottom: 0; margin: 0 -1.4rem; padding: .8rem 1.4rem 1.1rem; background: #12171b; } .zd-result-buttons { flex-wrap: wrap; } .zd-result-buttons p { flex-basis: 100%; } .zd-result-buttons p:empty { display: none; } .zd-result dd { white-space: nowrap; }
 .zd[data-bare] :is(.zd-hud, .zd-now, .zd-song) { display: none; }
+.zd-extras .zd-stop { background: var(--ivory); color: var(--ink); }
+@media (orientation: portrait) { .zd-extras .zd-stop { right: 6rem; bottom: 11.1rem; width: 4.9rem; } }

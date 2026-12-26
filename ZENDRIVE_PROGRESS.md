@@ -19,6 +19,44 @@ steering on a real iPhone, the blind gearbox test (`?box=a` is new, `?box=b` is 
 
 Asked for by players (2026-12-25), deferred, suggested order:
 
+**2026-12-27, live** (with the five landscapes): mist rebuilt (covers the sky too, drifts in banks, lights glow in it);
+solid sea wall and pass stones; light under the town's street lamps; the filler sea now reaches inland, which had cut the
+horizon on the pass; Continue / New drive on the menu; Landscape test in Settings.
+Deepwood speed, High, uncapped at 1920x936 on the Ally at night: 85 fps before, 108 after; the others 110 to 131 before,
+143 to 157 after. What did it: 2 edge samples instead of 4. What did NOT help, so do not try again: drawing trees nearest
+first, and drawing leaves in two passes. Next lever if needed: a 1024 shadow map (0.9 ms in the woods, softer shadows).
+
+**THE VISION: an unpredictable world you steer through** ("yes, keep the vision in the plan too", 2026-12-27).
+This replaces the fixed order of landscapes in item 0. The player drives each step before the next; no push until told.
+The player's own words: "in games such as minecraft there lives templates, that a village would look like this, a ravine
+like this [...] a game i play slow roads, also have these features. our poi's have names, remove them first. second,
+randomise the placement, like ik rn that first comes carnival then deepwood, then the town, then the mountain and then it
+repeats. so we need not predictibility but randomess + a few more POI's. ANd tbh according to our plans, we was planning on
+adding night city and stuff. In temple run wizard of oz, when there was a location change we can go another direction to go
+to the new location, or go the opposite to stay. [...] our biomes will be interconnected randomly, on rng it will show Left
+for biome 2, after a while right for biome 3 [...] when in overlook add an option to change car bla bla withut going to
+escape menu to do that. and when clicking on go back to overlook, it will not reset the game, it will take back to the last
+overlook we passed".
+- STEP 1 (done and live 2026-12-27). No place names anywhere (pop-up, Continue, test labels: plain words). At an overlook: change car, paint, weather
+  and time on the spot, trip kept. "Back to overlook" goes to the last one passed (the first if none), trip, distance and
+  time carry on; only New drive resets.
+- STEP 2. Seeded random order of biomes with rules: never the same twice in a row, varied lengths, only joins that make
+  sense, none missing for too long. POIs are templates with variable parts, placed at random in biomes that suit them; the
+  carnival is one of them and not always first. New: harbour, drive-in cinema, mountain lodge, sawmill, petrol station.
+  Something new at least every 900 m. Same seed, same world. Old Continue saves load safely. (Item 0's chance moments stay.)
+- STEP 3. Forks, grey boxes first. A picture sign shows left and right: one side a new biome, the other stays. Random sides,
+  irregular distances. Sign readable 4 s ahead at 230 km/h. Doing nothing or cruise stays safely on the staying road.
+  Traffic copes. Say first how two roads exist at once (today: one road, sea always on one side) and what it costs; if a true
+  fork cannot meet the budgets, show the measured limit and the nearest thing. Never fake it quietly.
+- STEP 4. Night City, reached by fork, with the six-lane highway and the tunnel. Only once forks work.
+- MUST NOT CHANGE: tarmac handling bit-identical, no camera shake, 240 draws on Medium, phones and Lite within 10 % of
+  2026-12-27's frame time, 8 MB extra download at most and only when needed, free licences only.
+- PROOF: 1,000 seeds x 100 km without a rule broken or a gap over 900 m; a predictor knowing the last three biomes beats the
+  best guess the rules allow by at most 5 points (and scores about 100 % on the old loop); a robot takes 200 forks both ways
+  at 100 and 230 km/h, really driving from a fresh load; 50 returns to an overlook with car changes lose no trip; the
+  landscape test per biome plus a fork, with the player's game closed; three friends, told nothing, drive 15 minutes: each
+  takes a fork on purpose and none can say what comes next. Show every failure.
+
 0. **A living coast** (asked for 2026-12-26, "go" given; each step is driven by the player before the next):
    something new every 30 s at 100 km/h (gap at most 900 m) over 60 km, nothing repeated within 20 km.
    The player's own words: "this map feels empty. like its the same road same stuff there is no variability, no poi [...]
@@ -54,7 +92,10 @@ Asked for by players (2026-12-25), deferred, suggested order:
    Still thin: the people are simple and stand about, nothing on the pier can be ridden, the island is bare.
    Step 2 as planned: a carnival on a pier to drive into, with a wheel, music and people; fireworks at night, with late bangs and
    reflections; an island with a lighthouse, reached by a causeway.
-   Step 3: five stretches that look different (cliffs, deep forest, beach town, long bridge, mountain pass to 150 m),
+   Step 3, first half built 2026-12-27, waiting for the player's verdict: the five stretches, from km 7.4 to 23, with
+   names shown on arrival. Still to do: places 2 to 6 to drive into (ideas: a harbour in the town, a drive-in cinema, a
+   mountain lodge at the top of the pass, a sawmill in the woods, a fuel stop), the chance moments, and the 900 m robot.
+   Step 3 as planned: five stretches that look different (cliffs, deep forest, beach town, long bridge, mountain pass to 150 m),
    six places to drive into in all, and at least eight chance moments.
    Budget: phones and Lite within 10 % of today's frame time, 240 draw commands on Medium, 8 MB more to download,
    loaded when needed; free licences, credited; no camera shake. A robot drives 60 km to prove the gaps.

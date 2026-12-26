@@ -39,5 +39,5 @@ export function Hud({ game, visible, settings, device }) {
     });
     return () => { off(); watch.disconnect(); };
   }, [game]);
-  return <div className="zd-hud" data-visible={visible} aria-hidden="true"><canvas ref={canvas} className={dash ? 'zd-strip zd-dash' : 'zd-strip'} style={dash ? { aspectRatio: `${dashSize(vehicle).w} / ${dashSize(vehicle).h}` } : undefined} /><div className="zd-facts" hidden={dash}><span className="zd-sign"><canvas ref={icon} width="64" height="64" /><b ref={stop} /></span><span className="zd-trip" ref={trip} /></div><p className="zd-hint" data-on={!!hint && visible}>{hint && <Keys what={hint} device={device} />}</p></div>;
+  return <div className="zd-hud" data-visible={visible} aria-hidden="true"><canvas ref={canvas} className={dash ? 'zd-strip zd-dash' : 'zd-strip'} style={dash ? { aspectRatio: `${dashSize(vehicle).w} / ${dashSize(vehicle).h}` } : undefined} /><div className="zd-facts" hidden={dash}><span className="zd-sign"><canvas ref={icon} width="64" height="64" /><b ref={stop} /></span><span className="zd-trip" ref={trip} /></div><p className="zd-hint" data-on={!!hint && visible}>{hint && <Keys what={hint} device={device} />}{hint === 'look' && device !== 'touch' && <> &nbsp; <Keys what="stop" device={device} /></>}</p></div>;
 }

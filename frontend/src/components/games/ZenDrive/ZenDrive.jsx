@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import '@fontsource-variable/overpass';
 import { createAudio } from './audio/audio.js';
 import { createInput } from './input.js';
-import { addOdometer, loadSettings, readOdometer, saveSettings } from './settings.js';
+import { addOdometer, loadSettings, openingHour, readDrive, readOdometer, saveDrive, saveSettings } from './settings.js';
 import { Hud } from './ui/Hud.jsx';
 import { MainMenu } from './ui/MainMenu.jsx';
 import { PauseMenu } from './ui/PauseMenu.jsx';
@@ -25,27 +25,27 @@ export default function ZenDrive() {
   useEffect(() => {
     let gone = false, engine = null, saved = 0; const input = createInput(), audio = createAudio(live.current, s => { if (!gone) setSong(s && { ...s }); }); controls.current = input; sound.current = audio; input.onDevice = d => setDevice(d);
     const unlock = () => audio.unlock(); addEventListener('pointerdown', unlock); addEventListener('keydown', unlock);
-    const commit = () => { if (!engine) return; const d = engine.stats.trip - saved; if (d > 1) { addOdometer(d); saved = engine.stats.trip; } };
+    const commit = () => { if (!engine) return; const d = engine.stats.trip - saved; if (d > 1) { addOdometer(d); saved = engine.stats.trip; } saveDrive(engine, live.current); };
     const hidden = () => { if (document.hidden) { commit(); if (engine?.state === 'drive') engine.setState('pause'); audio.suspend(); } else audio.resume(); }; document.addEventListener('visibilitychange', hidden); addEventListener('pagehide', commit);
     const timer = setInterval(commit, 5000), failed = e => { if (!gone) { console.error(e); setError(e.message || 'Something went wrong.'); } };
     (async () => {
       if (!webgl()) throw new Error('This browser has 3D graphics (WebGL 2) turned off. Turn on hardware acceleration, or try another browser.');
       const { createEngine } = await import('./engine.js'); if (gone) return;
-      const made = await createEngine(canvas.current, { settings: live.current, input, audio, onProgress: (p, text) => !gone && setLoad({ p, text }), onError: failed });
-      if (!made) return; if (gone) { made.dispose(); return; } engine = made; game.current = made; if (import.meta.env.DEV) window.__ZD = made;
+      const made = await createEngine(canvas.current, { settings: live.current, hour: openingHour(live.current), earlier: readDrive(live.current), input, audio, onProgress: (p, text) => !gone && setLoad({ p, text }), onError: failed });
+      if (!made) return; if (gone) { made.dispose(); return; } engine = made; game.current = made; saved = made.stats.trip; if (import.meta.env.DEV) window.__ZD = made;
       let padPause = 0;
       made.on((type, data) => {
-        if (type === 'state') { setScreen(data.to); input.flush(); if (data.from === 'drive') commit(); if (data.to === 'menu') saved = 0; }
+        if (type === 'state') { setScreen(data.to); input.flush(); if (data.from === 'drive') commit(); if (data.to === 'menu' || data.from === 'menu') saved = made.stats.trip; }
         else if (type === 'impact') audio.impact(data); else if (type === 'launch' || type === 'burst') { const s = made.places.state; audio.shell(type, Math.hypot(data.x - s.x, data.z - s.z, data.y), data.big); } else if (type === 'landing') audio.landing(data); else if (type === 'splash') audio.splash(); else if (type === 'thunder') audio.thunder(data); else if (type === 'honk') audio.horn(data.car, made); else if (type === 'near') audio.whoosh(); else if (type === 'sighted') audio.chime(); else if (type === 'cruise') audio.tick();
         else if (type === 'frame') {
           if (input.take('song') && live.current.tunes === 'songs') audio.nextSong(); // on every screen, before anything clears the keys
           if (input.take('meter')) { const m = ['off', 'fps', 'full'], v = { ...live.current, meter: m[(m.indexOf(live.current.meter) + 1) % 3] }; live.current.meter = v.meter; setSettings(v); saveSettings(v); }
           if (made.state === 'drive') {
-            if (input.take('camera')) { made.cycleCamera(); audio.tick(); } if (input.take('pause')) { made.setState('pause'); audio.tick(); } if (input.take('photo')) made.openPhoto(); if (input.take('look') && made.openViewer()) audio.tick(); if (input.take('reset')) made.resetCar(); if (input.take('cruise')) made.toggleCruise(); if (input.take('lights')) { made.toggleLights(); audio.tick(); }
+            if (input.take('camera')) { made.cycleCamera(); audio.tick(); } if (input.take('pause')) { made.setState('pause'); audio.tick(); } if (input.take('photo')) made.openPhoto(); if (input.take('look') && made.openViewer()) audio.tick(); if (input.take('stop') && made.openStop()) audio.tick(); if (input.take('reset')) made.resetCar(); if (input.take('cruise')) made.toggleCruise(); if (input.take('lights')) { made.toggleLights(); audio.tick(); }
             if (input.take('gearUp') && live.current.transmission === 'manual') made.car.shift(1); if (input.take('gearDown') && live.current.transmission === 'manual') made.car.shift(-1); if (input.take('hud')) { const v = { ...live.current, hud: !live.current.hud }; live.current.hud = v.hud; setSettings(v); }
             padPause += data; if (padPause > 0.11) { padPause = 0; const m = made.car.motion, off = made.car.surface.offroad && m.speed > 3, slip = m.skid > 1.05 && m.speed > 4; if (off) input.rumble((0.10 + m.speed * 0.006) * (0.4 + 0.6 * (made.car.surface.dirt ?? 1)) + Math.min(0.25, Math.abs(made.car.pose.jolt ?? 0) * 5), 130, 0.35); else if (slip) input.rumble(0.08, 120, 0.28); else if (m.rpm > 6900) input.rumble(0, 110, 0.12); }
           } else if (made.state === 'viewer') { if (input.take('look') || input.take('pause')) { made.closeViewer(); audio.tick(); } else input.flush(); }
-          else if (input.take('pause') && !dialog.current?.open) { if (made.state === 'pause' || made.state === 'photo') { made.setState(made.state === 'photo' && made.photoFrom === 'pause' ? 'pause' : 'drive'); audio.tick(); } } else if (made.state !== 'photo') input.flush();
+          else if (input.take('pause') && !dialog.current?.open) { if (made.state === 'pause' || made.state === 'photo' || made.midway) { made.setState(made.state === 'photo' && made.photoFrom === 'pause' ? 'pause' : 'drive'); audio.tick(); } } else if (made.state !== 'photo') input.flush();
           const mv = input.menu; if (made.state !== 'drive' && made.state !== 'viewer' && (mv.x || mv.y || mv.ok || mv.back)) padMenu(mv, dialog.current, made);
         }
       });
@@ -59,11 +59,11 @@ export default function ZenDrive() {
     if (patch.paint) g.setPaint(patch.paint); if (patch.vehicle) g.setVehicle(patch.vehicle); if (patch.weather) g.setWeather(patch.weather, g.state === 'menu'); if (patch.traffic) g.setTraffic(patch.traffic); if ('curves' in patch) g.rebuild(live.current.seed, live.current.curves); else if (structural) g.applySettings(); g.syncSettings();
   }, []);
   const go = useCallback(s => { sound.current?.tick(s === 'drive' ? 'go' : ''); game.current?.setState(s); }, []);
-  const drive = useCallback(async () => {
+  const drive = useCallback(async anew => {
     // iPhones forget the tilt permission between visits and only grant it from a tap, and this is one.
     if (live.current.tilt && !controls.current.tilt.on) controls.current.tilt.start().then(r => { if (r !== 'on') change({ tilt: false }); });
-    await sound.current?.unlock(); sound.current?.ignite(); game.current?.setState('drive'); }, [change]);
-  const home = useCallback(() => { const g = game.current; g.home(); }, []);
+    await sound.current?.unlock(); sound.current?.ignite(); if (anew) game.current?.begin(); else game.current?.setState('drive'); }, [change]);
+  const home = useCallback(() => { game.current.toLastOverlook(); }, []);
   const measure = useCallback(async kind => {
     const g = game.current; if (!g || g.testing) return; dialog.current?.close(); setTest({ p: 0, words: 'Starting' }); let shown = 0;
     try { const r = await g.performanceTest((p, words) => { const now = performance.now(); if (now - shown > 200) { shown = now; setTest({ p, words }); } }, kind); setTest({ done: r }); } catch (e) { setTest(e.message === 'stopped' ? null : { failed: e.message }); }
@@ -94,7 +94,7 @@ export default function ZenDrive() {
 /** Move focus through whatever is on screen with a gamepad. */
 function padMenu(mv, dialog, game) {
   const scope = dialog?.open ? dialog : document.querySelector('.zd-panel'); if (!scope) return; const all = [...scope.querySelectorAll('button, input, select, [role=slider]')].filter(e => !e.disabled && e.offsetParent), now = document.activeElement, i = all.indexOf(now);
-  if (mv.back) { if (dialog?.open) dialog.close(); else if (game.state === 'pause') game.setState('drive'); return; }
+  if (mv.back) { if (dialog?.open) dialog.close(); else if (game.state === 'pause' || game.midway) game.setState('drive'); return; }
   if (mv.ok) { if (i < 0) all[0]?.focus(); else now.click(); return; }
   if (mv.x && (now?.matches?.('input[type=range]') || now?.getAttribute?.('role') === 'slider')) { now.dispatchEvent(new CustomEvent('zd-nudge', { detail: mv.x, bubbles: true })); if (now.matches('input')) { mv.x > 0 ? now.stepUp(2) : now.stepDown(2); now.dispatchEvent(new Event('input', { bubbles: true })); } return; }
   all[(i + (mv.y || mv.x) + all.length) % all.length]?.focus();

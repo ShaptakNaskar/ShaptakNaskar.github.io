@@ -4,9 +4,9 @@ import { createTilt } from './tilt.js';
 
 export const KEYS = {
   throttle: ['KeyW', 'ArrowUp'], brake: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], handbrake: ['Space'], lookBack: ['KeyB'],
-  camera: ['KeyC'], pause: ['Escape'], photo: ['KeyP'], reset: ['KeyR'], cruise: ['KeyK'], lights: ['KeyL'], look: ['KeyV'], gearUp: ['KeyE'], gearDown: ['KeyQ'], hud: ['KeyH'], song: ['KeyN'], meter: ['F3'],
+  camera: ['KeyC'], pause: ['Escape'], photo: ['KeyP'], reset: ['KeyR'], cruise: ['KeyK'], lights: ['KeyL'], look: ['KeyV'], stop: ['KeyG'], gearUp: ['KeyE'], gearDown: ['KeyQ'], hud: ['KeyH'], song: ['KeyN'], meter: ['F3'],
 };
-const PAD = { camera: 3, pause: 9, reset: 8, handbrake: 0, lookBack: 11, cruise: 2, lights: 12, look: 1, gearUp: 5, gearDown: 4, photo: 15, song: 13 };
+const PAD = { camera: 3, pause: 9, reset: 8, handbrake: 0, lookBack: 11, cruise: 2, lights: 12, look: 1, stop: 14, gearUp: 5, gearDown: 4, photo: 15, song: 13 };
 const dead = (v, d = 0.1) => Math.abs(v) < d ? 0 : Math.sign(v) * ((Math.abs(v) - d) / (1 - d)) ** 1.35;
 
 export function createInput() {

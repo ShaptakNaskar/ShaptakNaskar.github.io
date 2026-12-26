@@ -17,21 +17,29 @@ void main(){vec2 c0=(floor(gl_FragCoord.xy)*2.+.5)*uPx; // pixel centres: at hal
  float occ=0.;for(int i=0;i<10;i++){float a=(float(i)+ign)*2.39996,q=sqrt((float(i)+.5+ign*.4)/10.);vec2 s=c0+vec2(cos(a),sin(a)*uPx.y/uPx.x)*q*rs;vec3 v=viewPos(s)-p;float l=dot(v,v);occ+=max(0.,dot(v,n)-.012*-p.z*.12-.012)/(l+.04)*smoothstep(r*r*2.2,0.,l);}
  o=vec4(clamp(1.-occ*r*.34,0.,1.));}`;
 
-const COMP = `${HEAD}${COMMON}${SKY_LOOKUP}${DEPTH} uniform sampler2D tColor,tAO; uniform vec2 uPx; uniform vec3 uCam; uniform float uAO,uFog; uniform vec3 uBeamPos,uBeamDir; uniform float uBeam,uSSR; uniform mat4 uVP;
+const COMP = `${HEAD}${COMMON}${SKY_LOOKUP}${DEPTH} uniform sampler2D tColor,tAO; uniform vec2 uPx; uniform vec3 uCam; uniform float uAO,uFog,uMist,uFloor; uniform vec4 uGlow; uniform vec3 uBeamPos,uBeamDir; uniform float uBeam,uSSR; uniform mat4 uVP;
 void main(){vec4 c=texture(tColor,vUv);float d=texture(tDepth,vUv).r;
  vec4 vp=uInvProj*vec4(vec3(vUv,d)*2.-1.,1.);vec3 v=vp.xyz/vp.w;vec3 dir=normalize((uInvView*vec4(v,0.)).xyz);float dist=length(v);
- if(d<.999999){
+ bool sky=d>=.999999;if(!sky){
   if(uAO>.5){float z=lin(d),s=0.,w=0.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 q=vUv+vec2(x,y)*uPx*2.;float zz=lin(texture(tDepth,q).r),k=1./(1.+abs(zz-z)*8./max(z*.08,.3));s+=texture(tAO,q).r*k;w+=k;}float ao=s/w;ao=mix(ao,1.,smoothstep(120.,210.,dist));float lum=dot(c.rgb,vec3(.3,.6,.1));c.rgb*=mix(mix(vec3(ao*ao*.65+ao*.35),vec3(ao),.4),vec3(1.),smoothstep(1.2,6.,lum)*.6);}
   // Wet tarmac (alpha above 1) mirrors what is on screen: cars, trees, lamps.
   float mir=c.a-1.;if(mir>.02&&uSSR>.5&&dist<90.){vec3 wp=uCam+dir*dist;float ign=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));vec2 rn=texture(uNoise,wp.xz/7.+uTime*.013*uRain).rg-.5;vec3 n=normalize(vec3(rn.x*.05,1.,rn.y*.05)+vec3(dir.x,0.,dir.z)*(ign-.5)*mix(.13,.03,mir));vec3 R=reflect(dir,n);
    float t=.30+ign*.25,hitA=0.;vec2 hu=vec2(0.);for(int i=0;i<20;i++){vec4 q=uVP*vec4(wp+R*t,1.);vec2 u=q.xy/q.w*.5+.5;if(u.x<0.||u.x>1.||u.y<0.||u.y>1.||q.w<0.)break;float dd=texture(tDepth,u).r;float sz=lin(dd);if(q.w>sz+.03){if(q.w-sz<.5+t*.35&&dd<.99999){hu=u;hitA=1.;}break;}t*=1.30;}
    if(hitA>0.){vec2 ed=smoothstep(vec2(0.),vec2(.07),hu)*smoothstep(vec2(1.),vec2(.93),hu);vec3 hc=min(texture(tColor,hu).rgb,vec3(30.));float fr=.05+.95*pow(1.-max(dot(-dir,n),0.),3.);c.rgb=mix(c.rgb,hc,clamp(fr*(.35+.65*mir)*ed.x*ed.y*smoothstep(90.,45.,dist),0.,.92));}}
-  // Aerial perspective: exponential height haze, tinted by the sky behind it.
-  float y0=uCam.y,y1=uCam.y+dir.y*dist,H=95.;float dn=.00019*uFog;float k=abs(y1-y0)<.5?exp(-y0/H):H*(exp(-y0/H)-exp(-y1/H))/(y1-y0);
-  float od=dist*(dn*k+.000034*uHaze);vec3 T=exp(-od*vec3(.80,1.,1.34));
-  vec3 h=skyLookup(normalize(vec3(dir.x,max(dir.y,.0)+.018,dir.z)));float mu=max(dot(dir,uSunDir),0.);vec3 glow=uSunColor*(pow(mu,9.)*.045+pow(mu,60.)*.10);
-  c.rgb=c.rgb*T+(h*.92+glow)*(1.-T);
  }
+ // Haze: thinner with height, tinted by the sky behind it. In mist it lies low, measured from the road, drifts in banks,
+ // and covers the sky as well: whatever has no distance is simply very far away, so the horizon has no edge.
+ if(!sky||uMist>.001){
+  float D=sky?7000.:dist,H=mix(95.,40.,uMist),y0=uCam.y-uFloor*uMist,y1=max(y0+dir.y*D,-70.);float dn=.00019*uFog;float k=abs(y1-y0)<.5?exp(-y0/H):H*(exp(-y0/H)-exp(-y1/H))/(y1-y0);
+  if(uMist>.001){vec2 dr=uWind*uTime*2.2;vec2 p1=uCam.xz+dir.xz*min(D*.6,46.),p2=uCam.xz+dir.xz*min(D*.8,210.);float bank=texture(uNoise,(p1-dr)/256.).r*.45+texture(uNoise,(p2-dr*1.4)/512.).r*.55;dn*=max(.12,1.+uMist*(bank-.47)*4.2*1.);}
+  float od=D*(dn*k+(sky?0.:.000034*uHaze))*(sky?uMist:1.);vec3 T=exp(-od*mix(vec3(.80,1.,1.34),vec3(1.),uMist*.8));
+  vec3 h=skyLookup(normalize(vec3(dir.x,max(dir.y,.0)+mix(.018,.06,uMist),dir.z)));float mu=max(dot(dir,uSunDir),0.);vec3 glow=uSunColor*(pow(mu,9.)*.045+pow(mu,60.)*.10)*(1.+uMist*1.4);
+  float dim=mix(1.,.36,uNight*uMist);if(sky)c.rgb*=mix(1.,.55,uNight*uMist);c.rgb=c.rgb*T+(h*.92*dim+glow)*(1.-T);
+  // Taken from where the ray passes the lamps, closer together there, so that few samples do not show as grain.
+  if(uMist>.02&&uHead>.2){vec3 o0=uCarPos+uCarDir*2.2+vec3(0.,.65,0.);float t0=max(0.,dot(o0-uCam,uCarDir)/max(dot(dir,uCarDir),.05)+.2),L=min(D,t0+46.)-t0;if(L>0.){float s=0.,j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));for(int i=0;i<8;i++){float u=(float(i)+j)/8.;vec3 q=uCam+dir*(t0+L*u*u)-o0;float r2=dot(q,q),z=dot(q,uCarDir);if(z>.1)s+=2.*u*smoothstep(.76,.995,z/sqrt(r2))*smoothstep(-1.4,.2,2.4-abs(q.y))/(2.5+r2*.05);}c.rgb+=vec3(1.,.93,.80)*uHead*s*L*uMist*.00012;}}
+ }
+ // The carnival's light hanging in the air, wherever the eye looks past it: one formula for sky, sea and land, so no edge.
+ if(uGlow.w>0.){float D=sky?7000.:dist;vec3 g=uGlow.xyz-uCam;float b=dot(g,dir),q=length(g-dir*b)+20.;c.rgb+=vec3(1.,.50,.20)*uGlow.w*max(atan((D-b)/q)+atan(b/q),0.)*(1./(1.+q*q*.0011*mix(1.,.30,uMist)))*exp(-length(g)*.00019*uFog*.10)*mix(.6,1.15,uMist);}
  // The lighthouse beam, integrated analytically through sea haze.
  if(uBeam>0.){vec3 w0=uCam-uBeamPos;float b=dot(dir,uBeamDir),dd=dot(w0,dir),e=dot(w0,uBeamDir),den=1.-b*b;float s=clamp((b*e-dd)/max(den,1e-4),0.,min(dist,4000.)),t=clamp(dot(uCam+dir*s-uBeamPos,uBeamDir),0.,2600.);float q=length(uCam+dir*s-uBeamPos-uBeamDir*t),r=1.1+t*.028;float g=exp(-q*q/(r*r))*r/sqrt(max(den,.02))/(1.+t*.05)/(1.+t*.0016*t*.02);c.rgb+=vec3(1.,.86,.62)*g*uBeam;}
  o=c;}`;
@@ -86,13 +94,13 @@ export function createPost(renderer) {
   const v2 = () => ({ value: new THREE.Vector2() }), tex = () => ({ value: null });
   const depth = { tDepth: tex(), uInvProj: { value: new THREE.Matrix4() }, uInvView: { value: new THREE.Matrix4() }, uNF: v2() };
   const ao = pass(AO, { ...depth, uPx: v2(), uProj: { value: 1 }, uFrame: { value: 0 } });
-  const compP = pass(COMP, { ...U, ...depth, tColor: tex(), tAO: tex(), uPx: v2(), uCam: { value: new THREE.Vector3() }, uAO: { value: 1 }, uFog: { value: 1 }, uBeamPos: { value: new THREE.Vector3() }, uBeamDir: { value: new THREE.Vector3(1, 0, 0) }, uBeam: { value: 0 }, uSSR: { value: 1 }, uVP: { value: new THREE.Matrix4() } });
+  const compP = pass(COMP, { ...U, ...depth, tColor: tex(), tAO: tex(), uPx: v2(), uCam: { value: new THREE.Vector3() }, uAO: { value: 1 }, uFog: { value: 1 }, uMist: { value: 0 }, uFloor: { value: 0 }, uGlow: { value: new THREE.Vector4() }, uBeamPos: { value: new THREE.Vector3() }, uBeamDir: { value: new THREE.Vector3(1, 0, 0) }, uBeam: { value: 0 }, uSSR: { value: 1 }, uVP: { value: new THREE.Matrix4() } });
   const blurP = pass(BLUR, { ...depth, tColor: tex(), uPrev: { value: new THREE.Matrix4() }, uAmount: { value: 0.5 } });
   const downP = pass(DOWN, { tColor: tex(), uPx: v2(), uFirst: { value: 0 } });
   const upP = pass(UP, { tColor: tex(), uPx: v2(), uGain: { value: 1 } }, { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, transparent: true });
   const finalP = pass(FINAL, { tColor: tex(), tBloom: tex(), uExposure: { value: 1 }, uBloom: { value: 0.05 }, uTime: U.uTime, uVignette: { value: 0.5 }, uNight: U.uNight, uWarm: { value: 1 }, uFade: { value: 1 }, uPx: v2(), uDrops: { value: 0 }, uSlide: { value: 0 }, uAspect: { value: 1.6 }, uInside: { value: 0 }, uNoise: U.uNoise });
   const screenP = pass(SCREEN, { tColor: tex(), uPx: v2(), uSharp: { value: 0.7 } });
-  const state = { ao: true, motionBlur: 0.5, exposure: 1, bloom: 0.055, vignette: 0.45, fade: 1, samples: 4, mips: MIPS, mirror: true, drops: 0, slide: 0, inside: false, fog: 1, uniforms: compP.uniforms };
+  const state = { ao: true, motionBlur: 0.5, exposure: 1, bloom: 0.055, vignette: 0.45, fade: 1, samples: 4, mips: MIPS, mirror: true, drops: 0, slide: 0, inside: false, fog: 1, floor: 0, uniforms: compP.uniforms };
   const disposeAll = () => { for (const t of [scene, half, comp, blur, ldr, ...down, ...up]) { t?.depthTexture?.dispose(); t?.dispose(); } down.length = up.length = 0; };
   function setSize(w, h) {
     disposeAll(); w = Math.max(16, Math.round(w)); h = Math.max(16, Math.round(h));
@@ -112,7 +120,7 @@ export function createPost(renderer) {
     renderer.setRenderTarget(scene); renderer.clear(); renderer.render(world, camera);
     depth.tDepth.value = scene.depthTexture; depth.uInvProj.value.copy(camera.projectionMatrixInverse); depth.uInvView.value.copy(camera.matrixWorld); depth.uNF.value.set(camera.near, camera.far);
     if (state.ao) { ao.uniforms.uPx.value.set(1 / w, 1 / h); ao.uniforms.uProj.value = camera.projectionMatrix.elements[0] * 0.5; fullscreen(renderer, ao, half); }
-    const c = compP.uniforms; c.tColor.value = scene.texture; c.tAO.value = half.texture; c.uAO.value = state.ao ? 1 : 0; c.uSSR.value = state.mirror && U.uWet.value > 0.05 ? 1 : 0; c.uFog.value = state.fog; c.uVP.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); c.uPx.value.set(1 / w, 1 / h); c.uCam.value.setFromMatrixPosition(camera.matrixWorld);
+    const c = compP.uniforms; c.tColor.value = scene.texture; c.tAO.value = half.texture; c.uAO.value = state.ao ? 1 : 0; c.uSSR.value = state.mirror && U.uWet.value > 0.05 ? 1 : 0; c.uFog.value = state.fog; c.uMist.value = THREE.MathUtils.smoothstep(state.fog, 9, 30); c.uFloor.value = state.floor; c.uVP.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); c.uPx.value.set(1 / w, 1 / h); c.uCam.value.setFromMatrixPosition(camera.matrixWorld);
     fullscreen(renderer, compP, comp); let src = comp;
     vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     if (state.motionBlur > 0 && primed) { const b = blurP.uniforms; b.tColor.value = comp.texture; b.uPrev.value.copy(prev); b.uAmount.value = state.motionBlur * Math.min(2, (1 / 60) / Math.max(dt, 1e-3)); fullscreen(renderer, blurP, blur); src = blur; }

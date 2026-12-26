@@ -480,3 +480,50 @@ test('the pier can be driven end to end on every road, and its railings hold', (
     for (let i = 0; i < 12; i++) { const u = 40 + i * (P.isle - 130) / 12, a = i * 2.4, w = P.world(u, 0); Object.assign(c.motion, { x: w.x, z: w.z, y: P.deckAt(u) + 0.05, vy: 0, yaw: a, vx: Math.sin(a) * 30, vz: Math.cos(a) * 30, speed: 30 }); for (let j = 0; j < 180; j++) c.update(1 / 60, { throttle: 1, brake: 0, steer: Math.sin(j / 30) }); assert.ok(c.motion.y > 2, `${name}: went through a railing near ${u.toFixed(0)}`); }
   }
 });
+
+test('five countries come round, the old coast is untouched, and the road over them stays drivable', async () => {
+  const { regionName, regionsAt, bridgeNear, CYCLE } = await import('./ZenDrive/sim/regions.js'), { createNoise } = await import('./ZenDrive/sim/noise.js');
+  for (let s = 0; s < 7300; s += 50) assert.equal(regionName(s), 'cliffs'); const seen = new Set(); for (let s = 0; s < 24000; s += 50) seen.add(regionName(s)); assert.deepEqual([...seen].sort(), ['bridge', 'cliffs', 'forest', 'pass', 'town']);
+  for (const seed of [21, 7]) for (const curves of ['easy', 'normal', 'windy']) {
+    const road = createRoad({ seed, curves }), t = createTerrain(road, seed), { noise } = createNoise(seed + 77); let top = 0; for (let s = 0; s < 7000; s += 100) assert.equal(road.at(s, {}).y, 33 + 19 * noise(s / 820, 3.3) + 6.5 * noise(s / 310, 8.1));
+    for (let s = 7000; s < 7000 + CYCLE; s += 21) { const f = road.at(s, {}), x = f.x, z = f.z; top = Math.max(top, f.y); assert.ok(f.y > 6 && Math.abs(f.grade) < 0.14, `grade ${f.grade} at ${s}`); for (const d of [-4, 0, 4]) assert.ok(t.height(x - Math.cos(f.heading) * d, z + Math.sin(f.heading) * d) < t.surface(x - Math.cos(f.heading) * d, z + Math.sin(f.heading) * d, {}).height - 0.02, `ground through the road at ${s}`); }
+    assert.ok(top > 150, `the pass is only ${top} m`); const b = bridgeNear(13000), c = createCar({ road, terrain: t, hasRail: t.hasRail, solids: () => [] }); assert.ok(t.height(road.at((b.from + b.to) / 2, {}).x, road.at((b.from + b.to) / 2, {}).z) < -5, 'water under the bridge');
+    for (let i = 0; i < 10; i++) { c.place(b.from + 120 + i * 65, 0, i * 2.4); Object.assign(c.motion, { vx: Math.sin(c.motion.yaw) * 32, vz: Math.cos(c.motion.yaw) * 32, speed: 32 }); for (let j = 0; j < 150; j++) c.update(1 / 60, { throttle: 1, brake: 0, steer: Math.sin(j / 25 + i) }); assert.ok(c.motion.y > 15, `off the bridge, run ${i}`); }
+    for (let n = 1; n < 6; n++) { const w = regionsAt(t.viewpoint(n).s, {}); assert.ok(w.forest < 0.1 && !t.onBridge(t.viewpoint(n).s), 'an overlook needs a view'); }
+  }
+});
+
+test('walls are walls: the sea wall and the stones on the pass stop a car from both sides, with ways to the beach', () => {
+  const tried = { town: 0, pass: 0 };
+  for (const seed of [21, 7, 3, 12]) {
+    const road = createRoad({ seed }), t = createTerrain(road, seed), c = createCar({ road, terrain: t, hasRail: t.hasRail, solids: () => [] });
+    let gaps = 0; for (let s = 10100; s < 12000; s += 2) if (!t.wallAt(s)) gaps++;
+    assert.ok(gaps > 20 && gaps < 400, `${gaps} openings`);
+    const run = (s, side, kind) => {
+      const at = t.wallAt(s); c.place(s, at + side * 3.2, side * 0.5); Object.assign(c.motion, { vx: Math.sin(c.motion.yaw) * 22, vz: Math.cos(c.motion.yaw) * 22, speed: 22 });
+      const from = Math.sign(c.surface.lateral - at); let touched = false;
+      for (let k = 0; k < 90 && t.wallAt(c.surface.s); k++) { c.update(1 / 60, { throttle: 0.6, brake: 0, steer: 0 }); if (!t.wallAt(c.surface.s)) break; if (c.scrape > 0) touched = true; assert.ok((c.surface.lateral - at) * from > 0, `through the ${kind} wall at ${s} from side ${side}, seed ${seed}`); }
+      if (touched) tried[kind]++;
+    };
+    for (let s = 10200; s < 11900; s += 38) if ([0, 20, 40, 70].every(d => t.wallAt(s + d))) for (const side of [-1, 1]) run(s, side, 'town');
+    for (let s = 16300; s < 23000; s += 4) if ([0, 8, 16, 24].every(d => t.wallAt(s + d))) run(s, -1, 'pass');
+  }
+  assert.ok(tried.town > 60 && tried.pass > 3, `${tried.town} hits in town, ${tried.pass} on the pass`);
+});
+
+test('a drive can be taken up again, but only on the same road and never from a test', async () => {
+  const { readDrive, saveDrive, openingHour, DEFAULTS } = await import('./ZenDrive/settings.js'), kept = new Map(), had = globalThis.localStorage;
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: k => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) } });
+  try {
+    const s = { ...DEFAULTS }, game = { state: 'drive', testing: false, hour: 21.5, stats: { trip: 8400, top: 50, time: 300 }, car: { surface: { s: 12000 } }, mark: { n: 1, s: 6650, trip: 6400, top: 48, time: 230 } };
+    assert.equal(readDrive(s), null); saveDrive({ ...game, testing: true }, s); saveDrive({ ...game, state: 'menu' }, s); saveDrive({ ...game, stats: { trip: 40, top: 1, time: 2 } }, s); assert.equal(readDrive(s), null);
+    saveDrive(game, s); assert.equal(readDrive(s).s, 6650); assert.equal(readDrive(s).trip, 6400); saveDrive({ ...game, mark: { n: 0, s: 2400, trip: 0, top: 0, time: 0 } }, s); assert.equal(readDrive(s), null); saveDrive(game, s); assert.equal(readDrive(s).hour, 21.5); assert.equal(openingHour(s), 21.5); assert.equal(openingHour({ ...s, hour: 9 }), 9); assert.equal(openingHour({ ...s, seed: 22 }), s.hour); assert.equal(readDrive({ ...s, seed: 22 }), null); assert.equal(readDrive({ ...s, curves: 'windy' }), null);
+    kept.set('zendrive_drive', '{"s":"far"}'); assert.equal(readDrive(s), null); kept.set('zendrive_drive', 'x'); assert.equal(readDrive(s), null);
+  } finally { Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: had }); }
+});
+
+test('the last overlook passed is never one still ahead, and none was skipped', async () => {
+  const { createOverlooks } = await import('./ZenDrive/sim/overlooks.js');
+  for (const seed of [21, 5]) { const road = createRoad({ seed }), terrain = createTerrain(road, seed), o = createOverlooks({ road, terrain, seed });
+    for (let s = 0; s < 60000; s += 170) { const n = o.passed(s), at = k => terrain.viewpoint(k).s; assert.ok(n === 0 || at(n) <= s + 24, `ahead at ${s}`); assert.ok(at(n + 1) > s + 24, `skipped one at ${s}`); } }
+});

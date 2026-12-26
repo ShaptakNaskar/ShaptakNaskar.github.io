@@ -103,6 +103,14 @@ half a million pixels at most, a smaller canvas, a 1.6 km view, no sharp reflect
 For every level: slices of road are built over about ten frames while driving, then joined in fours (`join` in
 `gfx/world.js`), and the parts of a car cast one shadow (`gfx/oneShadow.js`). The picture must not change by it.
 
+## The countries along the road
+
+`sim/regions.js`: cliffs, forest, town, bridge and pass come round every 21 km, five times the spacing of the overlooks so
+that none falls in the woods. The first 7 km are the original cliffs exactly. `roadHeight` lifts the road, `terrain.js`
+shapes the land by the same shares, `gfx/dress.js` builds houses, bridge and walls. Snow is a negative second value of
+the land's `aMask`. In the forest the detailed trees end much sooner, or it costs twice as much to draw as anywhere else.
+Slices of road are built, and later joined in sixes, a step per frame; keep each step short for slow processors.
+
 ## Places, and things that happen
 
 `sim/places.js` says where a place is, how high it stands and what stops a car there; `gfx/places.js` builds it at the same
@@ -183,3 +191,20 @@ Josefin Sans, Oswald, Saira, B612.
 Songs: Kevin MacLeod (incompetech.com), CC BY 4.0, http://creativecommons.org/licenses/by/4.0/ : "Chill Wave",
 "Newer Wave", "I Feel You", "Cold Funk", "Dream Culture", "Space 1990-B", "Night in Venice", "Ethernight Club".
 Levelled and compressed.
+
+## Taking up a drive again
+
+Passing an overlook, either way, notes it with the trip as it stood there (`game.mark`). That is saved in `zendrive_drive`,
+and the next visit opens with the car parked at that overlook and the trip wound back to it. The hour is the latest one. The
+lifetime distance is never wound back. Only offered for the same seed and curves; a performance test never writes it.
+
+## The landscape test
+
+Settings has a two-minute test that drives all five landscapes by day and night on the player's own level. Read
+"a finished frame" first: the frame rate stops at the screen's own rate and hides which place is heavy.
+
+## At an overlook
+
+`game.midway` means the main menu is open in the middle of a drive: G (D-pad left, or Garage on a phone) when parked, or
+"Back to the last overlook" from the pause screen. Trip, distance and hour carry on; only New drive resets them.
+Places are never named on screen. `NAMES` in `sim/regions.js` is for the performance report.

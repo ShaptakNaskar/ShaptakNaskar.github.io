@@ -36,6 +36,20 @@ export function createCar({ road, terrain, hasRail, solids = () => [], contact =
   }
   const copyPrev = () => { const m = car.motion, p = car.prev; p.x = m.x; p.y = m.y; p.z = m.z; p.yaw = m.yaw; };
 
+  /** Parapets on both sides of the bridge. */
+  function collideParapet(m) {
+    if (!terrain.span || terrain.span(surface.s) < 0.02) return; const heading = m.yaw - surface.heading, reach = Math.abs(Math.cos(heading)) * CAR.halfWidth + Math.abs(Math.sin(heading)) * CAR.length / 2, side = surface.lateral < 0 ? -1 : 1, over = Math.abs(surface.lateral) + reach - (HALF_WIDTH + 0.12); if (over <= 0) return;
+    const rx = -Math.cos(surface.heading) * side, rz = Math.sin(surface.heading) * side, into = m.vx * rx + m.vz * rz; m.x -= rx * over; m.z -= rz * over; car.scrape = Math.max(car.scrape, clamp(m.speed / 25, 0, 1)); if (into <= 0) return;
+    m.vx -= rx * into * 1.2; m.vz -= rz * into * 1.2; m.drift = 0; const slow = Math.exp(-RATE * 0.9 - into * 0.016); m.vx *= slow; m.vz *= slow; m.yawRate += (clamp(-heading * 5, -1.6, 1.6) - m.yawRate) * 0.10; car.impact = Math.max(car.impact, into); car.impactSide = side;
+  }
+
+  /** Low walls stop a car from either side: the sea wall in town, the stones on the pass. */
+  function collideWall(m) {
+    const d = surface.lateral, at = d > HALF_WIDTH && d < 22 && terrain.wallAt ? terrain.wallAt(surface.s) : 0; if (!at) return; const heading = m.yaw - surface.heading, reach = Math.abs(Math.cos(heading)) * CAR.halfWidth + Math.abs(Math.sin(heading)) * CAR.length / 2 + 0.28, side = d < at ? 1 : -1, over = reach - Math.abs(d - at); if (over <= 0) return;
+    const rx = -Math.cos(surface.heading) * side, rz = Math.sin(surface.heading) * side, into = m.vx * rx + m.vz * rz, push = Math.min(over, 0.4); m.x -= rx * push; m.z -= rz * push; car.scrape = Math.max(car.scrape, clamp(m.speed / 25, 0, 1)); if (into <= 0) return;
+    m.vx -= rx * into * 1.22; m.vz -= rz * into * 1.22; m.drift = 0; const slow = Math.exp(-RATE * 0.9 - into * 0.016); m.vx *= slow; m.vz *= slow; m.yawRate += (clamp(-Math.atan2(Math.sin(2 * heading), Math.cos(2 * heading)) * 2, -1.6, 1.6) - m.yawRate) * 0.08; car.impact = Math.max(car.impact, into); car.impactSide = side;
+  }
+
   function collideRail(m) {
     // A guard rail is a soft wall: it takes the sideways speed and some paint.
     if (surface.lateral < 0 || !hasRail(surface.s)) return;
@@ -90,7 +104,7 @@ export function createCar({ road, terrain, hasRail, solids = () => [], contact =
     stepMotion(m, input, TACH, surface, RATE, car.transmission, CAR.handling, CAR.dirt);
     if (m.grounded && aloft) { // back on the ground: the body keeps going down, and the heavier it is the further
       const sink = surface.rise - falling; if (aloft > 0.1 && sink > 0.8) { const hit = Math.min(7, sink); joltV -= hit * 0.16 * (0.7 + 0.3 * CAR.mass); joltPitchV += hit * 0.05; car.landing = Math.max(car.landing, hit); } aloft = 0; }
-    collideRail(m); collideRailings(m); collideSolids(m);
+    collideRail(m); collideWall(m); collideParapet(m); collideRailings(m); collideSolids(m);
     const hit = contact(m, CAR); if (hit > 0.3) { car.impact = Math.max(car.impact, hit); car.impactSide = contact.side ?? 1; }
     settle(RATE);
   }

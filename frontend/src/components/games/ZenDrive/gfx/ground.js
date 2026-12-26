@@ -47,7 +47,7 @@ export function createGroundMaterials(assets) {
      float rock=smoothstep(.20,.34,slope+(n2.b-.5)*.13);
      float sand=smoothstep(4.2,1.8,vWp.y+(n2.r-.5)*2.6)*(1.-rock*.7);
      float gravel=clamp(vMask.x*1.35-(n2.g-.42)*1.1,0.,1.)*smoothstep(.0,.22,vMask.x);sand=max(sand,gravel*(1.-rock));
-     float dry=smoothstep(.44,.74,patchy*.8+vMask.y*.40);
+     float dry=smoothstep(.44,.74,patchy*.8+max(vMask.y,0.)*.40);
      Mat m;m.a=vec3(0.);m.n=vec3(0.);m.r=0.;vec2 dx=dFdx(p),dy=dFdy(p);float far=smoothstep(30.,170.,dist);
      float wR=rock,wS=(1.-wR)*sand,wG=(1.-wR)*(1.-sand),wD=wG*dry;wG-=wD;
      if(wG>.01){Mat a=take(p/4.,0.,dx/4.,dy/4.);if(far>.01){Mat b=take(p.yx/32.,0.,dx.yx/32.,dy.yx/32.);a.a=mix(a.a,b.a,far*.75);a.n=mix(a.n,vec3(0.,0.,1.),far*.6);}add(m,a,wG);}
@@ -62,6 +62,7 @@ export function createGroundMaterials(assets) {
      // Colour drifts at every scale so no tile is ever recognisable.
      vec3 tint=mix(vec3(.62,.74,.52),vec3(1.02,.98,.66),n1.g);tint*=.78+.44*n0.r;tint*=.84+.32*n2.r;m.a*=mix(mix(vec3(1.),tint,.45),vec3(.62+.28*n1.r),wS+wR*.6);
      float wood=vMask.z*(1.-rock)*smoothstep(240.,700.,dist);m.a=mix(m.a,vec3(.028,.040,.018)*(.7+.6*n2.g),wood*.8);
+     {float snow=smoothstep(.02,.65,-vMask.y+(n2.r-.5)*.5+(n1.b-.5)*.35)*smoothstep(.46,.22,slope);m.a=mix(m.a,vec3(.62,.66,.72)*(.90+.14*n2.g),snow);m.r=mix(m.r,.62,snow);m.n=mix(m.n,vec3(0.,0.,1.),snow*.75);}
      // Spray line: rock and sand go dark and glossy at the water.
      float swash=.55+.45*sin(uTime*.55+n1.r*9.);float wetS=smoothstep(1.7+swash*.7,.5,vWp.y+(n2.g-.5)*1.1);float wet=max(wetS,uWet*.75);m.a*=mix(1.,.46,wet);
      diffuseColor.rgb=m.a;gR=mix(m.r,.22,wet*.85);gAO=1.;

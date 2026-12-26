@@ -5,6 +5,7 @@
 // Axes: heading 0 faces +z. "Right" of the road is (-cos h, sin h), and the
 // sea is always on the right.
 import { clamp, createNoise, mulberry32 } from './noise.js';
+import { roadHeight } from './regions.js';
 
 export const STEP = 2;
 export const HALF_WIDTH = 4.7; // paved half width, metres
@@ -25,7 +26,7 @@ export function createRoad({ seed = 1, curves = 'normal' } = {}) {
   const X = [], Z = [], Y = [], H = [], K = [], B = []; // B: running average of x, the smooth coast baseline
   let x = 0, z = 0, heading = 0, curvature = 0, target = 0, remaining = 160, baseline = 0, cursor = 0;
 
-  const height = s => 33 + 19 * noise(s / 820, 3.3) + 6.5 * noise(s / 310, 8.1);
+  const height = s => roadHeight(s, 33 + 19 * noise(s / 820, 3.3) + 6.5 * noise(s / 310, 8.1), noise);
 
   function nextSegment() {
     if (target === 0 && random() < style.bend) {

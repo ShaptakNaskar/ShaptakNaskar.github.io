@@ -4,6 +4,7 @@ import { MELT, U, origin, patch } from './shared.js';
 import { HEADLIGHTS, APPLY_LIGHTS, V_WORLD } from './ground.js';
 import { clamp, createNoise, hash2, lerp, mulberry32, smoothstep } from '../sim/noise.js';
 import { HALF_WIDTH } from '../sim/road.js';
+import { regionsAt } from '../sim/regions.js';
 import { CHUNK } from './world.js';
 
 const SPECIES = ['pine', 'cypress', 'oak', 'bush'], HALF = [7.725, 4.8925, 5.15, 1.3657], HEIGHT = [15, 9.5, 10, 1.9];
@@ -16,15 +17,19 @@ export function createVegetation({ road, terrain, assets, seed }) {
   const { noise } = createNoise(seed + 555), chunks = new Map(), f = {}, info = {};
 
   /** Forest density 0..1, shared by tree placement and distant ground tint. */
+  const land = {};
   function forest(x, z, distance, height) {
+    const w = regionsAt(road.sAtZ(z), land), thick = 1 - 0.92 * w.town * smoothstep(420, 200, distance) - 0.6 * w.pass; if (w.forest) return Math.max(wood(x, z, distance, height), w.forest * 0.95 * smoothstep(6, 11, distance)); return wood(x, z, distance, height) * thick * (w.pass ? 1 - w.pass * smoothstep(105, 165, height) : 1);
+  }
+  function wood(x, z, distance, height) {
     const n = noise(x / 210 + 9, z / 210) * 0.65 + noise(x / 62, z / 62 + 4) * 0.4;
     return smoothstep(-0.10, 0.42, n + 0.12 * smoothstep(60, 500, distance)) * (1 - smoothstep(230, 330, height + 40 * n)) * smoothstep(9, 22, distance);
   }
 
   function plant(ci) {
-    const r = mulberry32(ci * 104729 + seed), z0 = ci * CHUNK, out = [];
+    const r = mulberry32(ci * 104729 + seed), z0 = ci * CHUNK, out = [], here0 = regionsAt(road.sAtZ(z0 + CHUNK / 2), {});
     const put = (x, z, sp, scale, lean = 0) => {
-      const h = terrain.height(x, z, info), a = Math.abs(info.lateral); if (h < 4 || terrain.pier.reserved(x, z) || a < HALF_WIDTH + (sp === 3 ? 2.2 : 5) || (info.pull > 0 && info.lateral > 0 && info.lateral < 70)) return; // nothing grows between a viewer and the sea
+      const h = terrain.height(x, z, info), a = Math.abs(info.lateral); if (h < 4 || terrain.pier.reserved(x, z) || (here0.town > 0.3 && a < 72 && info.lateral < 0) || a < HALF_WIDTH + (sp === 3 ? 2.2 : 5) || (info.pull > 0 && info.lateral > 0 && info.lateral < 70)) return; // nothing grows between a viewer and the sea
      
       if (info.lateral < 0 && a > HALF_WIDTH + 5.7 && a < HALF_WIDTH + 8.7 && sp !== 3) return; // under the wires
       const sx = (terrain.height(x + 2, z) - h) / 2, sz = (terrain.height(x, z + 2) - h) / 2, slope = Math.hypot(sx, sz); if (slope > (sp === 3 ? 1 : 0.72)) return;
@@ -34,8 +39,10 @@ export function createVegetation({ road, terrain, assets, seed }) {
       const z = z0 + r() * CHUNK; road.at(road.sAtZ(z), f); const o = 9 + r() ** 1.3 * 215, x = f.x + o, d = forest(x, z, o, f.y), k = r();
       if (k < d * 0.62) put(x, z, r() < 0.68 ? 0 : r() < 0.5 ? 2 : 1, 0.62 + 0.62 * r()); else if (k > 0.86) put(x, z, 3, 0.6 + 0.9 * r());
     }
+    const here = regionsAt(road.sAtZ(z0 + CHUNK / 2), {}); if (here.forest > 0.1) for (let i = 0; i < 120 * here.forest; i++) { // the forest: close on both sides, tall, with undergrowth
+      const z = z0 + r() * CHUNK; road.at(road.sAtZ(z), f); const side = r() < 0.5 ? -1 : 1, o = 6.2 + r() ** 1.7 * 120, k = r(); put(f.x + side * o, z, k < 0.72 ? 0 : k < 0.80 ? 2 : 3, k < 0.80 ? 0.95 + 0.65 * r() : 0.7 + 0.8 * r()); }
     for (let i = 0; i < 26; i++) { // sea side: wind-bent cypress and scrub on the cliff top
-      const z = z0 + r() * CHUNK; road.at(road.sAtZ(z), f); const o = 9 + r() * 85, x = f.x - o; if (terrain.height(x, z) < 11) continue;
+      const z = z0 + r() * CHUNK; road.at(road.sAtZ(z), f); const o = 9 + r() * 85, x = f.x - o; if (terrain.height(x, z) < 11 || here.pass > 0.5) continue;
       const grove = smoothstep(0.05, 0.45, noise(x / 95 + 70, z / 95)); if (r() < grove * 0.5) put(x, z, 1, 0.55 + 0.5 * r(), 0.24 + 0.22 * r()); else if (r() < 0.45) put(x, z, 3, 0.5 + 0.7 * r(), 0.2);
     }
     for (let i = 0; i < 165; i++) { // far band: forested hillsides, impostors only
@@ -73,7 +80,9 @@ export function createVegetation({ road, terrain, assets, seed }) {
   SPECIES.forEach((sp, si) => [['near', 0], ['mid', 1]].forEach(([level, lod]) => {
     const cap = CAP[level][si]; if (!cap) return; const matrix = new THREE.InstancedBufferAttribute(new Float32Array(cap * 16), 16), tint = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3); matrix.setUsage(THREE.DynamicDrawUsage); tint.setUsage(THREE.DynamicDrawUsage);
     const meshes = ['leaf', 'bark'].map(part => { const g = source[`${sp}_${lod}_${part}`]; g.setAttribute('aTint', tint); g.setAttribute('aLevel', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(lod), 1)); const m = new THREE.InstancedMesh(g, mats[part][sp], 1); m.instanceMatrix = matrix; m.count = 0; m.frustumCulled = false; m.castShadow = level === 'near' || si !== 3; m.receiveShadow = true; m.name = `${sp}-${level}-${part}`; group.add(m); return m; });
-    sets.push({ si, level, cap, matrix, tint, meshes, n: 0 });
+    const set = { si, level, cap, matrix, tint, meshes, n: 0, casts: 0, list: [] }; sets.push(set);
+    // Trees are sorted nearest first; the shadow map only needs them as far as the last one standing in its light.
+    for (const m of meshes) { m.onBeforeShadow = () => { m.count = set.casts; }; m.onAfterShadow = () => { m.count = set.n; }; }
   }));
 
   // --- Impostors --------------------------------------------------------------------
@@ -104,10 +113,10 @@ export function createVegetation({ road, terrain, assets, seed }) {
       vec4 nn1=texture2D(uNoise,bw.xz/256.);float tip=clamp(position.y,0.,1.);vec3 green=mix(vec3(.040,.066,.016),vec3(.135,.180,.042),tip),straw=mix(vec3(.080,.066,.026),vec3(.36,.285,.115),tip);vC=mix(green,straw,aH.z)*(.80+.45*nn1.g);vOcc=mix(.35,1.,tip);`,
     vPost: 'vWp=(modelMatrix*vec4(transformed,1.)).xyz;', fPars: `${HEADLIGHTS} varying vec3 vC; varying float vOcc;`, fMap: 'diffuseColor.rgb=vC;', replace: [['#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;']], fLight: leafLight('.10'),
   });
-  const tiles = new Map(); let grassDensity = 1, treeReach = 1; const band = () => bands.forEach((b, i) => { const n = NEAR[i] * treeReach, m = CAP.mid[i] ? MID[i] * treeReach : 0; b.value.set(n * START, n, m * START, m); }); band();
+  const tiles = new Map(); let grassDensity = 1, treeReach = 1, setReach = 1; const band = () => bands.forEach((b, i) => { const n = NEAR[i] * treeReach, m = CAP.mid[i] ? MID[i] * treeReach : 0; b.value.set(n * START, n, m * START, m); }); band();
   const GR = GRASS_TILE / 4, GS = 1.3, GC = 22, gh = new Float32Array(2 * (GR + 1) * GC), gl = new Float32Array(gh.length), gp = new Float32Array(gh.length), cx = new Float32Array(GR + 1), sec = new Float32Array(GR + 1);
   function buildTile(ti) {
-    const r = mulberry32(ti * 7477 + seed), z0 = ti * GRASS_TILE, ox = Math.round((road.at(road.sAtZ(z0), f), f.x)), A = [], B = [], want = Math.round(2700 * grassDensity);
+    const r = mulberry32(ti * 7477 + seed), z0 = ti * GRASS_TILE, ox = Math.round((road.at(road.sAtZ(z0), f), f.x)), A = [], B = [], want = Math.round(2700 * grassDensity), snowy = regionsAt(road.sAtZ(z0), {}).pass;
     // Heights come from a coarse grid with the land mesh's own 4 m rows, so
     // tufts sit on the mesh and a tile costs a few hundred samples, not thousands.
     for (let k = 0; k < 2; k++) for (let row = 0; row <= GR; row++) { const z = z0 + row * 4; road.at(road.sAtZ(z), f); cx[row] = f.x; sec[row] = 1 / Math.cos(f.heading);
@@ -117,7 +126,7 @@ export function createVegetation({ road, terrain, assets, seed }) {
       const mix4 = q => lerp(lerp(q[j], q[j + 1], tx), lerp(q[j + GC], q[j + GC + 1], tx), tz), h = mix4(gh), a = Math.abs(mix4(gl)), pullAt = mix4(gp), x = lerp(cx[row], cx[row + 1], tz) + (k ? 1 : -1) * (HALF_WIDTH + d) * lerp(sec[row], sec[row + 1], tz);
       if (a < HALF_WIDTH + 0.65 || h < 3.4) continue; if (pullAt > 0.02 && side > 0 && a < HALF_WIDTH + 13.5 + r() * 2.5) continue;
       const lush = noise(x / 19 + 3, z / 19) * 0.5 + 0.5, edge = smoothstep(HALF_WIDTH + 0.5, HALF_WIDTH + 2.4, a); if (r() > 0.25 + 0.75 * edge * (0.45 + 0.75 * lush)) continue;
-      if (Math.abs(gh[j + 1] - gh[j]) / GS > 0.85) continue;
+      if (Math.abs(gh[j + 1] - gh[j]) / GS > 0.85) continue; if (snowy && r() < snowy * smoothstep(96, 138, h)) continue;
       const dry = clamp(0.32 + (0.5 - lush) * 0.9 + (side > 0 ? 0.24 : 0) + (r() - 0.5) * 0.5, 0, 1), tall = r() > 0.93 ? 1.7 : 1;
       A.push(x - ox, h - 0.03, z - z0, r() * 6.283); B.push((0.26 + 0.42 * lush * edge + 0.10 * r()) * tall, tall > 1 ? 1.15 : 0.85 + 0.3 * r(), tall > 1 ? Math.max(dry, 0.75) : dry, r());
     }
@@ -128,11 +137,16 @@ export function createVegetation({ road, terrain, assets, seed }) {
 
   // --- Per-frame -------------------------------------------------------------------------
   const m = new THREE.Matrix4(); let tick = 0, lastX = 1e9, lastZ = 1e9, lastYaw = 9;
+  const shade = { x: 0, y: 0, z: 0, reach: 0, ax: 1, az: 0, ux: 0, uy: 1, uz: 0 };
+  /** Where the shadow map looks: the middle of its square on the ground, half its width, and the direction of the light. */
+  function setShade(x, y, z, reach, dir) { if (reach !== shade.reach) lastX = 1e9; const l = Math.hypot(dir.x, dir.z) || 1; shade.x = x; shade.y = y; shade.z = z; shade.reach = reach; shade.ax = dir.z / l; shade.az = -dir.x / l; shade.ux = -dir.y * dir.x / l; shade.uy = l; shade.uz = -dir.y * dir.z / l; }
+  // The margins cover the crown and the few metres driven between two sortings.
+  function casts(t) { const x = t.x - shade.x, y = t.y - shade.y, z = t.z - shade.z, up = x * shade.ux + y * shade.uy + z * shade.uz; return Math.abs(x * shade.ax + z * shade.az) < shade.reach + 18 && up < shade.reach + 18 && up > -shade.reach - 18 - 26 * shade.uy; }
   function place(set, t) {
     if (set.n >= set.cap) return; const c = Math.cos(t.a), s = Math.sin(t.a), k = t.s;
     m.set(c * k, 0, s * k, t.x - origin.x, 0, k, 0, t.y, -s * k, 0, c * k, t.z - origin.z, 0, 0, 0, 1);
     if (t.lean) { m.elements[4] = t.lean * k; m.elements[6] = t.lean * k * 0.25; } // the prevailing wind blows in from the sea
-    m.toArray(set.matrix.array, set.n * 16); set.tint.array[set.n * 3] = t.r; set.tint.array[set.n * 3 + 1] = t.g; set.tint.array[set.n * 3 + 2] = t.b; set.n++;
+    m.toArray(set.matrix.array, set.n * 16); set.tint.array[set.n * 3] = t.r; set.tint.array[set.n * 3 + 1] = t.g; set.tint.array[set.n * 3 + 2] = t.b; set.n++; if (!shade.reach || casts(t)) set.casts = set.n;
   }
   /** cx/cz: camera world position. fx/fz: view direction on the ground. */
   function update(cx, cz, fx, fz, force = false) {
@@ -140,25 +154,29 @@ export function createVegetation({ road, terrain, assets, seed }) {
     for (const [ti, t] of tiles) if (ti < t0 - 1 || ti > t1 + 1) { group.remove(t); t.geometry.dispose(); tiles.delete(ti); }
     for (let ti = Math.max(0, t0); ti <= t1; ti++) { if (!tiles.has(ti) && (built < 1 || force)) { buildTile(ti); built++; } const t = tiles.get(ti); if (t) { const d = Math.max(0, Math.abs(cz - (t.userData.z0 + 8)) - 8); t.geometry.instanceCount = Math.floor(t.userData.n * clamp(1.15 - d / range, 0.12, 1)); } }
     const yaw = Math.atan2(fx, fz); tick++;
+    if (force) shade.reach = 0; // moved somewhere new: everything casts until the light has followed
     if (!force && Math.hypot(cx - lastX, cz - lastZ) < 5 && Math.abs(yaw - lastYaw) < 0.12 && tick % 40) return;
-    lastX = cx; lastZ = cz; lastYaw = yaw; for (const s of sets) s.n = 0; let nf = 0; const P = farPos.array, D = farData.array;
+    // In the woods the nearest trees hide the rest, so the detailed ones can end much sooner. It changes slowly, with the band.
+    const woods = regionsAt(road.sAtZ(cz), land).forest, want = setReach * (1 - 0.64 * woods); if (Math.abs(want - treeReach) > 0.002) { treeReach = want; band(); }
+    lastX = cx; lastZ = cz; lastYaw = yaw; for (const s of sets) { s.n = s.casts = 0; s.list.length = 0; } let nf = 0; const P = farPos.array, D = farData.array;
     for (const list of chunks.values()) for (const t of list) {
       const dx = t.x - cx, dz = t.z - cz, d2 = dx * dx + dz * dz, ahead = dx * fx + dz * fz; if (ahead < -45) continue;
       const near = NEAR[t.sp] * treeReach, mid = MID[t.sp] * treeReach;
       // In a changeover a tree is drawn by both levels. The margins cover the few metres driven between two sortings.
-      const middle = byKey[t.sp][1], last = middle ? mid : near; if (d2 < (near + 8) ** 2) place(byKey[t.sp][0], t); if (middle && d2 > (near * START - 8) ** 2 && d2 < (mid + 8) ** 2) place(middle, t);
+      const middle = byKey[t.sp][1], last = middle ? mid : near; t.d = d2; if (d2 < (near + 8) ** 2) byKey[t.sp][0].list.push(t); if (middle && d2 > (near * START - 8) ** 2 && d2 < (mid + 8) ** 2) middle.list.push(t);
       if (d2 < (last * START - 8) ** 2 || (t.sp === 3 && d2 > 260 * 260)) continue;
       if (nf < CAP.far && ahead > Math.sqrt(d2) * 0.12) { P[nf * 4] = t.x - origin.x; P[nf * 4 + 1] = t.y; P[nf * 4 + 2] = t.z - origin.z; P[nf * 4 + 3] = t.s; D[nf * 4] = t.sp; D[nf * 4 + 1] = t.a; D[nf * 4 + 2] = t.r; D[nf * 4 + 3] = t.g; nf++; }
     }
-    for (const s of sets) { for (const x of s.meshes) { x.count = s.n; x.visible = s.n > 0; } s.matrix.clearUpdateRanges(); s.matrix.addUpdateRange(0, s.n * 16); s.matrix.needsUpdate = true; s.tint.clearUpdateRanges(); s.tint.addUpdateRange(0, s.n * 3); s.tint.needsUpdate = true; }
+    // Nearest first, so the shadow map can stop at the last tree it needs.
+    for (const s of sets) { s.list.sort((a, b) => a.d - b.d); for (const t of s.list) place(s, t); for (const x of s.meshes) { x.count = s.n; x.visible = s.n > 0; } s.matrix.clearUpdateRanges(); s.matrix.addUpdateRange(0, s.n * 16); s.matrix.needsUpdate = true; s.tint.clearUpdateRanges(); s.tint.addUpdateRange(0, s.n * 3); s.tint.needsUpdate = true; }
     quad.instanceCount = nf; for (const a of [farPos, farData]) { a.clearUpdateRanges(); a.addUpdateRange(0, nf * 4); a.needsUpdate = true; } stats.far = nf; stats.near = sets.filter(s => s.level === 'near').reduce((a, s) => a + s.n, 0); stats.mid = sets.filter(s => s.level === 'mid').reduce((a, s) => a + s.n, 0);
   }
   const byKey = SPECIES.map((_, i) => [sets.find(s => s.si === i && s.level === 'near'), sets.find(s => s.si === i && s.level === 'mid')]), stats = {};
   /** Trunks near a point, for collisions. */
   function trunks(x, z, reach, out) { const ci = Math.floor(z / CHUNK); for (let c = ci - 1; c <= ci + 1; c++) for (const t of chunks.get(c) ?? []) if (t.sp !== 3 && Math.abs(t.x - x) < reach && Math.abs(t.z - z) < reach) out.push({ x: t.x, z: t.z, r: 0.30 * t.s }); return out; }
   function rebase() { for (const t of tiles.values()) t.position.set(t.userData.ox - origin.x, 0, t.userData.z0 - origin.z); lastX = 1e9; }
-  function setQuality({ grass, trees = 1 }) { grassDensity = grass; treeReach = trees; lastX = 1e9; band(); for (const t of tiles.values()) { group.remove(t); t.geometry.dispose(); } tiles.clear(); }
+  function setQuality({ grass, trees = 1 }) { grassDensity = grass; setReach = treeReach = trees; lastX = 1e9; band(); for (const t of tiles.values()) { group.remove(t); t.geometry.dispose(); } tiles.clear(); }
   function dispose() { for (const t of tiles.values()) t.geometry.dispose(); Object.values(source).forEach(g => g.dispose()); quad.dispose(); blade.dispose(); farMat.dispose(); grassMat.dispose(); SPECIES.forEach(s => { mats.leaf[s].dispose(); mats.bark[s].dispose(); }); }
   void U; void HEIGHT; void hash2;
-  return { group, trunks, forest, plant, uproot: ci => chunks.delete(ci), update, rebase, setQuality, stats, dispose };
+  return { group, trunks, setShade, forest, plant, uproot: ci => chunks.delete(ci), update, rebase, setQuality, stats, dispose };
 }

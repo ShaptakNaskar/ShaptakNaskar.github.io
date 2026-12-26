@@ -7,7 +7,7 @@ import { clamp, damp, mulberry32 } from './noise.js';
 export const SKIES = {
   clear: { cloud: 0.30, over: 0, fog: 1, rain: 0, wind: 0.8, storm: 0 },
   cloudy: { cloud: 0.95, over: 0.62, fog: 2.2, rain: 0, wind: 1.3, storm: 0 },
-  mist: { cloud: 0.8, over: 0.86, fog: 48, rain: 0, wind: 0.35, storm: 0 },
+  mist: { cloud: 0.8, over: 0.86, fog: 40, rain: 0, wind: 0.35, storm: 0 },
   rain: { cloud: 1, over: 0.90, fog: 6.5, rain: 0.68, wind: 1.7, storm: 0 },
   storm: { cloud: 1, over: 1, fog: 8.5, rain: 1, wind: 2.9, storm: 1 },
 };

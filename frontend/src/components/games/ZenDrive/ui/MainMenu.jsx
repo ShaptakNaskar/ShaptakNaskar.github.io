@@ -9,13 +9,16 @@ const css = p => `rgb(${p.a.map(v => Math.round(255 * Math.min(1, v * 1.25) ** (
 
 export function MainMenu({ game, settings, odometer, onDrive, onChange, onSettings, onLeave, onTick }) {
   const first = useRef(null), [paint, setPaint] = useState(false), [sky, setSky] = useState(false), [garage, setGarage] = useState(false), current = PAINTS.find(p => p.id === settings.paint);
+  // In the middle of a drive, and on the next visit too, this screen is the last overlook with the car parked at it.
+  const midway = game.midway, far = m => settings.units === 'mph' ? `${(m / 1609.34).toFixed(1)} mi` : `${(m / 1000).toFixed(1)} km`;
   useEffect(() => { first.current?.focus({ preventScroll: true }); }, []);
   if (garage) return <Garage game={game} vehicle={settings.vehicle} onPick={vehicle => { onChange({ vehicle }); onTick(); }} onClose={() => { setGarage(false); game.showShot(1); onTick(); }} />;
   return (
-    <section className="zd-panel zd-menu" aria-label="Main menu">
+    <section className="zd-panel zd-menu" aria-label={midway ? 'At the overlook' : 'Main menu'}>
       <header><h1>zendrive <sup>beta</sup></h1><p>Somewhere to go. Nothing to chase.</p></header>
       <nav>
-        <button type="button" ref={first} className="zd-primary" onClick={onDrive}>Drive</button>
+        <button type="button" ref={first} className="zd-primary" onClick={() => onDrive()}>{midway ? <>Continue <small>{far(game.stats.trip)}</small></> : 'Drive'}</button>
+        {midway && <button type="button" onClick={() => onDrive(true)}>New drive</button>}
         <button type="button" onClick={() => { setGarage(true); setPaint(false); game.showShot(0); onTick(); }}>Garage <small>{VEHICLES[settings.vehicle].name}</small></button>
         <button type="button" aria-expanded={paint} onClick={() => { setPaint(v => !v); onTick(); game.showShot(paint ? 1 : 0); }}>Paint <small>{current.name}</small></button>
         {paint && <div className="zd-paints" role="group" aria-label="Paint colour">{PAINTS.map(p => <button key={p.id} type="button" aria-pressed={p.id === settings.paint} aria-label={p.name} title={p.name} style={{ '--c': css(p) }} onClick={() => { onChange({ paint: p.id }); onTick(); }} />)}</div>}
@@ -24,7 +27,7 @@ export function MainMenu({ game, settings, odometer, onDrive, onChange, onSettin
         <button type="button" onClick={onSettings}>Settings</button>
         <button type="button" onClick={onLeave}>Leave</button>
       </nav>
-      <TimeArc game={game} hour={settings.hour} onChange={hour => onChange({ hour })} />
+      <TimeArc game={game} hour={game.hour} onChange={hour => onChange({ hour })} />
       {odometer > 100 && <p className="zd-odo">{(odometer / 1000).toFixed(1)} km driven so far</p>}
     </section>
   );
