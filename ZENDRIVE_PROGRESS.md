@@ -19,6 +19,45 @@ steering on a real iPhone, the blind gearbox test (`?box=a` is new, `?box=b` is 
 
 Asked for by players (2026-12-25), deferred, suggested order:
 
+0. **A living coast** (asked for 2026-12-26, "go" given; each step is driven by the player before the next):
+   something new every 30 s at 100 km/h (gap at most 900 m) over 60 km, nothing repeated within 20 km.
+   The player's own words: "this map feels empty. like its the same road same stuff there is no variability, no poi [...]
+   i was thinking about some distant island, a carnival happening, some fireworks, some other typa think that makes
+   this map come alive [...] i wanted a little bit of realism. like the car as soon as i begin offroading. it slows
+   down immediately, like the car is very static. it needs a little bit of pzazz".
+   What was agreed ("go", 2026-12-26), in full:
+   - MAP. Five stretches that look different at a glance: cliffs, deep forest, a beach town, a long bridge, a high
+     mountain pass (the road climbs to 150 m or more, not 45). Six places to drive INTO. First a carnival on a pier: a
+     turning Ferris wheel, lights, music that gets louder as you come close, people; its glow seen from 3 km at night.
+     An island on the horizon with a lighthouse, really reachable by a causeway. Things that HAPPEN: fireworks over
+     the pier at night, reflected in the sea and lighting the car, the bang arriving late as in life; at least eight
+     smaller moments (a train alongside, birds taking off, a balloon launch, a broken-down car, a village market...),
+     not on a fixed loop: two drives must never feel the same.
+   - CAR. No on/off grass switch: grass, gravel, sand and mud each with their own grip and drag, wheel by wheel.
+     Leaving the road at 180 never slows harder than half the brakes. The body lives. Heavy cars wallow, the Lasley
+     skips, the Bokaroo and MV6 love it.
+   - MUST NOT BREAK. Tarmac handling exactly as it is for all nine vehicles. No camera shake. Phones and Lite within
+     10 % of today's frame time, 240 draw commands on Medium, 8 MB more at most, loaded only when needed. Free
+     licences, credited. All tests pass.
+   - PROOF. A robot drives 60 km and lists every place, moment and the longest gap; fails over 900 m or on a repeat
+     within 20 km. Pictures every 2 km: two stretches that could be mistaken for each other are a failure. If a phone
+     cannot take it, show the measured limit and cut the least noticeable thing first; never shrink the plan quietly.
+   - Raised while driving step 1 (2026-12-26): detailed trees and cars popped in instead of blending, and oncoming
+     traffic snapped back to its lane. Both to be fixed before step 2.
+   Step 1, done, driven and followed by "go": off-road feel. `sim/ground.js` gives each wheel its own soil; the
+   body rides on `pose.jolt*`, which the camera must never read. Tarmac proved identical to the last bit
+   (`rec.mjs` and `before.json` in `~/Music/zendrive-engines/workshop`). Anything paved away from the road (pier,
+   causeway) counts as paved when `surface.offroad` is false.
+   The player drove it and asked for step 2. Pop-in and snapping traffic are fixed (one tree: 18 to 22 times the usual
+   change at the switch, now 1.5 to 2.2; worst turn in one frame 21.5 degrees, now 0.6).
+   Step 2, built, driven and approved ("it is perfect", 2026-12-27): the pier, causeway, island and fireworks, 1.7 to 2.3 km from the start.
+   Still thin: the people are simple and stand about, nothing on the pier can be ridden, the island is bare.
+   Step 2 as planned: a carnival on a pier to drive into, with a wheel, music and people; fireworks at night, with late bangs and
+   reflections; an island with a lighthouse, reached by a causeway.
+   Step 3: five stretches that look different (cliffs, deep forest, beach town, long bridge, mountain pass to 150 m),
+   six places to drive into in all, and at least eight chance moments.
+   Budget: phones and Lite within 10 % of today's frame time, 240 draw commands on Medium, 8 MB more to download,
+   loaded when needed; free licences, credited; no camera shake. A robot drives 60 km to prove the gaps.
 1. iPhone frame drops. Get a report from the phone first: Settings, Picture, Run a performance test, Copy. On the
    ROG Ally half of every frame is simply the number of pixels, so resolution is the first suspect. Also look at the
    fine cross-hatch over dark areas seen on a real iPhone (2026-12-25); its cause is not known.
@@ -108,7 +147,10 @@ Asked for by players (2026-12-25), deferred, suggested order:
    cool) and from the iPhones, as the "before". 2. Fewer draw commands: join the land and road pieces, one simple
    shadow shape for the car. Must look the same. 3. Then the land shader, and road built in smaller steps.
    4. Perhaps a "Cool and quiet" setting that holds 30 fps; offered, not decided.
-2. Engine sounds from real recordings, with a free licence. (Songs are done.)
+2. Engine sounds from real recordings, with a free licence. (Songs are done.) Tiara done 2026-12-26 (Honda F20C), the
+   player chose it by ear. Candidates for the others, from Wikimedia Commons, are in `~/Music/zendrive-engines`
+   with `sources.txt`; the player still has to pick. Freesound does not allow bots like me: do not fetch from it, and
+   ask Wikimedia for one file a minute at most.
 3. Tunnel with echo, and a six-lane highway: planned together with Night City.
 
 Temporary: `?box=b` drives the old gearbox for the blind test. Delete `sim/boxTest.js` when that is over.

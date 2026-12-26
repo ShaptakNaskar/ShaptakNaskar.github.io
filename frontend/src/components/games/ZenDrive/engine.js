@@ -23,6 +23,8 @@ import { createEffects } from './gfx/effects.js';
 import { createOverlookModel } from './gfx/overlooks.js';
 import { createOverlooks, SIGHTS, STORM_LINE } from './sim/overlooks.js';
 import { createLandmarks } from './gfx/landmarks.js';
+import { createPlaces } from './gfx/places.js';
+import { createFireworks } from './gfx/fireworks.js';
 import { createRoad } from './sim/road.js';
 import { createTerrain, START_S } from './sim/terrain.js';
 import { createCar } from './sim/car.js';
@@ -57,7 +59,7 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
 
   const atmosphere = createAtmosphere(renderer), post = createPost(renderer), materials = createGroundMaterials(assets); scene.add(atmosphere.dome); cleanup.push(() => atmosphere.dispose(), () => post.dispose(), () => materials.dispose());
   const probe = {}, rain = createRain(), weather = createWeather({ mode: settings.weather, seed: settings.seed }), contact = (m, spec) => { const hit = game.testing ? 0 : traffic?.collide(m, spec.halfWidth, spec.reach, spec.mass) ?? 0; contact.side = traffic?.hitSide ?? 1; return hit; }; scene.add(rain.mesh); cleanup.push(() => rain.dispose());
-  let traffic = null, trafficModel = null, overlooks = null, overlookModel = null; let obstacles = [], sinking = 0, blinking = null, road, terrain, vegetation, world, landmarks, car;
+  let traffic = null, trafficModel = null, overlooks = null, overlookModel = null; let obstacles = [], sinking = 0, blinking = null, road, terrain, vegetation, world, landmarks, places, fireworks, car;
   // The garage: the Halcyon is always here, everything else loads on first visit.
   const garage = new Map([['halcyon', Promise.resolve(oneShadow(createCarModel(assets)))]]), fetchModel = id => { if (!garage.has(id)) garage.set(id, (VEHICLES[id].bike ? loadBikeModel : loadGarageModel)(id, VEHICLES[id]).then(oneShadow).catch(e => { garage.delete(id); throw e; })); return garage.get(id); }; cleanup.push(() => garage.forEach(p => p.then(m => m.dispose(), () => {})));
   let vehicle = settings.vehicle, model = await fetchModel(vehicle).catch(() => { vehicle = 'halcyon'; return fetchModel(vehicle); }), leaving = null, arriving = 1, swap = 0; scene.add(model.root); model.setPaint(settings.paint, true); if (disposed) return null;
@@ -65,16 +67,16 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
   const shadowCam = key.shadow.camera; shadowCam.near = 1; shadowCam.far = 420;
 
   function buildWorld(seed, curves) {
-    if (world) { scene.remove(world.root, vegetation.group, landmarks.group); world.dispose(); vegetation.dispose(); landmarks.dispose(); }
+    if (world) { scene.remove(world.root, vegetation.group, landmarks.group, places.group, fireworks.group); places.dispose(); fireworks.dispose(); world.dispose(); vegetation.dispose(); landmarks.dispose(); }
     road = createRoad({ seed, curves }); terrain = createTerrain(road, seed); vegetation = createVegetation({ road, terrain, assets, seed }); vegetation.setQuality(quality);
-    world = createWorld({ road, terrain, materials, seed, vegetation }); landmarks = createLandmarks({ terrain, road, materials }); scene.add(world.root, vegetation.group, landmarks.group);
+    world = createWorld({ road, terrain, materials, seed, vegetation }); landmarks = createLandmarks({ terrain, road, materials }); places = game.places = createPlaces({ terrain, road, materials }); fireworks = game.fireworks = createFireworks({ centre: { x: terrain.pier.world(terrain.pier.back + 60, 0).x, z: terrain.pier.world(terrain.pier.back + 60, 0).z }, emit: (t, d) => emit(t, d) }); scene.add(world.root, vegetation.group, landmarks.group, places.group, fireworks.group);
     const distance = car?.motion.distance ?? 0; car = createCar({ road, terrain, hasRail: terrain.hasRail, solids: () => obstacles, contact, vehicle }); overlooks = createOverlooks({ road, terrain, seed }); game.overlooks = overlooks; traffic = createTraffic({ road, seed, level: settings.traffic }); game.traffic = traffic; car.motion.distance = distance; car.transmission = settings.transmission;
     game.car = car; game.road = road; game.terrain = terrain;
   }
 
   const game = { state: 'loading', camera: 0, hour: settings.hour, timeFlow: settings.timeFlow, listeners: new Set(), stats: { trip: 0, top: 0, time: 0 }, fps: 60, frameMs: 16, idle: 0, cruise: 0 };
   const emit = (type, data) => { for (const l of game.listeners) l(type, data); };
-  const groundAt = (x, z) => terrain.height(x + origin.x, z + origin.z), rig = createCameraRig(camera, groundAt); rig.motionScale = settings.cameraMotion;
+  const groundAt = (x, z) => terrain.top(x + origin.x, z + origin.z), rig = createCameraRig(camera, groundAt); rig.motionScale = settings.cameraMotion;
   const effects = createEffects({ groundAt: (x, z) => terrain.surface(x + origin.x, z + origin.z, probe).height }); scene.add(effects.group); cleanup.push(() => effects.dispose());
 
   function applyTime(hour, force) { atmosphere.weather.over = weather.over; atmosphere.weather.cloud = weather.cloud; atmosphere.setTime(hour); game.hour = atmosphere.hour; atmosphere.refresh(); if (force) atmosphere.updateEnv(scene); }
@@ -110,17 +112,18 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
     if (live) {
       let c = game.autopilot ? game.autopilot() : controls;
       if (driving && game.cruise) { if (c.brake > 0.05 || c.handbrake) { game.cruise = 0; emit('cruise', 0); } else if (c.throttle < 0.05) c = { ...c, throttle: clamp((game.cruise - car.motion.speed) * 0.6 + 0.22, 0, 1) }; }
-      obstacles = overlooks.solids(car.motion.x, car.motion.z, car.surface.s, world.near(car.motion.x, car.motion.z, 14, vegetation.trunks(car.motion.x, car.motion.z, 14, [])));
+      obstacles = terrain.pier.solids(car.motion.x, car.motion.z, 14, overlooks.solids(car.motion.x, car.motion.z, car.surface.s, world.near(car.motion.x, car.motion.z, 14, vegetation.trunks(car.motion.x, car.motion.z, 14, []))));
       const before = car.motion.distance; car.update(dt, c);
       // Into the sea: fade out, then put the car back on the road.
       if (car.pose.y < -0.5 && !sinking) { sinking = 0.001; emit('splash'); }
       if (sinking) { sinking += dt; post.fade = sinking < 0.55 ? 1 - sinking / 0.55 : Math.min(1, (sinking - 0.55) / 0.7); if (sinking >= 0.55 && car.pose.y < 0) game.resetCar(); if (sinking > 1.25) { sinking = 0; post.fade = 1; } }
       if (driving) { const d = car.motion.distance - before; game.stats.trip += d; game.stats.time += dt; game.stats.top = Math.max(game.stats.top, car.motion.speed); }
       if (!game.still || !traffic.cars.length) { const q = car.surface, sh = Math.sin(q.heading), ch = Math.cos(q.heading); traffic.update(dt, { s: q.s, lateral: q.lateral, v: car.motion.vx * sh + car.motion.vz * ch }, U.uNight.value, weather.wet); if (traffic.honk) emit('honk', traffic.honk); if (traffic.nearMiss && driving) { emit('near', traffic.nearMiss); input.rumble(0.12, 120, 0.4); } }
+      if (car.landing > 0.9) { input.rumble(clamp(car.landing / 6, 0.2, 0.9), 150); emit('landing', car.landing); }
       if (car.impact > 0.6) { rig.shake = Math.min(1, rig.shake + car.impact * 0.09); input.rumble(clamp(car.impact / 9, 0.2, 1), 180); emit('impact', car.impact); }
     }
     const m = car.motion, p = car.pose; shoreClock += dt; if (shoreClock > 0.3) { shoreClock = 0; game.shore = terrain.shoreline(m.z, 0) - car.surface.lateral; }
-    if (world.rebase(m.x, m.z)) { vegetation.rebase(); landmarks.rebase(); rebased = true; }
+    if (world.rebase(m.x, m.z)) { vegetation.rebase(); landmarks.rebase(); places.rebase(); rebased = true; }
     game.built = world.update(m.z, { ...span(), budget: 1 });
     view.x = p.x - origin.x; view.y = p.ground + p.lift; view.z = p.z - origin.z;
     // Sky and reflections follow the clock without a visible step.
@@ -158,7 +161,8 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
     camera.getWorldDirection(forward); const reach = driving ? quality.reach : 30, ahead = driving ? quality.reach * 0.62 : 6; snap.set(camera.position.x + forward.x * ahead, view.y, camera.position.z + forward.z * ahead); const texel = reach * 2 / quality.shadow; key.position.copy(U.uKeyDir.value).multiplyScalar(200).add(snap); key.target.position.copy(snap); key.updateMatrixWorld(); key.target.updateMatrixWorld();
     shadowCam.left = -reach; shadowCam.right = reach; shadowCam.top = reach; shadowCam.bottom = -reach; shadowCam.updateProjectionMatrix(); shadowCam.position.copy(key.position); shadowCam.lookAt(snap); shadowCam.updateMatrixWorld(); { const v = snap.clone().applyMatrix4(shadowCam.matrixWorldInverse.copy(shadowCam.matrixWorld).invert()); const ex = shadowCam.matrixWorld.elements, dx = Math.round((ex[0] * (snap.x + origin.x) + ex[1] * snap.y + ex[2] * (snap.z + origin.z)) / texel) * texel - (ex[0] * (snap.x + origin.x) + ex[1] * snap.y + ex[2] * (snap.z + origin.z)), dy = Math.round((ex[4] * (snap.x + origin.x) + ex[5] * snap.y + ex[6] * (snap.z + origin.z)) / texel) * texel - (ex[4] * (snap.x + origin.x) + ex[5] * snap.y + ex[6] * (snap.z + origin.z)); void v; key.position.x += ex[0] * dx + ex[4] * dy; key.position.y += ex[1] * dx + ex[5] * dy; key.position.z += ex[2] * dx + ex[6] * dy; key.target.position.x += ex[0] * dx + ex[4] * dy; key.target.position.y += ex[1] * dx + ex[5] * dy; key.target.position.z += ex[2] * dx + ex[6] * dy; }
     key.color.copy(U.uKeyColor.value); { const peak = Math.max(key.color.r, key.color.g, key.color.b, 1e-4); key.color.multiplyScalar(1 / peak); key.intensity = peak; }
-    vegetation.update(camera.position.x + origin.x, camera.position.z + origin.z, forward.x, forward.z); landmarks.update(dt, post, camera);
+    vegetation.update(camera.position.x + origin.x, camera.position.z + origin.z, forward.x, forward.z); landmarks.update(dt, post, camera); places.update(dt, camera, post.height); { // the bursts light up the whole bay, and the car with it
+      const k = fireworks.update(live ? dt : 0, U.uNight.value, weather.storm ?? 0, places.state.near, post.height * camera.projectionMatrix.elements[5] * 0.5); const lamplit = U.uNight.value * smoothstep(95, 45, places.state.near); if (lamplit > 0.01) { scene.environmentIntensity += lamplit * 1.7; } if (k > 0.002) { scene.environmentIntensity += k * 2.6; key.color.lerp(fireworks.tint, k * 0.7); key.intensity += k * 1.5; } }
     post.exposure = atmosphere.exposure * settings.brightness; post.motionBlur = quality.blur ? settings.motionBlur * (driving ? 0.55 : 0) : 0; post.bloom = lerp(0.05, 0.11, night);
     if (stale) applySize(); const t0 = performance.now(); renderer.info.reset(); post.render(scene, camera, dt); if (game.repeat) { for (let i = 1; i < game.repeat; i++) post.render(scene, camera, dt); post.finish(); } game.drawing = performance.now() - t0; game.gpuMs = game.cost.draw = game.drawing / (game.repeat || 1); game.draws = renderer.info.render.calls; game.triangles = renderer.info.render.triangles;
   }
@@ -202,9 +206,9 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
     setWeather(mode, now) { settings.weather = mode; weather.set(mode, now); }, setTraffic(level) { settings.traffic = level; traffic.level = level; },
     resetCar() { effects.clear(); const s = car.surface.s; traffic.makeRoom(s); car.place(s, 1.95); rig.reset(car.motion.yaw); post.cut(); emit('reset'); },
     home() { traffic.clear(); parkAt(START_S); while (world.update(car.motion.z, { ...span(), budget: 4 })); vegetation.rebase(); game.stats = { trip: 0, top: 0, time: 0 }; game.setHour(settings.hour); post.cut(); game.setState('menu'); },
-    goTo(s, lateral = 1.95) { if (game.testing) traffic.restart(); else traffic.clear(); rain.cut(); car.place(s, lateral); rig.reset(car.motion.yaw); world.rebase(car.motion.x, car.motion.z); vegetation.rebase(); landmarks.rebase(); while (world.update(car.motion.z, { ...span(), budget: 4 })); vegetation.update(car.motion.x, car.motion.z, 0, 1, true); post.cut(); },
+    goTo(s, lateral = 1.95) { if (game.testing) traffic.restart(); else traffic.clear(); rain.cut(); car.place(s, lateral); rig.reset(car.motion.yaw); world.rebase(car.motion.x, car.motion.z); vegetation.rebase(); landmarks.rebase(); places.rebase(); while (world.update(car.motion.z, { ...span(), budget: 4 })); vegetation.update(car.motion.x, car.motion.z, 0, 1, true); post.cut(); },
     applySettings() { overlookModel?.setUnits(settings.units === 'mph'); Object.assign(quality, tier(settings.quality)); if (LITE.on !== quality.lite) { LITE.on = quality.lite; scene.traverse(o => { for (const m of [o.material].flat()) if (m) m.needsUpdate = true; }); } governor.reset(); rig.motionScale = settings.cameraMotion; car.transmission = settings.transmission; key.shadow.mapSize.set(quality.shadow, quality.shadow); key.shadow.map?.dispose(); key.shadow.map = null; vegetation.setQuality(quality); trafficShadows(); game.dynamicScale = 1; game.timeFlow = settings.timeFlow; resize(); },
-    rebuild(seed, curves) { buildWorld(seed, curves); parkAt(START_S); world.rebase(car.motion.x, car.motion.z); while (world.update(car.motion.z, { ...span(), budget: 4 })); vegetation.rebase(); landmarks.rebase(); post.cut(); },
+    rebuild(seed, curves) { buildWorld(seed, curves); parkAt(START_S); world.rebase(car.motion.x, car.motion.z); while (world.update(car.motion.z, { ...span(), budget: 4 })); vegetation.rebase(); landmarks.rebase(); places.rebase(); post.cut(); },
     /** The real car as the HUD sees it: from behind and above, at 32 headings, in its current paint. */
     portrait(cell = 128, frames = 32, tilt = 0.66) {
       const cols = 8, rows = frames / cols, w = cell * cols, hgt = cell * rows, span = Math.max(5.7, car.spec.length * 1.16), stage = new THREE.Scene(), eye = new THREE.OrthographicCamera(-span / 2, span / 2, span / 2, -span / 2, 0.1, 60), target = new THREE.WebGLRenderTarget(w, hgt, { type: THREE.FloatType, samples: 4 }), px = new Float32Array(w * hgt * 4), root = model.root, keep = [root.position.clone(), root.quaternion.clone()], hidden = [], lit = [U.uHead.value, U.uTail.value], sun = new THREE.DirectionalLight(0xffffff, 3.2);
@@ -226,7 +230,7 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
     showShot(n) { rig.showShot(n); }, toggleLights() { game.lights = view.lights > 0.5 ? 'off' : 'on'; },
     syncSettings() { game.timeFlow = settings.timeFlow; rig.motionScale = settings.cameraMotion; car.transmission = settings.transmission; },
     capture() { frame(1 / 60); return new Promise(r => canvas.toBlob(r, 'image/png')); },
-    dispose() { disposed = true; cancelAnimationFrame(raf); game.listeners.clear(); world.dispose(); vegetation.dispose(); landmarks.dispose(); key.shadow.map?.dispose(); key.dispose(); cleanup.reverse().forEach(f => f()); renderer.renderLists.dispose(); },
+    dispose() { disposed = true; cancelAnimationFrame(raf); game.listeners.clear(); world.dispose(); vegetation.dispose(); landmarks.dispose(); places.dispose(); fireworks.dispose(); key.shadow.map?.dispose(); key.dispose(); cleanup.reverse().forEach(f => f()); renderer.renderLists.dispose(); },
   });
   return game;
 }

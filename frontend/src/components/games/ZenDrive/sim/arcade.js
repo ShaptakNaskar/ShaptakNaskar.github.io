@@ -20,7 +20,9 @@ export const HANDLING = {
   drift: { minSpeed: 10, grip: 1.95, angle: 0.47, into: 0.22, out: 0.30 },
 };
 
-const LOOSE = { grip: 0.70, top: 0.52, pull: 0.72 }; // what gravel and grass leave you with
+const LOOSE = { grip: 0.74, top: 0.62, pull: 0.80 }; // what gravel and grass leave you with
+
+const PLAIN = { grip: 1, pull: 1, drag: 1 };
 
 /** Every value the car keeps between steps starts here. One left out turns into NaN and quietly breaks a rule. */
 export function createMotion({ x = 0, z = 0, y = 0, yaw = 0 } = {}) {
@@ -48,11 +50,12 @@ export function stepMotion(m, input, tach, surface, dt, transmission = 'automati
   // Work in course + slide angle. Signed speed is negative when backing up.
   let u = backing ? -speed0 : speed0; const dir = u < 0 ? -1 : 1;
   let course = speed0 > 0.6 ? Math.atan2(m.vx * dir, m.vz * dir) : m.yaw, slide = wrap(m.yaw - course); const turn = -m.steer;
-  const dirt = surface.offroad ? 1 : 0, grip = (dirt ? loose.grip : 1) * (1 - clamp((surface.slide || 0) * 2.6, 0, 0.35)), air = !m.grounded;
+  // dirt: how much of the car stands on loose ground, 0 to 1. At 0 every term below is exactly what it is on tarmac.
+  const dirt = surface.dirt ?? (surface.offroad ? 1 : 0), firm = 1 - dirt, soil = surface.soil ?? PLAIN, grip = (1 + (Math.min(1.05, loose.grip * soil.grip) - 1) * dirt) * (1 - clamp((surface.slide || 0) * 2.6, 0, 0.35)), air = !m.grounded;
 
   // How far a slide may borrow the road's own bend: full on the tarmac while
   // roughly following it, fading to nothing off-road or when facing away.
-  const borrow = dirt || backing ? 0 : smoothstep(1.1, 0.6, Math.abs(wrap(course - (surface.heading || 0)))) * smoothstep(9, 5, Math.abs(surface.lateral || 0)) * 0.85, bend = surface.curvature || 0;
+  const borrow = backing ? 0 : firm * smoothstep(1.1, 0.6, Math.abs(wrap(course - (surface.heading || 0)))) * smoothstep(9, 5, Math.abs(surface.lateral || 0)) * 0.85, bend = surface.curvature || 0;
 
   // --- Drift state -----------------------------------------------------------
   // The handbrake alone is a brake. It starts a slide only when a turn is clearly being held, not on a small correction.
@@ -79,8 +82,10 @@ export function stepMotion(m, input, tach, surface, dt, transmission = 'automati
     // Softened limit: gentle inputs are proportional, full lock is all the grip there is.
     pathGoal = turn * tight * limit / Math.hypot(tight, limit); if (hand && speed0 > 3) pathGoal *= 0.8;
     // The nose leads into a corner by a few degrees, then the path follows it.
-    slideGoal = backing ? 0 : turn * (0.030 + 0.045 * dirt) * smoothstep(5, 18, speed0) * (1 + 0.5 * m.brake); stiffness = lerp(14, 8, clamp(Math.abs(slide) * 3, 0, 1)); damping = 1;
+    slideGoal = backing ? 0 : turn * (0.030 + (0.045 + 0.09 * m.throttle) * dirt) * smoothstep(5, 18, speed0) * (1 + 0.5 * m.brake); stiffness = lerp(14, 8, clamp(Math.abs(slide) * 3, 0, 1)); damping = 1;
   }
+  // Loose ground has a say of its own: a car on a slope works its way down it, and two wheels in the grass tug it that way.
+  if (dirt > 0 && !backing && speed0 > 2) pathGoal += clamp(-(surface.cross || 0) * G * 0.30 * dirt / Math.max(speed0, 7), -0.25, 0.25) + (surface.tug || 0) * 0.055 * smoothstep(5, 20, speed0);
   let slideRate = m.yawRate - m.pathRate;
   if (air) { pathGoal = 0; m.pathRate = approach(m.pathRate, 0, 0.05, dt); slideRate = approach(slideRate, 0, 1.2, dt); }
   else { m.pathRate = approach(m.pathRate, pathGoal * dir * dir, m.drift ? 0.13 : 0.055 + 0.035 * dirt, dt); slideRate += (stiffness * stiffness * wrap(slideGoal - slide) - 2 * damping * stiffness * slideRate) * dt; }
@@ -98,11 +103,11 @@ export function stepMotion(m, input, tach, surface, dt, transmission = 'automati
   else m.rpm = approach(m.rpm || tach.idleRPM, clamp(Math.max(revs + spin * m.throttle, slipRevs * m.throttle) * tach.redlineRPM, tach.idleRPM, tach.redlineRPM * 1.03), m.clutch ? 0.07 : 0.045, dt);
 
   // --- Speed -------------------------------------------------------------------------
-  const top = dirt ? H.topSpeed * loose.top : H.topSpeed, pull = H.launch * (dirt ? loose.pull : 1) * Math.max(-0.6, 1 - (speed0 / top) ** 1.55) * (m.shiftTime > 0 ? 0.35 : 1) * lugging * limiter; let a = 0;
-  const push = box ? Math.min(H.launch * (dirt ? loose.pull : 1), box.push(speed0, m.gear, m.throttle) * (dirt && m.throttle ? loose.pull * Math.max(-0.6, 1 - (speed0 / top) ** 1.55) : 1)) * m.engaged - box.resist(speed0) - H.coast * 0.6 * (1 - m.throttle) * smoothstep(0, 1, speed0) * (1 - smoothstep(3, 10, speed0)) : 0;
+  const top = H.topSpeed * (1 + (loose.top - 1) * dirt), looser = loose.pull * soil.pull, pull = H.launch * (1 + (looser - 1) * dirt) * Math.max(-0.6 * firm, 1 - (speed0 / top) ** 1.55) * (m.shiftTime > 0 ? 0.35 : 1) * lugging * limiter; let a = 0;
+  const push = box ? Math.min(H.launch * (1 + (looser - 1) * dirt), box.push(speed0, m.gear, m.throttle) * (dirt && m.throttle ? 1 + (looser * Math.max(0, 1 - (speed0 / (H.topSpeed * loose.top)) ** 1.55) - 1) * dirt : 1)) * m.engaged - box.resist(speed0) - H.coast * 0.6 * (1 - m.throttle) * smoothstep(0, 1, speed0) * (1 - smoothstep(3, 10, speed0)) : 0;
   if (!air) {
-    a = m.reverse ? -m.throttle * 6 * clamp((9 - speed0) / 2, 0, 1) : box ? (dir < 0 ? m.throttle * pull : push) : m.throttle * pull; const drag = (box && !m.reverse && dir > 0 ? 0 : H.coast * (1 - m.throttle) * smoothstep(0, 4, speed0) + 0.0011 * speed0 * speed0 * (1 - m.throttle)) + (dirt && speed0 > top ? (speed0 - top) * 0.7 : 0) + dirt * (1 - m.throttle) * 1.5 * (1.4 - loose.top);
-    const scrub = m.drift ? 0.9 + 3.4 * Math.max(0, Math.abs(slide) - 0.5) + (1 - m.throttle) * 3.2 : Math.abs(m.steer) ** 2 * 0.9 * smoothstep(10, 30, speed0), bite = m.brake * H.brake * (dirt ? 0.62 : 1) * (m.drift ? 0.45 : 1) + (hand ? (m.drift ? 2.6 : 7.5) : 0);
+    a = m.reverse ? -m.throttle * 6 * clamp((9 - speed0) / 2, 0, 1) : box ? (dir < 0 ? m.throttle * pull : push) : m.throttle * pull; const drag = (box && !m.reverse && dir > 0 ? 0 : H.coast * (1 - m.throttle) * smoothstep(0, 4, speed0) + 0.0011 * speed0 * speed0 * (1 - m.throttle)) + (dirt ? dirt * (H.brake * 0.10 * Math.min(1.3, soil.drag) * (1 - Math.exp(-Math.max(0, speed0 - H.topSpeed * loose.top) / 14)) + ((1 - m.throttle) * (1.4 - loose.top) + 0.5 * Math.max(0, soil.drag - 1)) * smoothstep(0, 4, speed0)) : 0); // rolling through it: it wears speed away, and never grabs
+    const scrub = m.drift ? 0.9 + 3.4 * Math.max(0, Math.abs(slide) - 0.5) + (1 - m.throttle) * 3.2 : Math.abs(m.steer) ** 2 * 0.9 * smoothstep(10, 30, speed0), bite = m.brake * H.brake * (1 - 0.38 * dirt) * (m.drift ? 0.45 : 1) + (hand ? (m.drift ? 2.6 : 7.5) : 0);
     if (m.drift && a > 0) a *= 1 - smoothstep(4, 13, speed0 - m.driftFrom); // a slide keeps its speed; it is not a way to gain a lot of it
     a -= dir * (drag + scrub); if (m.kick > 0) { a += 5.5 * m.kick * smoothstep(1, 0.8, share); m.kick = Math.max(0, m.kick - dt * 1.6); }
     a -= G * 0.55 * clamp(surface.grade || 0, -0.5, 0.5) * (speed0 > 0.5 || throttle ? 1 : 0); const hold = bite + (throttle ? 0 : 0.6); const next = u + (a - dir * bite) * dt;

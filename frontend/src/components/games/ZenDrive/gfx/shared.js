@@ -22,6 +22,9 @@ export const ORIGIN_STEP = 1024;
 /** Weak graphics chips get shorter shaders: `#ifdef LITE` in the ground, and no sharp reflections on land. Changing it
  *  needs `needsUpdate` on every material. */
 export const LITE = { on: false };
+/** Two levels of detail share the changeover: each pixel belongs to one or the other, by the same random pattern, and
+ *  the share moves over with distance. Together they always cover everything, so nothing pops and nothing shows through. */
+export const MELT = 'float zdGrain(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}\n';
 const DULL = () => THREE.ShaderChunk.lights_fragment_maps.replace(/radiance \+= getIBLRadiance\([^;]*;/, '');
 export function patch(material, key, p) {
   material.onBeforeCompile = shader => {

@@ -405,3 +405,78 @@ test('weak graphics chips start on Lite, and nobody else does', async () => {
   assert.equal(q('ANGLE (Qualcomm, Adreno (TM) 660, OpenGL ES 3.2)', true), 'low'); assert.equal(q('Apple GPU', true), 'medium'); assert.equal(q('ANGLE (AMD, AMD Ryzen Z1 Extreme (radeonsi phoenix ACO), OpenGL ES 3.2)'), 'high'); assert.equal(q('ANGLE (NVIDIA, NVIDIA GeForce RTX 3060)'), 'high'); assert.equal(q(''), 'high');
   assert.equal(sanitize({ quality: 'lite' }).quality, 'lite');
 });
+
+test('a recorded engine plays cleanly at every speed, never repeats, and is on disk and credited', async () => {
+  const { ENGINE_WORKLET } = await import('./ZenDrive/audio/engineWorklet.js'), { VEHICLES } = await import('./ZenDrive/sim/vehicles.js'), { readFileSync, statSync } = await import('node:fs'), { fileURLToPath } = await import('node:url'), at = f => fileURLToPath(new URL(f, import.meta.url));
+  const names = Object.values(VEHICLES).map(v => v.engine.recording).filter(Boolean); assert.ok(names.length); assert.match(readFileSync(at('./ZenDrive/ui/SettingsDialog.jsx'), 'utf8'), /Honda F20C recorded by Tyler Riddle, CC BY 3\.0/);
+  let Engine; new Function('sampleRate', 'AudioWorkletProcessor', 'registerProcessor', ENGINE_WORKLET)(48000, class { port = {}; }, (n, c) => { Engine = c; });
+  for (const name of names) {
+    const meta = JSON.parse(readFileSync(at(`../../../public/zendrive/engines/${name}.json`), 'utf8')); assert.ok(statSync(at(`../../../public/zendrive/engines/${name}.flac`)).size < 600e3);
+    for (const l of meta.levels) { assert.ok(l.at + l.len <= meta.length); assert.ok(l.joints.length > 8); for (const [from, to] of l.joints) for (const [t] of to) { const beats = (t - from) / l.beat; assert.ok(Math.abs(beats - Math.round(beats)) < 0.06, 'a jump lands on the beat'); } }
+    // stand-in sound: a tone on the beat, so that any fault in the player itself shows
+    const samples = new Float32Array(meta.length); for (const l of meta.levels) for (let i = 0; i < l.len; i++) samples[l.at + i] = 0.2 * Math.sin(2 * Math.PI * (i - l.first) / l.beat);
+    const e = new Engine(); e.port.onmessage({ data: { samples, scale: 1, levels: meta.levels } }); let jumps = 0, places = new Set();
+    for (let b = 0; b < 6000; b++) {
+      const L = new Float32Array(128), R = new Float32Array(128), rpm = 700 + 3300 * (1 + Math.sin(b / 700)); e.process([], [[L, R]], { rpm: [rpm], load: [0.8], cabin: [0], cyl: [4], size: [0.72], rough: [0.42], whine: [0.4] });
+      for (const x of L) assert.ok(Math.abs(x) < 3, `sound out of range at ${Math.round(rpm)} rpm`); for (const v of e.rec.lv) if (v.t === 0 || (v.t > 0 && v.t < 0.1)) { jumps++; places.add(Math.round(v.p / 2000)); }
+    }
+    assert.ok(jumps > 20 && places.size > 8, `it keeps moving about: ${jumps} jumps to ${places.size} places`);
+    e.port.onmessage({ data: null }); const L = new Float32Array(128); e.process([], [[L, L]], { rpm: [3000], load: [0.5], cabin: [0], cyl: [8], size: [1.5], rough: [0.7], whine: [0] }); assert.ok(L.every(Number.isFinite), 'and goes back to the synthesised engine');
+  }
+});
+
+test('a wheel modelled at an angle is straightened, and a stray part leaves the wheel', async () => {
+  const { turnedBy, straighten, splitWheel } = await import('./ZenDrive/gfx/wheelFix.js'), THREE = await import('three');
+  const wheel = (x, z, deg) => { const g = new THREE.CylinderGeometry(0.26, 0.26, 0.16, 24).rotateZ(Math.PI / 2).rotateY(deg * Math.PI / 180).translate(x, 0.26, z); return g; }, wide = (g, z) => { const p = g.attributes.position; let lo = 9, hi = -9; for (let i = 0; i < p.count; i++) if (Math.abs(p.getZ(i) - z) < 0.4) { lo = Math.min(lo, p.getX(i)); hi = Math.max(hi, p.getX(i)); } return hi - lo; };
+  for (const deg of [-22, -16, 18, 0]) { const g = wheel(0.6, 1.2, deg), n = g.attributes.position.count, hub = new THREE.BufferAttribute(new Float32Array(n * 2).map((_, i) => i % 2 ? 1.2 : 0.26), 2); straighten(g.attributes.position, g.attributes.normal, hub); assert.ok(wide(g, 1.2) < 0.17, `${deg} degrees leaves ${wide(g, 1.2)}`); }
+  assert.equal(turnedBy([[0.08, 0.2], [-0.08, 0.2], [0.08, -0.2], [-0.08, -0.2]]), 0);
+  const p = new THREE.Float32BufferAttribute([0, 0, 0.2, 0, 0.2, 0, 0, 0, -0.2, 0, 0.3, -0.5, 0, 0.32, -0.5, 0, 0.3, -0.52], 3), { wheel: a, stray } = splitWheel(p, new THREE.BufferAttribute(new Uint16Array([0, 1, 2, 3, 4, 5]), 1), 0.3); assert.deepEqual([a, stray], [[0, 1, 2], [3, 4, 5]]);
+});
+
+// A flat plate that can turn from tarmac to grass under the car.
+const plate = (vehicle, state) => { const road = createRoad({ seed: 21 }), c = createCar({ road, terrain: { height: () => 10, surface: (x, z, o = {}) => { const lateral = state.lateral?.(x, z) ?? (state.off ? -14 : 0); return Object.assign(o, { height: 10, s: z, lateral, heading: 0, curvature: 0, offroad: Math.abs(lateral) > HALF_WIDTH + 0.5, gravel: 0 }); }, hasRail: () => false }, hasRail: () => false, vehicle }); c.place(5200, 0); return c; };
+const roll = (c, kmh) => Object.assign(c.motion, { yaw: 0, vx: 0, vz: kmh / 3.6, speed: kmh / 3.6, gear: 4 });
+
+test('leaving the road never slows a car like its brakes do, and nothing about tarmac has changed', async () => {
+  const { VEHICLES } = await import('./ZenDrive/sim/vehicles.js'), { stepMotion, createMotion } = await import('./ZenDrive/sim/arcade.js');
+  for (const id of Object.keys(VEHICLES)) for (const kmh of [60, 120, 180]) for (const throttle of [0, 1]) {
+    const slow = off => { const state = { off: false }, c = plate(id, state); roll(c, kmh); state.off = off; for (let i = 0; i < 20; i++) c.update(1 / 60, { throttle, brake: 0, steer: 0 }); let worst = 0; for (let i = 0; i < 60; i++) { const v = c.motion.speed; for (let k = 0; k < 6; k++) c.update(1 / 60, { throttle, brake: 0, steer: 0 }); worst = Math.max(worst, (v - c.motion.speed) * 10); } return worst; };
+    const extra = slow(true) - slow(false); assert.ok(extra < VEHICLES[id].handling.brake / 2, `${id} at ${kmh}: the ground alone takes ${extra.toFixed(1)}`);
+  }
+  // On tarmac the new terms must vanish to the last bit: the same drive with and without any mention of soil.
+  for (const v of Object.values(VEHICLES)) { const run = surface => { const m = createMotion({ y: 0.02 }); let sum = 0; for (let i = 0; i < 2400; i++) { stepMotion(m, { throttle: i % 900 < 700 ? 1 : 0, brake: i % 900 > 800 ? 1 : 0, steer: Math.sin(i / 170) * 0.7, handbrake: i % 700 > 650 }, { idleRPM: 800, redlineRPM: 7200 }, { height: 0, ...surface }, 1 / 120, 'automatic', v.handling, v.dirt); sum += m.x * 3 + m.z + m.yaw + m.rpm; } return sum; }; assert.equal(run({ dirt: 0, soil: { grip: 0.8, pull: 0.8, drag: 2 }, tug: 0, cross: 0.4 }), run({})); }
+});
+
+test('off the road the wheels feel the ground one by one, the body works and the camera stays calm', async () => {
+  const { VEHICLES } = await import('./ZenDrive/sim/vehicles.js'), { HALF_WIDTH } = await import('./ZenDrive/sim/road.js'), { soilAt } = await import('./ZenDrive/sim/ground.js'), rms = a => Math.sqrt(a.reduce((s, x) => s + x * x, 0) / a.length);
+  let last = 0; for (let d = HALF_WIDTH - 0.2; d < HALF_WIDTH + 4; d += 0.05) { const q = soilAt(-d, 12, 0, false); assert.ok(q.off >= last && q.off - last < 0.12, 'no step at the edge'); last = q.off; } assert.equal(soilAt(0, 12, 1, false).off, 0); assert.ok(soilAt(12, 1, 0, false).sand > 0.9 && soilAt(-12, 12, 1, false).mud > 0.9);
+  { const state = { off: false, lateral: x => HALF_WIDTH + 0.35 - x + x0 }, x0 = 0; const c = plate('tiara', state); c.motion.x = 0; roll(c, 100); const seen = []; for (let i = 0; i < 30; i++) { c.update(1 / 60, { throttle: 0.5, brake: 0, steer: 0 }); seen.push(c.surface.dirt); } assert.ok(seen.some(d => d > 0.1 && d < 0.9), 'half on, half off is a real state'); }
+  const move = {}; for (const id of Object.keys(VEHICLES)) {
+    const state = { off: true }, c = plate(id, state), J = [], P = [], calm = []; for (let i = 0; i < 60; i++) c.update(1 / 60, { throttle: 0, brake: 0, steer: 0 }); assert.ok(Math.abs(c.pose.jolt) < 0.03, 'a parked car does not fidget'); roll(c, 80);
+    for (let i = 0; i < 480; i++) { c.update(1 / 60, { throttle: 0.6, brake: 0, steer: 0 }); if (i > 60) { J.push(c.pose.jolt * 100); P.push(c.pose.joltPitch * 57.3); calm.push(c.pose.pitch * 57.3); } assert.ok(Math.abs(c.pose.jolt) <= 0.086 && Math.abs(c.pose.joltRoll) <= 0.091); }
+    move[id] = rms(J); assert.ok(rms(J) > 0.25, `${id} moves: ${rms(J)}`); let jump = 0; for (let i = 1; i < calm.length; i++) jump = Math.max(jump, Math.abs(calm[i] - calm[i - 1])); assert.ok(jump < 0.25, `what the camera follows stays smooth: ${jump}`);
+    state.off = false; for (let i = 0; i < 240; i++) c.update(1 / 60, { throttle: 0.3, brake: 0, steer: 0 }); assert.ok(Math.abs(c.pose.jolt) < 1e-3 && Math.abs(c.pose.joltPitch) < 1e-3, 'and it all dies away on the road');
+  }
+  assert.ok(move.lasley > move.bus * 1.5, 'light cars skip where heavy ones wallow');
+});
+
+test('a landing is felt: the body goes on down, once, and nothing breaks', () => {
+  const state = { off: true }, c = plate('bokaroo', state); roll(c, 90); c.motion.y = 12.5; let landed = 0, low = 0; for (let i = 0; i < 240; i++) { c.update(1 / 60, { throttle: 0.5, brake: 0, steer: 0 }); if (c.landing > 0) landed++; low = Math.min(low, c.pose.jolt); } assert.equal(landed, 1); assert.ok(low < -0.03, `sinks ${low}`); assert.ok(c.motion.grounded && Math.abs(c.motion.y - 10) < 0.2);
+});
+
+test('traffic steers over and back like a driver, never in a snap', async () => {
+  const { createTraffic } = await import('./ZenDrive/sim/traffic.js'); let moved = 0;
+  for (const seed of [1, 4, 9]) { const road = createRoad({ seed: 21, curves: 'easy' }), t = createTraffic({ road, seed, level: 'busy' }), last = new Map(); let s = 4000;
+    for (let i = 0; i < 3600; i++) { s += 28 / 60; t.update(1 / 60, { s, lateral: i % 900 < 450 ? -0.6 : 1.95, v: 28 }); for (const c of t.cars) { const a = c.yaw - road.at(c.s, {}).heading - (c.dir < 0 ? Math.PI : 0), p = last.get(c.id); if (p !== undefined) assert.ok(Math.abs(a - p) * 57.3 < 1.2, `${c.type} turned ${((a - p) * 57.3).toFixed(1)} degrees in one frame`); last.set(c.id, a); moved = Math.max(moved, Math.abs(c.d - c.dir * 1.95)); } } }
+  assert.ok(moved > 0.5, 'and they do still make room');
+});
+
+test('the pier can be driven end to end on every road, and its railings hold', () => {
+  for (const [seed, curves] of [[21, 'easy'], [21, 'normal'], [21, 'windy'], [5, 'normal']]) {
+    const road = createRoad({ seed, curves }), t = createTerrain(road, seed), P = t.pier, name = `${seed} ${curves}`; assert.ok(P.s >= 3400 && P.s <= 5000 && !t.hasRail(P.s), name);
+    for (let u = 16; u < P.isle - 60; u += 4) for (const v of [-5, 0, 5]) { const w = P.world(u, v), o = t.surface(w.x, w.z, {}); assert.ok(o.offroad === false && Math.abs(o.height - P.deck(u, v)) < 0.02, `${name}: planks at ${u}`); assert.ok(t.height(w.x, w.z) < o.height - 0.15, `${name}: rock through the planks at ${u}`); }
+    const c = createCar({ road, terrain: t, hasRail: t.hasRail, solids: (x, z) => P.solids(x, z, 14, []) }); c.place(P.s - 1, 1.95); const line = []; for (let u = 0; u <= P.isle - 52; u += 6) line.push([u, 0]); let k = 0, time = 0, hits = 0;
+    while (k < line.length && time < 90) { const m = c.motion, q = P.local(m.x, m.z, {}); while (k < line.length && Math.hypot(line[k][0] - q.u, line[k][1] - q.v) < 9) k++; if (k >= line.length) break; const w = P.world(...line[k]), a = Math.atan2(w.x - m.x, w.z - m.z) - m.yaw, e = Math.atan2(Math.sin(a), Math.cos(a)); c.update(1 / 60, { throttle: m.speed < (Math.abs(e) > 0.4 ? 7 : 18) ? 0.8 : 0, brake: 0, steer: Math.max(-1, Math.min(1, -e * 2.5)) }); time += 1 / 60; if (c.impact > 0.5) hits++; } assert.ok(k >= line.length && !hits, `${name}: reached ${k} of ${line.length}, ${hits} hits`);
+    for (let i = 0; i < 12; i++) { const u = 40 + i * (P.isle - 130) / 12, a = i * 2.4, w = P.world(u, 0); Object.assign(c.motion, { x: w.x, z: w.z, y: P.deckAt(u) + 0.05, vy: 0, yaw: a, vx: Math.sin(a) * 30, vz: Math.cos(a) * 30, speed: 30 }); for (let j = 0; j < 180; j++) c.update(1 / 60, { throttle: 1, brake: 0, steer: Math.sin(j / 30) }); assert.ok(c.motion.y > 2, `${name}: went through a railing near ${u.toFixed(0)}`); }
+  }
+});

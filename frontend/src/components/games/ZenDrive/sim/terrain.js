@@ -2,6 +2,7 @@
 // the road on a shelf, cliffs, coves and sea stacks on the right.
 import { clamp, createNoise, hash2, lerp, smoothstep } from './noise.js';
 import { HALF_WIDTH } from './road.js';
+import { createPier } from './places.js';
 
 export const SEA_LEVEL = 0;
 const STACK_CELL = 120;
@@ -50,10 +51,13 @@ export function createTerrain(road, seed = 1) {
     return Math.max(18 + 38 * n * n + 6 * noise(z / 70, 9.1) + 60 * cove, 17 + pullAmount * 17);
   }
 
+  const pier = createPier({ road, shoreline, noise }), stand = {};
+
   /** A lighthouse stands on its own rock offshore every 6.4 km or so. */
   function lighthouse(n) {
     let l = lights.get(n);
     if (!l) {
+      if (n === 0) { l = { ...pier.centre, s: pier.s, y: 11.5, isle: true }; lights.set(n, l); return l; } // this one has the island
       const at = START_S + 760 + n * 6400, f = road.at(at, {}), off = 215 + 60 * hash2(n, 9, seed);
       l = { x: f.x - Math.cos(f.heading) * off, z: f.z + Math.sin(f.heading) * off, s: at, y: 15 }; lights.set(n, l);
     }
@@ -61,9 +65,10 @@ export function createTerrain(road, seed = 1) {
   }
 
   function stacks(x, z) {
+    if (pier.waters(x, z)) return -100;
     const n = Math.max(0, Math.round((road.sAtZ(z) - START_S - 760) / 6400)), light = lighthouse(n);
     const ld = Math.hypot(x - light.x, z - light.z);
-    if (ld < 90) return lerp(-14, light.y + (ld < 11 ? 0 : 2.2 * noise(x / 9, z / 9) * smoothstep(11, 20, ld)), 1 - smoothstep(20, 50, ld * (1 + 0.22 * noise(x / 15, z / 15))));
+    if (ld < 90 && !light.isle) return lerp(-14, light.y + (ld < 11 ? 0 : 2.2 * noise(x / 9, z / 9) * smoothstep(11, 20, ld)), 1 - smoothstep(20, 50, ld * (1 + 0.22 * noise(x / 15, z / 15))));
     // While scouting, other stops are ignored: asking for them would scout those too, for ever.
     const nearView = scouting ? 1e9 : Math.abs(z - road.at(viewpoint(Math.max(0, Math.round((road.sAtZ(z) - START_S) / 4200))).s, stackFrame).z);
     if (nearView < 210) return -100; // keep the view from the pull-offs open
@@ -107,7 +112,10 @@ export function createTerrain(road, seed = 1) {
   }
 
   /** Ground height. `lod` skips the exact road projection for distant columns. */
-  function height(x, z, info) {
+  function height(x, z, info) { return pier.carve(x, z, coast(x, z, info)); }
+  /** The same, but standing on whatever has been built there: for cameras. */
+  function top(x, z) { const h = height(x, z), p = pier.at(x, z, stand); return p ? Math.max(h, p.height) : h; }
+  function coast(x, z, info) {
     const s = road.sAtZ(z);
     road.at(s, zFrame);
     const p = pulloff(s);
@@ -132,7 +140,9 @@ export function createTerrain(road, seed = 1) {
     road.project(x, z, pull);
     const d = pull.lateral, a = Math.abs(d);
     out.lateral = d; out.s = pull.s; out.heading = pull.heading; out.curvature = pull.curvature;
-    out.gravel = 0;
+    out.gravel = 0; out.part = null;
+    if (d > HALF_WIDTH - 0.2 && pier.at(x, z, stand)) { // onto the ramp: a seam no wheel can feel
+      const k = smoothstep(HALF_WIDTH - 0.2, HALF_WIDTH + 1.4, a); out.height = lerp(pull.y + pull.bank * Math.min(d, HALF_WIDTH), stand.height, k); out.offroad = stand.offroad; out.part = stand.part; return out; }
     if (a <= HALF_WIDTH) { out.height = pull.y + pull.bank * d; out.offroad = false; return out; }
     const paved = pull.y + pull.bank * clamp(d, -HALF_WIDTH, HALF_WIDTH);
     const p = pulloff(pull.s);
@@ -152,6 +162,7 @@ export function createTerrain(road, seed = 1) {
   const railCache = new Map();
   /** Guard rail wherever the sea-side verge ends in a drop. 16 m sections. */
   function hasRail(s) {
+    if (pier.mouth(s)) return false;
     const i = Math.floor(s / 16);
     let r = railCache.get(i);
     if (r === undefined) {
@@ -161,7 +172,7 @@ export function createTerrain(road, seed = 1) {
     return r;
   }
 
-  return { outlook, hasRail, lighthouse, height, surface, pulloff, viewpoint, shoreline, dropOnSeaSide, noise, fbm };
+  return { pier, top, outlook, hasRail, lighthouse, height, surface, pulloff, viewpoint, shoreline, dropOnSeaSide, noise, fbm };
 }
 
 export const START_S = 2400;

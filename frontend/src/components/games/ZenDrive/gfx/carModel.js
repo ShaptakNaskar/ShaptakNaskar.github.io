@@ -100,7 +100,7 @@ export function createCarModel(assets) {
   function update(car, dt, view) {
     const p = car.pose, m = car.motion, k = 1 - Math.exp(-dt * 7); M.paint1.color.lerp(target.a, k); M.paint2.color.lerp(target.b, k); M.trim.color.lerp(target.t, k);
     root.position.set(view.x, view.y, view.z); root.quaternion.setFromEuler(eul.set(p.groundPitch, p.yaw, p.groundRoll)); // sit on the ground plane
-    body.rotation.set(p.pitch, 0, p.roll); body.position.y = p.heave;
+    body.rotation.set(p.pitch + (p.joltPitch ?? 0), 0, p.roll + (p.joltRoll ?? 0)); body.position.y = p.heave + (p.jolt ?? 0);
     wheels.forEach((w, i) => { w.hub.position.y = w.y - 0.004 + car.wheels[i].travel; w.hub.rotation.y = w.front ? m.wheelAngle : 0; w.spin.rotation.x = car.wheels[i].spin; });
     steer.quaternion.setFromAxisAngle(YOKE, -m.steer * 1.15); boss.rotation.y = -m.steer * 1.15;
     lamp.head = damp(lamp.head, view.lights, 9, dt); lamp.tail = damp(lamp.tail, car.braking ? 1 : 0, car.braking ? 40 : 14, dt);

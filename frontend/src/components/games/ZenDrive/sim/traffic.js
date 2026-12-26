@@ -1,7 +1,7 @@
 // Other people on the road. They keep right, leave gaps, slow for bends, brake
 // for whoever is ahead, and get out of trouble the way people do. Positions are
 // kept along the road, so nobody ever needs to search the world for it.
-import { clamp, damp, mulberry32, smoothstep } from './noise.js';
+import { clamp, damp, lerp, mulberry32, smoothstep } from './noise.js';
 import { LANE } from './road.js';
 
 export const MODELS = { // length, half width, mass (t), preferred speed km/h, share of the road
@@ -18,7 +18,7 @@ export function createTraffic({ road, seed = 1, level = 'normal' }) {
 
   function spawn(s, dir) {
     const type = pick(), [length, half, mass, pace] = MODELS[type], cruise = pace / 3.6 * (0.88 + random() * 0.24);
-    cars.push({ id: nextId++, type, length, half, mass, dir, s, d: dir * LANE, cruise, v: cruise * 0.95, tint: random(), braking: 0, lights: 0, spin: random() * 6, wobble: random() * 6, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, push: 0, pushV: 0, turn: 0, turnV: 0, stunned: 0, passed: false, honked: 0, hazard: 0 });
+    cars.push({ id: nextId++, type, length, half, mass, dir, s, d: dir * LANE, cruise, v: cruise * 0.95, tint: random(), braking: 0, lights: 0, spin: random() * 6, wobble: random() * 6, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, push: 0, pushV: 0, turn: 0, turnV: 0, stunned: 0, base: dir * LANE, baseV: 0, wary: 0, urge: 0, aim: 0, acc: 0, nose: 0, passed: false, honked: 0, hazard: 0 });
   }
   /** Fill or top up around arc length s, always out of the player's sight unless `anywhere`. */
   function populate(s, v, anywhere) {
@@ -36,15 +36,20 @@ export function createTraffic({ road, seed = 1, level = 'normal' }) {
       for (const o of cars) if (o !== c && o.dir === c.dir) { const ahead = (o.s - c.s) * c.dir - (o.length + c.length) / 2; if (ahead > -2 && ahead < gap) { gap = ahead; lead = o.v; } }
       const inLane = Math.abs(player.lateral - c.d) < c.half + 1.25, pAhead = (player.s - c.s) * c.dir - (4.4 + c.length) / 2; if (inLane && pAhead > -1 && pAhead < gap && pAhead < 160) { gap = pAhead; lead = player.v * c.dir; }
       // Intelligent-driver model: smooth following without shunts.
-      const closing = c.v - lead, safe = 2.6 + c.v * 1.25 + Math.max(0, c.v * closing / (2 * Math.sqrt(1.7 * 3.2))); let a = 1.7 * (1 - (c.v / Math.max(want, 1)) ** 4 - (safe / Math.max(gap, 0.6)) ** 2); a = clamp(a, -8.5, 1.7);
-      if (c.stunned > 0) { c.stunned -= dt; a = -5; c.hazard = 1; } else c.hazard = Math.max(0, c.hazard - dt * 0.12);
+      const closing = c.v - lead, safe = 2.6 + c.v * 1.25 + Math.max(0, c.v * closing / (2 * Math.sqrt(1.7 * 3.2))); let a = 1.7 * (1 - (c.v / Math.max(want, 1)) ** 4 - (safe / Math.max(gap, 0.6)) ** 2); a = clamp(a, -8.5, 1.7); // the pedals take a moment: hard braking comes quickly, pulling away again does not
+      if (c.stunned > 0) { c.stunned -= dt; a = -5; c.hazard = 1; } else { c.hazard = Math.max(0, c.hazard - dt * 0.12); c.acc += clamp(a - c.acc, -26 * dt, 3.2 * dt); if (a < c.acc) c.acc = damp(c.acc, a, 9, dt); a = c.acc; }
       c.v = Math.max(0, c.v + a * dt); c.braking = damp(c.braking, a < -0.9 ? 1 : 0, 12, dt); c.s += c.v * c.dir * dt; c.spin += c.v / 0.31 * dt;
       // Oncoming and the player is on their side: horn, lights, and squeeze to the verge.
       const threat = c.dir < 0 && pAhead > 0 && pAhead < 30 + (player.v + c.v) * 1.5 && player.lateral < 0.4 && player.v > 4, crowd = c.dir > 0 && Math.abs(player.s - c.s) < 6 && Math.abs(player.lateral - c.d) < c.half + 1.6; c.honked = Math.max(0, c.honked - dt);
-      if (threat && !c.honked && random() < dt * 5) { c.honked = 5; state.honk = { car: c, long: true }; } const lane = c.dir * LANE + (threat ? -0.95 * smoothstep(70, 25, pAhead) : crowd ? Math.sign(c.d - player.lateral) * 0.5 : 0) + 0.10 * Math.sin(c.wobble + c.s * 0.012);
-      c.push += c.pushV * dt; c.pushV *= Math.exp(-2.6 * dt); c.turn += c.turnV * dt; c.turnV *= Math.exp(-2.8 * dt); if (c.stunned <= 0) { c.push = damp(c.push, 0, 0.9, dt); c.turn = damp(c.turn, 0, 1.5, dt); } const before = c.d; c.d = damp(c.d - c.pushOld || c.d, lane, 1.4, dt) + c.push; c.pushOld = c.push;
-      // Pose on the road surface.
-      road.at(Math.max(0, c.s), f); const cos = Math.cos(f.heading), sin = Math.sin(f.heading); c.x = f.x - cos * c.d; c.z = f.z + sin * c.d; c.y = f.y + f.bank * clamp(c.d, -4.7, 4.7); const steer = c.v > 1 ? clamp((c.d - before) / dt / c.v, -0.2, 0.2) : 0; c.yaw = f.heading + (c.dir < 0 ? Math.PI : 0) - steer * c.dir + c.turn; c.pitch = damp(c.pitch, Math.atan(-f.grade * c.dir) + clamp(-a, -3, 6) * 0.004, 7, dt); c.roll = damp(c.roll, -f.bank * c.dir + clamp(c.v * c.v * f.curvature * c.dir, -5, 5) * -0.007, 6, dt);
+      if (threat && !c.honked && random() < dt * 5) { c.honked = 5; state.honk = { car: c, long: true }; } 
+      // Moving over and back is steering, so it has to start and end gently. `wary` keeps the driver over for a moment
+      // after the danger has passed; `urge` is how far over they mean to be; the car then swings there like a real one.
+      c.wary = threat || crowd ? 0.7 : Math.max(0, c.wary - dt); const over = threat ? -0.95 * smoothstep(70, 25, pAhead) : crowd ? Math.sign(c.d - player.lateral) * 0.5 : c.wary ? c.aim : 0; c.aim = over;
+      c.urge = damp(c.urge, over, Math.abs(over) > Math.abs(c.urge) ? 4.5 : 1.5, dt); const lane = c.dir * LANE + c.urge + 0.10 * Math.sin(c.wobble + c.s * 0.012), pace = Math.min(1, c.v / 6), quick = lerp(1.7, 3.4, smoothstep(0.1, 0.7, Math.abs(c.urge)) * (threat ? 1 : 0)) * pace;
+      c.push += c.pushV * dt; c.pushV *= Math.exp(-2.6 * dt); c.turn += c.turnV * dt; c.turnV *= Math.exp(-2.8 * dt); if (c.stunned <= 0) { c.recover = Math.min(1, (c.recover ?? 1) + dt * 0.8); c.push = damp(c.push, 0, 0.9 * c.recover, dt); c.turn = damp(c.turn, 0, 1.5 * c.recover, dt); } else c.recover = 0;
+      const pull = (lane - c.base) * quick * quick - 2 * quick * c.baseV; c.baseV += pull * dt; if (c.v < 0.05) c.baseV = 0; c.base += c.baseV * dt; c.d = c.base + c.push;
+      // Pose on the road surface. A car that stops while moving over stays at that angle.
+      road.at(Math.max(0, c.s), f); const cos = Math.cos(f.heading), sin = Math.sin(f.heading); c.x = f.x - cos * c.d; c.z = f.z + sin * c.d; c.y = f.y + f.bank * clamp(c.d, -4.7, 4.7); if (c.v > 0.6) c.nose = damp(c.nose, clamp(c.baseV / Math.max(c.v, 5), -0.16, 0.16), 8, dt); const steer = c.nose; c.yaw = f.heading + (c.dir < 0 ? Math.PI : 0) - steer * c.dir + c.turn; c.pitch = damp(c.pitch, Math.atan(-f.grade * c.dir) + clamp(-a, -3, 6) * 0.004, 7, dt); c.roll = damp(c.roll, -f.bank * c.dir + clamp(c.v * c.v * f.curvature * c.dir + pull * c.dir, -5, 5) * -0.007, 6, dt);
       const beside = Math.abs(c.s - player.s) < 2.5, room = Math.abs(player.lateral - c.d) - c.half - 1.05; if (beside && !c.passed) { c.passed = true; if (room < 1.0 && room > -0.1 && Math.abs(player.v - c.v * c.dir) > 14) state.nearMiss = { car: c, room }; } if (Math.abs(c.s - player.s) > 30) c.passed = false;
     }
     return state;

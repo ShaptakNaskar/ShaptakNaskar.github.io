@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { COMMON, SAFE_STEP, U, origin } from './shared.js';
 import { smoothstep } from '../sim/noise.js';
 
-const PUFFS = 110, MARKS = 900;
+const PUFFS = 110, CLODS = 190, MARKS = 900;
 export function createEffects({ groundAt }) {
   const group = new THREE.Group(); group.name = 'effects';
   // Smoke: soft billboards that swell, drift downwind and take the scene's light.
@@ -15,6 +15,13 @@ export function createEffects({ groundAt }) {
   const smoke = new THREE.Mesh(q, smokeMat); smoke.frustumCulled = false; smoke.renderOrder = 965; group.add(smoke);
   const puffs = Array.from({ length: PUFFS }, () => ({ life: 1, span: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, size: 0, grow: 0, dust: 0, seed: 0, alpha: 0 })); let nextPuff = 0, owed = 0;
 
+  // Clods: hard, uneven lumps of soil and torn tufts of grass. Solid, and marked sharp (alpha is how much the motion
+  // blur may smear a pixel), or they would vanish into the streaking ground.
+  const cq = new THREE.InstancedBufferGeometry(); cq.setAttribute('position', q.attributes.position); cq.setIndex(q.index); const cAt = new THREE.InstancedBufferAttribute(new Float32Array(CLODS * 4), 4).setUsage(THREE.DynamicDrawUsage), cLook = new THREE.InstancedBufferAttribute(new Float32Array(CLODS * 2), 2).setUsage(THREE.DynamicDrawUsage); cq.setAttribute('aAt', cAt); cq.setAttribute('aLook', cLook); cq.instanceCount = 0;
+  const clodMat = new THREE.ShaderMaterial({ uniforms: { ...U }, vertexShader: 'attribute vec4 aAt;attribute vec2 aLook;varying vec2 vU;varying float vS;void main(){vU=position.xy;vS=aLook.x;vec4 c=viewMatrix*vec4(aAt.xyz,1.);float s=sin(aLook.y),k=cos(aLook.y);c.xy+=mat2(k,s,-s,k)*position.xy*aAt.w*clamp((-c.z-1.1)/1.2,0.,1.);gl_Position=projectionMatrix*c;}', // none may fly into the lens
+    fragmentShader: `${COMMON}varying vec2 vU;varying float vS;void main(){float tuft=step(.66,vS);vec2 q=vU*mix(vec2(1.),vec2(3.2,1.),tuft);vec4 n=texture2D(uNoise,vU*.31+vS*11.);if(length(q)+(n.g-.5)*mix(.62,1.1,tuft)>.74)discard;vec3 soil=mix(vec3(.027,.019,.0125),vec3(.032,.052,.014),tuft)*(.45+1.1*n.r);gl_FragColor=vec4(soil*(uAmbient*.7+uKeyColor*(.16+.16*max(vU.y,0.))),.15);}` });
+  const clodMesh = new THREE.Mesh(cq, clodMat); clodMesh.frustumCulled = false; clodMesh.visible = false; clodMesh.name = 'clods'; group.add(clodMesh); const lumps = Array.from({ length: CLODS }, () => ({ left: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, floor: 0, size: 0, seed: 0, turn: 0, spin: 0 })); let nextClod = 0, clods = 0;
+
   // Rubber: a ring buffer of road-hugging quads, two rear tyres.
   const pos = new THREE.BufferAttribute(new Float32Array(MARKS * 4 * 3), 3).setUsage(THREE.DynamicDrawUsage), dark = new THREE.BufferAttribute(new Float32Array(MARKS * 4), 1).setUsage(THREE.DynamicDrawUsage), ix = new Uint32Array(MARKS * 6), mg = new THREE.BufferGeometry();
   for (let i = 0; i < MARKS; i++) ix.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 1, i * 4 + 3, i * 4 + 2], i * 6); mg.setAttribute('position', pos); mg.setAttribute('aDark', dark); mg.setIndex(new THREE.BufferAttribute(ix, 1));
@@ -22,17 +29,23 @@ export function createEffects({ groundAt }) {
   const marks = new THREE.Mesh(mg, markMat); marks.frustumCulled = false; marks.renderOrder = 4; group.add(marks); let head = 0, ox = origin.x, oz = origin.z; const trail = [null, null];
 
   function update(dt, car) {
-    const CAR = car.spec, m = car.motion, s = Math.sin(m.yaw), c = Math.cos(m.yaw), off = car.surface.offroad || car.surface.gravel ? 1 : 0, heat = m.grounded ? smoothstep(1.02, 1.5, m.skid) * smoothstep(3, 9, m.speed + (m.throttle > 0.9 ? 4 : 0)) : 0, dust = off && m.grounded ? smoothstep(5, 22, m.speed) * 0.6 : 0;
-    if (origin.x !== ox || origin.z !== oz) { const dx = ox - origin.x, dz = oz - origin.z; for (let i = 0; i < MARKS * 4; i++) { pos.array[i * 3] += dx; pos.array[i * 3 + 2] += dz; } for (const p of puffs) { p.x += dx; p.z += dz; } trail[0] = trail[1] = null; ox = origin.x; oz = origin.z; pos.clearUpdateRanges(); pos.needsUpdate = true; }
+    const CAR = car.spec, m = car.motion, s = Math.sin(m.yaw), c = Math.cos(m.yaw), off = car.surface.offroad || car.surface.gravel ? 1 : 0, heat = m.grounded ? smoothstep(1.02, 1.5, m.skid) * smoothstep(3, 9, m.speed + (m.throttle > 0.9 ? 4 : 0)) : 0, soil = car.surface.soil, dirt = m.grounded ? car.surface.dirt ?? off : 0, dust = off && m.grounded ? smoothstep(5, 22, m.speed) * (dirt ? 0.25 + 0.6 * soil.dust * dirt : 0.6) : 0, dig = dirt * smoothstep(2, 9, m.speed) * Math.min(1, 0.25 * m.throttle + (m.drift ? 0.9 : 0) + Math.abs(m.slip) * 1.6 + m.brake * 0.5);
+    if (origin.x !== ox || origin.z !== oz) { const dx = ox - origin.x, dz = oz - origin.z; for (let i = 0; i < MARKS * 4; i++) { pos.array[i * 3] += dx; pos.array[i * 3 + 2] += dz; } for (const p of puffs) { p.x += dx; p.z += dz; } for (const p of lumps) { p.x += dx; p.z += dz; } trail[0] = trail[1] = null; ox = origin.x; oz = origin.z; pos.clearUpdateRanges(); pos.needsUpdate = true; }
     const wheels = [1, -1].map(k => ({ x: m.x - s * CAR.rear + c * CAR.halfTrack * k - ox, z: m.z - c * CAR.rear - s * CAR.halfTrack * k - oz }));
     owed += dt * Math.max(heat * 46, dust * 30); let guard = 0;
     while (owed > 1 && guard++ < 8) { owed -= 1; const w = wheels[nextPuff % 2], p = puffs[nextPuff]; nextPuff = (nextPuff + 1) % PUFFS; const r = Math.random; Object.assign(p, { life: 0, span: 0.7 + r() * 0.7, x: w.x + (r() - 0.5) * 0.3, y: groundAt(w.x, w.z) + 0.18, z: w.z + (r() - 0.5) * 0.3, vx: m.vx * 0.16 + (r() - 0.5) * 1.1, vy: 0.5 + r() * 0.7, vz: m.vz * 0.16 + (r() - 0.5) * 1.1, size: 0.28, grow: off ? 2.0 : 1.7, dust: off, seed: r(), alpha: off ? 0.20 : 0.10 + 0.22 * heat }); }
+    // Thrown up and back by whatever the driven wheels are digging out, and from all four when it lands.
+    clods += dt * dig * 110; if (car.landing > 1.5 && dirt > 0.3) clods += Math.min(45, car.landing * 9); guard = 0;
+    while (clods > 1 && guard++ < 45) { clods -= 1; const w = wheels[nextClod % 2], p = lumps[nextClod], r = Math.random; nextClod = (nextClod + 1) % CLODS; const back = 0.5 + r() * 3 + m.throttle * 1.5, y = groundAt(w.x, w.z); Object.assign(p, { left: 1.1 + r() * 0.9, x: w.x + (r() - 0.5) * 0.25, y: y + 0.10, z: w.z + (r() - 0.5) * 0.25, vx: m.vx * 0.80 - s * back + (r() - 0.5) * 2.6, vy: 1.4 + r() ** 1.5 * 4.2, vz: m.vz * 0.80 - c * back + (r() - 0.5) * 2.6, floor: y, size: 0.022 + r() ** 2.5 * 0.062, seed: r(), turn: r() * 6, spin: (r() - 0.5) * 22 }); }
+    let flying = 0; for (const p of lumps) { if (p.left <= 0) continue; p.left -= dt; if (p.vy !== 0) { p.vy -= 9.8 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.turn += p.spin * dt; if (p.vy < 0 && p.y < p.floor + 0.25) { p.floor = groundAt(p.x, p.z); if (p.y <= p.floor + 0.02) { p.y = p.floor + 0.02; p.vy = 0; } } } cAt.setXYZW(flying, p.x, p.y, p.z, p.size * Math.min(1, p.left * 5)); cLook.setXY(flying++, p.seed, p.turn); }
+    clodMesh.visible = flying > 0; cq.instanceCount = flying; if (flying) { for (const a of [cAt, cLook]) { a.clearUpdateRanges(); a.addUpdateRange(0, flying * a.itemSize); a.needsUpdate = true; } }
     puffs.forEach((p, i) => { if (p.life < 1) { p.life = Math.min(1, p.life + dt / p.span); p.vx += (U.uWind.value.x * 1.6 - p.vx) * dt * 1.6; p.vz += (U.uWind.value.y * 1.6 - p.vz) * dt * 1.6; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; } const a = p.life >= 1 ? 0 : p.alpha * Math.min(1, p.life * 9) * (1 - p.life) ** 1.3; at.setXYZW(i, p.x, p.y, p.z, a ? p.size + p.grow * Math.sqrt(p.life) : 0); look.setXYZW(i, a, p.dust, p.seed, 0); });
     at.needsUpdate = look.needsUpdate = true;
-    const paint = off ? 0 : heat * 0.62; let wrote = false;
+    const paint = dirt > 0.4 ? 0.20 + 0.30 * dig : off ? 0 : heat * 0.62; // rubber on the road, flattened grass beside it
+    let wrote = false;
     wheels.forEach((w, i) => { const y = groundAt(w.x, w.z), last = trail[i]; if (paint < 0.05) { trail[i] = null; return; } if (!last) { trail[i] = { ...w, y, d: 0 }; return; } const dx = w.x - last.x, dz = w.z - last.z, l = Math.hypot(dx, dz); if (l < 0.35) return; if (l > 6) { trail[i] = null; return; }
       const nx = -dz / l * 0.125, nz = dx / l * 0.125, k = head * 4, P = pos.array, prev = last.edge ?? [last.x + nx, last.z + nz, last.x - nx, last.z - nz], edge = [w.x + nx, w.z + nz, w.x - nx, w.z - nz]; P.set([prev[0], last.y + 0.022, prev[1], prev[2], last.y + 0.022, prev[3], edge[0], y + 0.022, edge[1], edge[2], y + 0.022, edge[3]], k * 3); dark.array.set([last.d, last.d, paint, paint], k); head = (head + 1) % MARKS; for (let e = 0; e < 60; e++) { const j = ((head + e) % MARKS) * 4; for (let v = 0; v < 4; v++) dark.array[j + v] *= 0.94; } trail[i] = { ...w, y, d: paint, edge }; wrote = true; });
     if (wrote) { pos.needsUpdate = true; dark.needsUpdate = true; }
   }
-  return { group, update, clear() { trail[0] = trail[1] = null; dark.array.fill(0); dark.needsUpdate = true; for (const p of puffs) p.life = 1; }, dispose() { q.dispose(); mg.dispose(); smokeMat.dispose(); markMat.dispose(); } };
+  return { group, update, clear() { trail[0] = trail[1] = null; dark.array.fill(0); dark.needsUpdate = true; for (const p of puffs) p.life = 1; for (const p of lumps) p.left = 0; clodMesh.visible = false; }, dispose() { cq.dispose(); clodMat.dispose(); q.dispose(); mg.dispose(); smokeMat.dispose(); markMat.dispose(); } };
 }

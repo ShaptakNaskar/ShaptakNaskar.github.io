@@ -63,7 +63,7 @@ export async function loadBikeModel(id, spec) {
   }
   function setPaint(pid, instant) { const p = PAINTS.find(x => x.id === pid) ?? PAINTS[0]; target.setRGB(...p.a); for (const k of ['paint', 'helmet']) { M[k].roughness = p.rough; M[k].metalness = p.metal; if (instant) M[k].color.copy(target); } }
   function update(car, dt, view) {
-    const p = car.pose, m = car.motion, lean = p.lean ?? 0; M.paint.color.lerp(target, 1 - Math.exp(-dt * 7)); M.helmet.color.copy(M.paint.color); root.position.set(view.x, view.y, view.z); root.quaternion.setFromEuler(eul.set(p.groundPitch, p.yaw, 0, 'YXZ')); body.rotation.set(p.pitch * 1.5, 0, lean); body.position.y = p.heave * 0.6 + Math.abs(Math.sin(lean)) * 0.02;
+    const p = car.pose, m = car.motion, lean = p.lean ?? 0; M.paint.color.lerp(target, 1 - Math.exp(-dt * 7)); M.helmet.color.copy(M.paint.color); root.position.set(view.x, view.y, view.z); root.quaternion.setFromEuler(eul.set(p.groundPitch, p.yaw, 0, 'YXZ')); body.rotation.set(p.pitch * 1.5 + (p.joltPitch ?? 0) * 0.8, 0, lean); body.position.y = p.heave * 0.6 + (p.jolt ?? 0) * 0.7 + Math.abs(Math.sin(lean)) * 0.02;
     state.bars = clamp(m.wheelAngle, -0.5, 0.5) * (1 - smoothstep(4, 22, m.speed) * 0.55); turn.quaternion.setFromAxisAngle(axis, state.bars); wheels[0].spin.rotation.x = car.wheels[0].spin; wheels[1].spin.rotation.x = car.wheels[2].spin; lid.visible = rider.visible = !view.cockpit; arms.visible = !!view.cockpit; pose(lean, dt, car);
     lamp.head = damp(lamp.head, view.lights, 9, dt); lamp.tail = damp(lamp.tail, car.braking ? 1 : 0, car.braking ? 40 : 14, dt); glow.value.set(0.25 + lamp.head * view.glow * 5, lamp.head * view.glow * 0.6 + lamp.tail * (2.2 + view.glow * 3.5), 0); contact.material.opacity = view.contact * 0.8;
   }

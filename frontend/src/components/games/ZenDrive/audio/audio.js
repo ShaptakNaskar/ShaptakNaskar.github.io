@@ -1,10 +1,11 @@
-// Everything you hear is synthesised here: engine, road, wind, surf, birds,
+// Almost everything you hear is synthesised here: engine, road, wind, surf, birds,
 // crickets and a slow generative score that follows the time of day.
 import { ENGINE_WORKLET } from './engineWorklet.js';
 import { clamp, damp, lerp, smoothstep } from '../sim/noise.js';
 import { createRadio } from './radio.js';
 import { TACH } from '../sim/car.js';
 
+const BASE = `${import.meta.env?.BASE_URL ?? '/'}zendrive/`;
 const midi = n => 440 * 2 ** ((n - 69) / 12);
 // Four-bar chord cycles (MIDI). Bright by day, open and minor after dark.
 const DAY = [[50, 57, 61, 66, 69], [47, 54, 57, 62, 69], [43, 50, 59, 62, 66], [45, 52, 59, 61, 64]], NIGHT = [[42, 49, 57, 61, 64], [38, 50, 57, 61, 66], [45, 52, 56, 59, 64], [40, 52, 56, 59, 66]];
@@ -26,6 +27,19 @@ export function createAudio(settings, onSong = () => {}) {
   const gain = (v, to) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g; };
   function bed(buffer, type, freq, q, to, rate = 1) { const s = ctx.createBufferSource(); s.buffer = buffer; s.loop = true; s.playbackRate.value = rate; const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; const p = ctx.createStereoPanner(), g = gain(0, to); s.connect(f).connect(p).connect(g); s.start(0, Math.random() * 3); return { s, f, g, p }; }
 
+  // Real recordings, for the cars that have one. Fetched the first time that car makes a sound; until it is here, or if
+  // it cannot be had, the synthesised engine plays alone.
+  const recordings = new Map(); let lastEngine = null, hush = 0; // hush: the engine steps back for a moment when the car lands
+  function record(name) {
+    lastEngine = name ?? null; if (!nodes?.engine) return; if (!name) { nodes.engine.port.postMessage(null); return; }
+    if (!recordings.has(name)) recordings.set(name, (async () => {
+      const get = async type => { const r = await fetch(`${BASE}engines/${name}.${type}`); if (!r.ok) throw new Error(`No recording for ${name}`); return r; };
+      const [meta, sound] = await Promise.all([get('json').then(r => r.json()), get('flac').then(r => r.arrayBuffer()).then(b => ctx.decodeAudioData(b))]);
+      return { samples: sound.getChannelData(0).slice(), scale: sound.length / meta.length, levels: meta.levels };
+    })());
+    recordings.get(name).then(r => { if (!disposed && lastEngine === name) nodes.engine.port.postMessage(r); }, () => { recordings.delete(name); if (lastEngine === name) nodes.engine.port.postMessage(null); });
+  }
+
   /** Browsers only allow sound after a gesture, so this runs on the first one. */
   async function unlock() {
     if (disposed) return; radio.bless(); if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
@@ -42,7 +56,23 @@ export function createAudio(settings, onSong = () => {}) {
     nodes = { out, master, effects, world, music, room, engine, engineGain, white,
       wind: bed(pink, 'lowpass', 300, 0.3, soft), buffet: bed(pink, 'lowpass', 110, 0.5, soft, 0.6), tyre: bed(pink, 'lowpass', 240, 0.4, soft, 0.9), gravel: bed(pink, 'bandpass', 620, 0.5, soft, 1.2), skid: bed(white, 'bandpass', 640, 3.2, soft), skid2: bed(white, 'bandpass', 930, 4.5, soft), scrape: bed(white, 'bandpass', 2700, 3.5, effects, 0.8),
       surf: bed(pink, 'lowpass', 620, 0.3, world, 0.8), wash: bed(white, 'bandpass', 2400, 0.4, world, 0.7), breeze: bed(pink, 'bandpass', 900, 0.4, world, 0.6), rain: bed(pink, 'lowpass', 900, 0.2, gentle, 1.15), drum: bed(pink, 'bandpass', 420, 0.6, world, 1.4), spray: bed(pink, 'lowpass', 760, 0.3, soft, 1.3), pass: bed(pink, 'lowpass', 420, 0.5, soft, 0.9), hum: bed(pink, 'bandpass', 105, 3.5, soft, 0.8) };
-    nodes.surf.p.pan.value = 0.35; nodes.wash.p.pan.value = 0.45; out.gain.setTargetAtTime(settings.master, ctx.currentTime, 0.5); nextChord = ctx.currentTime + 1.2; nextNote = ctx.currentTime + 6; radio.connect(ctx, gain(0.75, music)); ready = true;
+    record(lastEngine); nodes.surf.p.pan.value = 0.35; nodes.wash.p.pan.value = 0.45; out.gain.setTargetAtTime(settings.master, ctx.currentTime, 0.5); nextChord = ctx.currentTime + 1.2; nextNote = ctx.currentTime + 6; nodes.radio = gain(0.75, music); radio.connect(ctx, nodes.radio); { const p = ctx.createStereoPanner(), f = ctx.createBiquadFilter(), g = gain(0, f); f.type = 'lowpass'; f.frequency.value = 800; f.connect(p); p.connect(world); nodes.fair = { g, f, p, crowd: bed(pink, 'bandpass', 520, 0.7, world, 1.3) }; } ready = true;
+  }
+
+  // The carousel's organ: a waltz of its own, sixteen bars, played by oscillators into one place in the world.
+  const WALTZ = [[67, 72, 76], [79, 76, 72], [74, 77, 81], [79, 0, 74], [71, 74, 79], [77, 74, 71], [72, 76, 79], [76, 0, 72], [81, 79, 77], [76, 77, 81], [79, 76, 72], [76, 0, 67], [74, 76, 77], [79, 77, 74], [72, 76, 72], [72, 0, 0]], BASS = [48, 48, 53, 53, 55, 55, 48, 48, 53, 53, 48, 48, 55, 55, 48, 48], BEAT = 0.355; let organAt = 0, organStep = 0;
+  function pipe(n, t, length, level, type) { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.value = midi(n) * (1 + (n % 3 - 1) * 0.0015); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(level, t + 0.018); g.gain.setValueAtTime(level, t + length * 0.7); g.gain.linearRampToValueAtTime(0, t + length); o.connect(g).connect(nodes.fair.g); o.start(t); o.stop(t + length + 0.02); }
+  function fairground(t, game, quiet) {
+    const s = game.places?.state, F = nodes.fair, d = s?.near ?? 1e9, close = 1 / (1 + (d / 60) ** 2), set = (p, v, k = 0.15) => p.setTargetAtTime(v, t, k); let pan = 0; if (d < 900) { const e = game.camera3.matrixWorld.elements, dx = game.places.middle.x - s.x, dz = game.places.middle.z - s.z, l = Math.hypot(dx, dz) || 1; pan = clamp((dx * e[0] + dz * e[2]) / l, -1, 1) * Math.min(1, d / 60) * 0.7; }
+    set(F.g.gain, quiet * (d < 900 ? 1.75 * close + 0.05 * smoothstep(900, 300, d) : 0)); set(F.f.frequency, 500 + 2600 * Math.sqrt(close)); set(F.p.pan, pan); set(F.crowd.g.gain, quiet * 0.55 * smoothstep(110, 25, d)); set(nodes.radio.gain, 0.75 * (1 - 0.88 * smoothstep(190, 70, d)));
+    if (d > 900 || !quiet) { organAt = 0; return; } if (organAt < t) organAt = t + 0.05;
+    while (organAt < t + 0.25) { const bar = Math.floor(organStep / 3) % 16, k = organStep % 3, n = WALTZ[bar][k], root = BASS[bar]; if (n) { pipe(n, organAt, BEAT * 0.92, 0.075, 'square'); pipe(n + 12, organAt, BEAT * 0.6, 0.035, 'triangle'); } if (k === 0) pipe(root - 12, organAt, BEAT * 0.8, 0.16, 'triangle'); else for (const q of [4, 7]) pipe(root + q + (bar === 4 || bar === 5 || bar === 12 || bar === 13 ? 0 : 0), organAt, BEAT * 0.42, 0.045, 'triangle'); organStep++; organAt += BEAT; }
+  }
+  /** A shell going up or bursting `d` metres away. Sound takes its time: three seconds for a kilometre. */
+  function shell(kind, d, big) {
+    if (!ready || d > 3200) return; const late = d / 343, k = clamp(260 / (d + 60), 0.03, 1.1) * settings.effects;
+    setTimeout(() => { if (disposed || ctx.state !== 'running') return; if (kind === 'launch') { thump(k * 0.22, 85, 0.16, 0.5); return; } thump(k * (big ? 0.85 : 0.55), big ? 44 : 62, big ? 0.75 : 0.42, 0.7); setTimeout(() => ready && thump(k * 0.14, 50, 0.9, 0.9), 210 + d * 0.12);
+      if (big) for (let i = 0; i < 16; i++) setTimeout(() => ready && ctx.state === 'running' && thump(k * 0.05 * (1 - i / 18), 95 + Math.random() * 60, 0.05, 1.4), 520 + i * 70 + Math.random() * 60); }, late * 1000);
   }
 
   function voice(freq, t, length, level, kind) {
@@ -64,11 +94,12 @@ export function createAudio(settings, onSong = () => {}) {
 
   function update(dt, game, rig, U) {
     if (!ready || ctx.state !== 'running') return; const t = ctx.currentTime, m = game.car.motion, set = (p, v, k = 0.06) => p.setTargetAtTime(v, t, k), v = m.speed, fast = clamp(v / 66, 0, 1), inside = rig.mode === 'cockpit' ? 1 : 0, active = game.state === 'drive', still = game.state === 'pause' || game.state === 'photo', night = U.uNight.value;
-    if (nodes.engine) { const p = nodes.engine.parameters; const e = game.car.spec.engine; set(p.get('rpm'), clamp(m.rpm, 700, TACH.redlineRPM * 1.1) * e.rev, 0.02); set(p.get('cyl'), e.cyl, 0.001); set(p.get('size'), e.size, 0.001); set(p.get('rough'), e.rough); set(p.get('whine'), e.whine); set(p.get('load'), active ? m.clutch ? 0.12 : heardLoad(m.throttle, m.rpm / TACH.redlineRPM) : 0, 0.03); set(p.get('cabin'), inside, 0.2); set(nodes.engineGain.gain, active ? 0.40 + 0.18 * m.throttle : still ? 0 : 0.0, active ? 0.08 : 0.5); }
+    if (nodes.engine) { const p = nodes.engine.parameters; const e = game.car.spec.engine; if ((e.recording ?? null) !== lastEngine) record(e.recording); set(p.get('rpm'), clamp(m.rpm, 700, TACH.redlineRPM * 1.1) * e.rev, 0.02); set(p.get('cyl'), e.cyl, 0.001); set(p.get('size'), e.size, 0.001); set(p.get('rough'), e.rough); set(p.get('whine'), e.whine); set(p.get('load'), active ? m.clutch ? 0.12 : heardLoad(m.throttle, m.rpm / TACH.redlineRPM) : 0, 0.03); set(p.get('cabin'), inside, 0.2); set(nodes.engineGain.gain, active ? (0.40 + 0.18 * m.throttle) * (1 - hush) : still ? 0 : 0.0, hush ? 0.015 : active ? 0.08 : 0.5); }
     if (active && m.gear !== lastGear) { lastGear = m.gear; if (v > 2) thump(0.06 * settings.effects, 95, 0.07, 0.8); }
-    const quiet = still ? 0 : 1; smooth.skid = damp(smooth.skid, smoothstep(0.92, 1.7, m.skid) * smoothstep(3, 9, v) * (game.car.surface.offroad ? 0.15 : 1), 14, dt); smooth.off = damp(smooth.off, game.car.surface.offroad || game.car.surface.gravel ? 1 : 0, 9, dt); smooth.scrape = damp(smooth.scrape, game.car.scrape, 16, dt);
+    hush = Math.max(0, hush - dt * 1.8); const touch = m.grounded ? 1 : 0, under = game.car.surface, dusty = under.soil?.dust ?? 1; // stones rattle, grass only swishes
+    const quiet = still ? 0 : 1; fairground(t, game, active ? 1 : 0); smooth.skid = damp(smooth.skid, smoothstep(0.92, 1.7, m.skid) * smoothstep(3, 9, v) * (game.car.surface.offroad ? 0.15 : 1), 14, dt); smooth.off = damp(smooth.off, under.gravel ? 1 : under.dirt ?? (under.offroad ? 1 : 0), 9, dt); smooth.scrape = damp(smooth.scrape, game.car.scrape, 16, dt);
     const gust = 0.82 + 0.18 * Math.sin(t * 0.9 + Math.sin(t * 0.37) * 3);
-    set(nodes.wind.g.gain, quiet * gust * fast ** 1.6 * (inside ? 0.26 : 0.42), 0.25); set(nodes.wind.f.frequency, 240 + fast * 330 * gust, 0.25); set(nodes.buffet.g.gain, quiet * fast ** 1.7 * (inside ? 0.7 : 0.45), 0.2); set(nodes.tyre.g.gain, quiet * Math.min(1, v / 26) * 0.34 * (1 - smooth.off * 0.7) * (inside ? 1.25 : 1)); set(nodes.tyre.f.frequency, 170 + fast * 190); set(nodes.gravel.g.gain, quiet * smooth.off * Math.min(1, v / 12) * 0.75); set(nodes.gravel.f.frequency, 480 + fast * 420);
+    set(nodes.wind.g.gain, quiet * gust * fast ** 1.6 * (inside ? 0.26 : 0.42), 0.25); set(nodes.wind.f.frequency, 240 + fast * 330 * gust, 0.25); set(nodes.buffet.g.gain, quiet * fast ** 1.7 * (inside ? 0.7 : 0.45), 0.2); set(nodes.tyre.g.gain, quiet * touch * Math.min(1, v / 26) * 0.34 * (1 - smooth.off * 0.7) * (inside ? 1.25 : 1)); set(nodes.tyre.f.frequency, 170 + fast * 190); set(nodes.gravel.g.gain, quiet * touch * smooth.off * Math.min(1, v / 12) * (under.gravel ? 0.75 : 0.42 + 0.33 * dusty)); set(nodes.gravel.f.frequency, (under.gravel ? 480 : 300 + 180 * dusty) + fast * 420, 0.15);
     set(nodes.skid.g.gain, quiet * smooth.skid * 0.42, 0.06); set(nodes.skid2.g.gain, quiet * smooth.skid * 0.16, 0.06); set(nodes.skid.f.frequency, 600 + fast * 160 + Math.sin(t * 9) * 18); set(nodes.skid2.f.frequency, 880 + fast * 200 + Math.sin(t * 7) * 22); set(nodes.scrape.g.gain, quiet * smooth.scrape * 0.5, 0.02);
     // Surf swells in sets, and gets louder as the cliff edge comes nearer.
     const swell = 0.55 + 0.45 * Math.sin(t * 0.52 + Math.sin(t * 0.13) * 2), away = inside ? 0.55 : 1, near = 1 - clamp((game.shore ?? 40) / 170, 0, 0.8); set(nodes.surf.g.gain, away * near * (0.20 + 0.42 * swell) * (1 - fast * 0.55), 0.3); set(nodes.wash.g.gain, away * near * 0.05 * smoothstep(0.55, 1, swell) * (1 - fast * 0.7), 0.4); set(nodes.breeze.g.gain, 0.10 + 0.05 * Math.sin(t * 0.21), 0.5); const side = Math.cos(rig.mode === 'chase' ? 0 : 0) * 0.35; set(nodes.surf.p.pan, side, 0.3);
@@ -81,7 +112,8 @@ export function createAudio(settings, onSong = () => {}) {
     set(nodes.music.gain, settings.music * (still ? 0.75 : 1), 0.4);
   }
   return {
-    unlock, update, get running() { return ready && ctx.state === 'running'; }, impact: s => thump(clamp(s / 8, 0.15, 0.9), 64, 0.26, 0.9),
+    unlock, update, get running() { return ready && ctx.state === 'running'; }, shell, landing: v => { if (!ready) return; const k = Math.min(0.75, 0.10 + v * 0.11) * settings.effects; thump(k, 58, 0.26, 0.5); thump(k * 0.8, 125, 0.13, 1.2); hush = Math.min(0.25, v * 0.05); }, // the weight, and the knock of the suspension, which is the part a phone can play
+     impact: s => thump(clamp(s / 8, 0.15, 0.9), 64, 0.26, 0.9),
     tick(kind) { if (!ready) return; const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(kind === 'go' ? 523 : 784, t); if (kind === 'go') o.frequency.setValueAtTime(784, t + 0.07); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.035, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0004, t + (kind === 'go' ? 0.4 : 0.09)); o.connect(g).connect(nodes.master); o.start(t); o.stop(t + 0.45); },
     ignite() { if (!ready) return; for (let i = 0; i < 5; i++) setTimeout(() => thump(0.10, 88, 0.09, 1), i * 95); },
     thunder({ delay, power }) { if (!ready) return; const t = ctx.currentTime + delay, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = nodes.white; s.playbackRate.value = 0.35; s.loop = true; f.type = 'lowpass'; f.frequency.setValueAtTime(90 + 320 * power, t); f.frequency.exponentialRampToValueAtTime(55, t + 4.5); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.9 * power, t + 0.05 + (1 - power) * 0.5); for (let i = 1; i < 6; i++) g.gain.linearRampToValueAtTime(power * (0.65 - i * 0.1) * (0.5 + Math.random() * 0.8), t + i * 0.42); g.gain.exponentialRampToValueAtTime(0.0006, t + 5.6); s.connect(f).connect(g).connect(nodes.world); g.connect(nodes.room); s.start(t, Math.random()); s.stop(t + 5.8); },

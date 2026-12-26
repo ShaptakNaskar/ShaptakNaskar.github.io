@@ -103,6 +103,26 @@ half a million pixels at most, a smaller canvas, a 1.6 km view, no sharp reflect
 For every level: slices of road are built over about ten frames while driving, then joined in fours (`join` in
 `gfx/world.js`), and the parts of a car cast one shadow (`gfx/oneShadow.js`). The picture must not change by it.
 
+## Places, and things that happen
+
+`sim/places.js` says where a place is, how high it stands and what stops a car there; `gfx/places.js` builds it at the same
+spots, so change both together. The pier sits where the road is low and near its cliff, between km 3.4 and 5.0. Paving
+away from the road counts as paving (`surface.offroad` false). `terrain.top` is what a camera must stay above. Lamps are
+points, drawn a second time where the eye would see them in the water. `gfx/fireworks.js` runs shows at random at night;
+sounds take distance / 343 seconds (`audio.shell`). The carousel's waltz is written in `audio.js`, so it needs no licence.
+
+Trees and traffic change their level of detail by melting (`MELT` in `gfx/shared.js`): both levels are drawn for a few
+metres and share the pixels between them. Traffic steers with `base`, `baseV` and `nose`; never set a car's place at once.
+
+## Recorded engines
+
+A car whose `engine.recording` is set plays loops of a real engine (`public/zendrive/engines/<name>.flac` and `.json`)
+through the same worklet as the synthesised one. The loops are held at exact revs and locked to the firing beat, and the
+player jumps at random between joints worked out beforehand; a plain loop is heard as a thump every second. Below and
+above the recorded revs the synthesised engine blends in, matched in loudness to within about 1 dB. FLAC, because its
+length is exact in every browser. The scripts and the original recordings are not in the repository: they are in
+`~/Music/zendrive-engines/workshop` (`export.py` writes the two files). Always credit the recording in Settings.
+
 ## Performance
 
 `perf.js`. Settings, Picture: a frame rate, or everything (F3 steps through them). The quick test

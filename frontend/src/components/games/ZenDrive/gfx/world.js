@@ -108,7 +108,7 @@ export function createWorld({ road, terrain, materials, seed, vegetation }) {
     const every = (step, fn) => { for (let i = Math.ceil(s0 / step); i * step < s1; i++) fn(i * step, i); };
 
     const eyes = []; every(12, s => { eyes.push(at(s + 8, 0)); }); group.add(instanced('eyes', geo.eye, materials.props, eyes, ox, oz));
-    const posts = []; every(48, s => { posts.push(at(s, -HALF_WIDTH - 1.15)); if (!terrain.hasRail(s) && terrain.pulloff(s) < 0.01) posts.push(at(s, HALF_WIDTH + 1.15)); }); const pm = instanced('posts', geo.post, materials.props, posts, ox, oz, true); if (pm) group.add(pm);
+    const posts = []; every(48, s => { posts.push(at(s, -HALF_WIDTH - 1.15)); if (!terrain.hasRail(s) && !terrain.pier.mouth(s) && terrain.pulloff(s) < 0.01) posts.push(at(s, HALF_WIDTH + 1.15)); }); const pm = instanced('posts', geo.post, materials.props, posts, ox, oz, true); if (pm) group.add(pm);
     const signs = []; every(20, s => { road.at(s, f); const k = f.curvature; if (Math.abs(k) > 1 / 135) { const side = k > 0 ? 1 : -1; const p = at(s, side * (HALF_WIDTH + 1.9)); if (terrain.pulloff(s) < 0.01) signs.push([p[0], p[1], p[2], p[3] + side * -0.18, side > 0 ? [-1, 1, 1] : 1]); } });
     // Mirroring flips winding, so left- and right-hand signs are separate geometry.
     const flip = signs.filter(a => Array.isArray(a[4])), keep = signs.filter(a => !Array.isArray(a[4]));
@@ -145,7 +145,7 @@ export function createWorld({ road, terrain, materials, seed, vegetation }) {
   function buildRocks(ci, group, ox, oz) {
     const r = mulberry32(ci * 7919 + seed), lists = [[], []], z0 = ci * CHUNK;
     for (let i = 0; i < 46; i++) {
-      const z = z0 + r() * CHUNK, sea = r() < 0.72; road.at(road.sAtZ(z), f); const o = sea ? -(20 + r() * 150) : 9 + r() ** 2 * 190, x = f.x + o, h = terrain.height(x, z, info), size = r();
+      const z = z0 + r() * CHUNK, sea = r() < 0.72; road.at(road.sAtZ(z), f); const o = sea ? -(20 + r() * 150) : 9 + r() ** 2 * 190, x = f.x + o, h = terrain.height(x, z, info), size = r(); if (terrain.pier.reserved(x, z)) continue;
       const s = sea ? 0.35 + 2.6 * size ** 3 : 0.25 + 1.7 * size ** 4;
       if (Math.abs(info.lateral) < HALF_WIDTH + 3.5 + s || (info.pull > 0 && info.lateral > 0 && info.lateral < 22)) continue;
       const slope = Math.abs(terrain.height(x + 1.5, z) - h) / 1.5; if (sea ? h > 9 || h < -1.6 : slope < 0.25 && r() > 0.22) continue;
