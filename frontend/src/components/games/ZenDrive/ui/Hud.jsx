@@ -30,7 +30,7 @@ export function Hud({ game, visible, settings, device }) {
     const learn = what => { if (known.has(what)) return; known.add(what); try { localStorage.setItem(KEY, JSON.stringify([...known])); } catch { /* private mode */ } };
     const off = game.on((type, data) => {
       if (type === 'impact') h.hit(data, game.car.impactSide); if (type === 'near') h.near(data.car.d > game.car.surface.lateral ? 1 : -1); if (type === 'camera') learn('camera'); if (type === 'cruise' && data) learn('cruise'); if (type === 'reset' && clock > 1) learn('reset'); if (type === 'state' && data.to === 'pause' && clock > 1) learn('pause'); if (type === 'state' && data.to === 'drive') clock = data.from === 'menu' ? 0 : clock;
-      if (type !== 'frame') return; const o = live.current; asleep = o.visible ? 0 : asleep + data; if (asleep > 0.7) return; clock += data; h.update(data, game, { mph: o.units === 'mph' });
+      if (type !== 'frame' || game.bare) return; const o = live.current; asleep = o.visible ? 0 : asleep + data; if (asleep > 0.7) return; clock += data; h.update(data, game, { mph: o.units === 'mph' });
       if (o.dash) { const k = c.width / dashSize(o.dash).w; g.setTransform(k, 0, 0, k, 0, 0); cluster(g, o.dash, h, data, { mph: o.units === 'mph', night: game.night ?? 0, k }); }
       else { g.setTransform(c.width / BOX.w, 0, 0, c.height / BOX.h, 0, 0); draw(g, h, { calm: o.calm, car: o.car, unit: o.units === 'mph' ? 'mph' : 'km/h', unitAlpha: Math.min(1, Math.max(0, 6 - clock)) }); }
       const mph = o.units === 'mph'; say(stop, far(h.overlook, mph)); say(trip, `${(h.trip / (mph ? 1609.34 : 1000)).toFixed(1)} ${mph ? 'mi' : 'km'}`);

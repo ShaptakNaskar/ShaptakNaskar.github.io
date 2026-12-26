@@ -61,13 +61,14 @@ export function createWorld({ road, terrain, materials, seed, vegetation }) {
     mesh.castShadow = !!cast; mesh.receiveShadow = true; mesh.computeBoundingSphere(); return mesh;
   }
 
-  function buildLand(ci, group, ox, oz) {
+  function* buildLand(ci, group, ox, oz) {
     const z0 = ci * CHUNK;
     for (let r = 0; r < RN; r++) {
+      if (r && r % 4 === 0) yield;
       const z = z0 + (r - 1) * ROW; road.at(road.sAtZ(z), f); const cx = f.x, sec = 1 / Math.cos(f.heading);
       for (let c = 0; c < CN; c++) { const o = COLUMNS[c], x = cx + o * lerp(sec, 1, smoothstep(12, 90, Math.abs(o))), k = r * CN + c; PX[k] = x; H[k] = terrain.height(x, z, info); LAT[k] = info.lateral; PULL[k] = info.pull; }
     }
-    const n = (ROWS + 1) * CN, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), mask = new Float32Array(n * 3);
+    yield; const n = (ROWS + 1) * CN, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), mask = new Float32Array(n * 3);
     for (let r = 0; r <= ROWS; r++) for (let c = 0; c < CN; c++) {
       const k = (r + 1) * CN + c, i = r * CN + c, z = z0 + r * ROW, cl = c ? k - 1 : k, cr = c < CN - 1 ? k + 1 : k, up = k + CN, dn = k - CN;
       pos[i * 3] = PX[k] - ox; pos[i * 3 + 1] = H[k]; pos[i * 3 + 2] = z - oz;
@@ -157,17 +158,45 @@ export function createWorld({ road, terrain, materials, seed, vegetation }) {
   geo.railEye = mergeGeometries([box(0.03, 0.09, 0.03, 0, 0, 0, [0.2, 0.2, 0.2]), box(0.07, 0.09, 0.034, 0.02, 0, 0, [9, 8.2, 6.2])]);
   void pool;
 
-  function build(ci) {
+  // Building a slice takes several milliseconds, much more on a phone, so while driving it is spread over about ten
+  // frames. Nothing shared (`f`, `info`) may be relied on across a `yield`; the height arrays belong to the one job.
+  let job = null;
+  function* build(ci) {
     const z = ci * CHUNK; road.at(road.sAtZ(z), f);
     const ox = Math.round(f.x / 64) * 64, oz = z, group = new THREE.Group(); group.userData = { ox, oz };
-    solids.set(ci, []); buildLand(ci, group, ox, oz); buildRoad(ci, group, ox, oz); buildRocks(ci, group, ox, oz);
+    solids.set(ci, []); yield* buildLand(ci, group, ox, oz); yield; buildRoad(ci, group, ox, oz); yield; buildRocks(ci, group, ox, oz); yield; const trees = vegetation.plant(ci);
     group.position.set(ox - origin.x, 0, oz - origin.z); group.updateMatrixWorld(true);
     group.traverse(o => { if (o !== group) o.matrixAutoUpdate = false; });
-    root.add(group); const chunk = { ci, group, trees: vegetation.plant(ci) }; chunks.set(ci, chunk); return chunk;
+    root.add(group); const chunk = { ci, group, trees, block: null }; chunks.set(ci, chunk);
+    const b = blocks.get(Math.floor(ci / BLOCK)); if (b) { strip(chunk); chunk.block = b; b.left.add(ci); }
   }
+  const finish = () => { while (!job.steps.next().done); job = null; };
+
+  // Four neighbouring slices share their meshes: the same triangles for about a quarter of the draw commands, which is
+  // what keeps a phone's processor busy.
+  const BLOCK = 4, blocks = new Map(), kind = o => o.isInstancedMesh ? `${o.name}|${o.geometry.uuid}` : o.name;
+  const free = o => { if (o.isInstancedMesh) o.dispose(); else o.geometry?.dispose(); };
+  function strip(c) { for (const o of [...c.group.children]) { c.group.remove(o); free(o); } }
+  function join(bi) {
+    const list = Array.from({ length: BLOCK }, (_, i) => chunks.get(bi * BLOCK + i)); if (list.some(c => !c || c.block)) return false;
+    const { ox, oz } = list[0].group.userData, group = new THREE.Group(), block = { bi, group, left: new Set(list.map(c => c.ci)) }, kinds = new Map(); group.userData = { ox, oz };
+    for (const c of list) for (const o of c.group.children) { const k = kind(o); if (!kinds.has(k)) kinds.set(k, []); kinds.get(k).push([o, c.group.userData.ox - ox, c.group.userData.oz - oz]); }
+    for (const from of kinds.values()) {
+      const first = from[0][0]; let m;
+      if (first.isInstancedMesh) {
+        m = new THREE.InstancedMesh(first.geometry, first.material, from.reduce((n, [o]) => n + o.count, 0)); let at = 0;
+        for (const [o, dx, dz] of from) { const a = m.instanceMatrix.array; a.set(o.instanceMatrix.array, at * 16); for (let i = 0; i < o.count; i++, at++) { a[at * 16 + 12] += dx; a[at * 16 + 14] += dz; } } m.computeBoundingSphere();
+      } else { const g = mergeGeometries(from.map(([o, dx, dz]) => o.geometry.translate(dx, 0, dz))); g.computeBoundingSphere(); m = new first.constructor(g, first.material); }
+      m.name = first.name; m.renderOrder = first.renderOrder; m.castShadow = first.castShadow; m.receiveShadow = first.receiveShadow; m.matrixAutoUpdate = false; group.add(m);
+    }
+    list.forEach(c => { strip(c); c.block = block; }); group.position.set(ox - origin.x, 0, oz - origin.z); group.updateMatrixWorld(true); root.add(group); blocks.set(bi, block); reach(group, bi * BLOCK, bi * BLOCK + BLOCK - 1); return true;
+  }
+  // Small roadside things stop drawing long before they stop being visible.
+  function reach(group, a, b) { const away = Math.max(a - lastHere, lastHere - b, 0) * CHUNK; for (const o of group.children) { const limit = REACH[o.name]; if (limit) o.visible = away <= limit; } }
   function drop(ci) {
-    const c = chunks.get(ci); root.remove(c.group);
-    c.group.traverse(o => { if (o.isInstancedMesh) o.dispose(); else if (o.geometry) o.geometry.dispose(); }); chunks.delete(ci); solids.delete(ci); vegetation.uproot(ci);
+    const c = chunks.get(ci), b = c.block; root.remove(c.group);
+    strip(c); chunks.delete(ci); solids.delete(ci); vegetation.uproot(ci);
+    if (b) { b.left.delete(ci); if (!b.left.size) { root.remove(b.group); b.group.children.forEach(free); blocks.delete(b.bi); } }
   }
 
   // Past the last slice of coast the sea simply carries on, so the horizon never shows an edge.
@@ -181,9 +210,10 @@ export function createWorld({ road, terrain, materials, seed, vegetation }) {
   function update(carZ, { ahead = 3200, behind = 640, budget = 1 } = {}) {
     const lo = Math.floor((carZ - behind) / CHUNK), hi = Math.floor((carZ + ahead) / CHUNK), here = Math.floor(carZ / CHUNK); let built = 0;
     for (const ci of chunks.keys()) if (ci < lo - 2 || ci > hi + 2) { drop(ci); break; }
-    for (let r = 0; r <= hi - here + 1 && built < budget; r++) for (const ci of r ? [here + r, here - r] : [here]) { if (ci >= Math.max(0, lo) && ci <= hi && !chunks.has(ci) && built < budget) { build(ci); built++; } }
-    // Small roadside things stop drawing long before they stop being visible.
-    if (here !== lastHere || built) { lastHere = here; for (const c of chunks.values()) { const away = Math.abs(c.ci - here) * CHUNK; for (const o of c.group.children) { const limit = REACH[o.name]; if (limit) o.visible = away <= limit; } } }
+    const next = () => { for (let r = 0; r <= hi - here + 1; r++) for (const ci of r ? [here + r, here - r] : [here]) if (ci >= Math.max(0, lo) && ci <= hi && !chunks.has(ci)) return ci; return null; }; let done = false;
+    if (budget > 1) { if (job) { finish(); built++; } while (built < budget) { const ci = next(); if (ci === null) break; job = { steps: build(ci) }; finish(); built++; } done = built > 0; if (!built) for (const ci of chunks.keys()) join(Math.floor(ci / BLOCK)); }
+    else { if (!job) { const ci = next(); if (ci !== null) job = { steps: build(ci) }; } if (job) { built = 1; if (job.steps.next().done) { job = null; done = true; } } else for (const ci of chunks.keys()) if (!chunks.get(ci).block && join(Math.floor(ci / BLOCK))) break; }
+    if (here !== lastHere || done) { lastHere = here; for (const c of chunks.values()) if (!c.block) reach(c.group, c.ci, c.ci); for (const b of blocks.values()) reach(b.group, b.bi * BLOCK, b.bi * BLOCK + BLOCK - 1); }
     stretch(here); return built;
   }
   /** Move render space so coordinates near the car stay small. True if it moved. */
@@ -191,11 +221,11 @@ export function createWorld({ road, terrain, materials, seed, vegetation }) {
     const nx = Math.round(x / ORIGIN_STEP) * ORIGIN_STEP, nz = Math.round(z / ORIGIN_STEP) * ORIGIN_STEP;
     if (Math.abs(x - origin.x) < ORIGIN_STEP * 0.75 && Math.abs(z - origin.z) < ORIGIN_STEP * 0.75) return false;
     origin.x = nx; origin.z = nz;
-    for (const c of chunks.values()) { c.group.position.set(c.group.userData.ox - nx, 0, c.group.userData.oz - nz); c.group.updateMatrixWorld(true); }
+    for (const c of [...chunks.values(), ...blocks.values()]) { c.group.position.set(c.group.userData.ox - nx, 0, c.group.userData.oz - nz); c.group.updateMatrixWorld(true); }
     stretch(lastHere); return true;
   }
   function dispose() { for (const ci of [...chunks.keys()]) drop(ci); wings.dispose(); Object.values(geo).forEach(g => g.dispose()); boulders.forEach(g => g.dispose()); wireMat.dispose(); }
   function near(x, z, reach, out) { const c = Math.floor(z / CHUNK); for (let i = c - 1; i <= c + 1; i++) for (const o of solids.get(i) ?? []) if (Math.abs(o.x - x) < reach && Math.abs(o.z - z) < reach) out.push(o); return out; }
-  return { root, chunks, near, update, rebase, dispose };
+  return { root, chunks, blocks, near, update, rebase, dispose };
 }
 void hash2;

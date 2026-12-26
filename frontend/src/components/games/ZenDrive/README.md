@@ -94,10 +94,20 @@ three in a row fail, the generated score in `audio.js` takes over; it also plays
 add a song: a licence that allows redistribution (CC0 or CC BY, not Pixabay's, since this repository is public),
 level it with `ffmpeg -af loudnorm=I=-18:TP=-2:LRA=9 -b:a 112k`, list it in `SONGS`, and credit it in Settings.
 
+## Lite, and keeping draw commands down
+
+Detail has four levels (`QUALITY` in `engine.js`). Lite is for old computers without a graphics card and for hot phones:
+half a million pixels at most, the canvas as small as the picture, a 1.6 km view, no sharp reflections on land
+(`LITE` in `gfx/shared.js` compiles shorter shaders). `suggestQuality` picks the first level from the chip's name.
+
+For every level: slices of road are built over about ten frames while driving, then joined in fours (`join` in
+`gfx/world.js`), and the parts of a car cast one shadow (`gfx/oneShadow.js`). The picture must not change by it.
+
 ## Performance
 
 `perf.js`. Settings, Picture: a frame rate, or everything (F3 steps through them). The quick test
-drives the same road on Low, Medium and High, at 90 km/h, at 230 km/h straight and at 230 km/h through bends, then a night storm, then switches one thing off at a
+drives the same road on Lite, Low, Medium and High, at 90 and at 230 km/h, then a set of short runs on Medium with one
+thing changed in each (instruments hidden, canvas size, pixels, shadows), then a night storm, then switches one thing off at a
 time. The heat test times the same work at the start of eight equal laps: pages cannot read a temperature, but a hot
 chip takes longer. Both use the fixed settings in `BENCH`, never the player's, and put the player's back afterwards;
 add any new setting that affects speed to `BENCH`. They end with a report to copy; nothing is sent.

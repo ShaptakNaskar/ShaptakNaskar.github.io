@@ -1,7 +1,8 @@
 // Owns the loop and the game state. React and the interface only talk to the
 // object returned here.
 import * as THREE from 'three';
-import { U, origin, makeNoiseTexture } from './gfx/shared.js';
+import { U, origin, makeNoiseTexture, LITE } from './gfx/shared.js';
+import { oneShadow } from './gfx/oneShadow.js';
 import { createAtmosphere } from './gfx/atmosphere.js';
 import { createPost } from './gfx/post.js';
 import { loadAssets } from './gfx/assets.js';
@@ -28,7 +29,10 @@ import { createCar } from './sim/car.js';
 import { clamp, damp, lerp, smoothstep } from './sim/noise.js';
 import { createGovernor, tooSoon } from './governor.js';
 
+// lite is for phones that get hot and for computers with only the graphics built into the processor.
+// match: the canvas has the resolution of the picture, so the last pass and the browser have less to do as well.
 export const QUALITY = {
+  lite: { scale: 0.7, cap: 0.5e6, samples: 0, ao: false, shadow: 768, reach: 32, grass: 0.15, trees: 0.5, view: 1600, texture: 512, blur: false, mips: 4, match: true, lite: true },
   low: { scale: 0.7, samples: 0, ao: false, shadow: 1024, grass: 0.45, view: 2200, texture: 512, blur: false },
   medium: { scale: 0.85, samples: 2, ao: true, shadow: 1536, grass: 0.7, view: 2800, texture: 1024, blur: true },
   high: { scale: 1, samples: 4, ao: true, shadow: 2048, grass: 1, view: 3200, texture: 1024, blur: true },
@@ -36,11 +40,12 @@ export const QUALITY = {
 /** A phone, not a handheld or a tablet: small, and used with a finger. */
 const PHONE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 500;
 // Phones go without multisampling: it cost 10 to 16 % of a frame on real iPhones, and FXAA smooths edges anyway.
-const tier = name => { const q = QUALITY[name] ?? QUALITY.high; return PHONE ? { ...q, samples: 0 } : { ...q }; };
+const tier = name => { const q = QUALITY[name] ?? QUALITY.high; return { reach: 58, trees: 1, mips: 6, cap: 2.2e6, match: PHONE, lite: false, ...q, ...(PHONE ? { samples: 0 } : null) }; };
 const PARK = { lateral: 10.6, yaw: 0.10 };
 
 export async function createEngine(canvas, { settings, input, audio, onProgress, onError }) {
   const quality = tier(settings.quality);
+  LITE.on = quality.lite;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: false, alpha: false });
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.toneMapping = THREE.NoToneMapping; renderer.info.autoReset = false; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
   let disposed = false; const cleanup = [() => renderer.dispose()];
@@ -53,14 +58,14 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
   const probe = {}, rain = createRain(), weather = createWeather({ mode: settings.weather, seed: settings.seed }), contact = (m, spec) => { const hit = game.testing ? 0 : traffic?.collide(m, spec.halfWidth, spec.reach, spec.mass) ?? 0; contact.side = traffic?.hitSide ?? 1; return hit; }; scene.add(rain.mesh); cleanup.push(() => rain.dispose());
   let traffic = null, trafficModel = null, overlooks = null, overlookModel = null; let obstacles = [], sinking = 0, blinking = null, road, terrain, vegetation, world, landmarks, car;
   // The garage: the Halcyon is always here, everything else loads on first visit.
-  const garage = new Map([['halcyon', Promise.resolve(createCarModel(assets))]]), fetchModel = id => { if (!garage.has(id)) garage.set(id, (VEHICLES[id].bike ? loadBikeModel : loadGarageModel)(id, VEHICLES[id]).catch(e => { garage.delete(id); throw e; })); return garage.get(id); }; cleanup.push(() => garage.forEach(p => p.then(m => m.dispose(), () => {})));
+  const garage = new Map([['halcyon', Promise.resolve(oneShadow(createCarModel(assets)))]]), fetchModel = id => { if (!garage.has(id)) garage.set(id, (VEHICLES[id].bike ? loadBikeModel : loadGarageModel)(id, VEHICLES[id]).then(oneShadow).catch(e => { garage.delete(id); throw e; })); return garage.get(id); }; cleanup.push(() => garage.forEach(p => p.then(m => m.dispose(), () => {})));
   let vehicle = settings.vehicle, model = await fetchModel(vehicle).catch(() => { vehicle = 'halcyon'; return fetchModel(vehicle); }), leaving = null, arriving = 1, swap = 0; scene.add(model.root); model.setPaint(settings.paint, true); if (disposed) return null;
   const key = new THREE.DirectionalLight(0xffffff, 1); key.castShadow = true; key.shadow.mapSize.set(quality.shadow, quality.shadow); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.05; key.shadow.radius = 1.6; scene.add(key, key.target);
   const shadowCam = key.shadow.camera; shadowCam.near = 1; shadowCam.far = 420;
 
   function buildWorld(seed, curves) {
     if (world) { scene.remove(world.root, vegetation.group, landmarks.group); world.dispose(); vegetation.dispose(); landmarks.dispose(); }
-    road = createRoad({ seed, curves }); terrain = createTerrain(road, seed); vegetation = createVegetation({ road, terrain, assets, seed }); vegetation.setQuality({ grass: quality.grass });
+    road = createRoad({ seed, curves }); terrain = createTerrain(road, seed); vegetation = createVegetation({ road, terrain, assets, seed }); vegetation.setQuality(quality);
     world = createWorld({ road, terrain, materials, seed, vegetation }); landmarks = createLandmarks({ terrain, road, materials }); scene.add(world.root, vegetation.group, landmarks.group);
     const distance = car?.motion.distance ?? 0; car = createCar({ road, terrain, hasRail: terrain.hasRail, solids: () => obstacles, contact, vehicle }); overlooks = createOverlooks({ road, terrain, seed }); game.overlooks = overlooks; traffic = createTraffic({ road, seed, level: settings.traffic }); game.traffic = traffic; car.motion.distance = distance; car.transmission = settings.transmission;
     game.car = car; game.road = road; game.terrain = terrain;
@@ -74,7 +79,11 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
   function applyTime(hour, force) { atmosphere.weather.over = weather.over; atmosphere.weather.cloud = weather.cloud; atmosphere.setTime(hour); game.hour = atmosphere.hour; atmosphere.refresh(); if (force) atmosphere.updateEnv(scene); }
   function parkAt(s) { car.place(s, PARK.lateral, PARK.yaw); rig.reset(car.motion.yaw); }
   const blink = change => { if (sinking || (blinking && !blinking.done)) return false; blinking = { t: 0.18 * (1 - post.fade), done: false, change }; return true; };
-  const resize = () => { const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, dpr = Math.min(devicePixelRatio || 1, 2), cap = Math.min(1, Math.sqrt(2.2e6 / (w * h * dpr * dpr))); renderer.setPixelRatio(1); renderer.setSize(Math.round(w * dpr), Math.round(h * dpr), false); post.samples = quality.samples; post.ao = quality.ao; post.mirror = quality.ao; post.setSize(w * dpr * cap * quality.scale * game.dynamicScale, h * dpr * cap * quality.scale * game.dynamicScale); camera.aspect = w / h; camera.updateProjectionMatrix(); post.cut(); };
+  const resize = () => {
+    const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, dpr = Math.min(devicePixelRatio || 1, 2), k = dpr * Math.min(quality.scale * Math.min(1, Math.sqrt(2.2e6 / (w * h * dpr * dpr))), Math.sqrt(quality.cap / (w * h * dpr * dpr))) * game.dynamicScale;
+    post.samples = quality.samples; post.ao = quality.ao; post.mirror = quality.ao; post.mips = quality.mips; post.setSize(w * k, h * k);
+    renderer.setPixelRatio(1); if (quality.match) renderer.setSize(post.width, post.height, false); else renderer.setSize(Math.round(w * dpr), Math.round(h * dpr), false); camera.aspect = w / h; camera.updateProjectionMatrix(); post.cut();
+  };
   const governor = game.governor = createGovernor({ floor: PHONE ? 0.5 : 0.6 }); game.phone = PHONE;
   game.dynamicScale = 1; game.recorder = createRecorder(); game.cost = { logic: 0, draw: 0, sound: 0, hud: 0 };
 
@@ -110,7 +119,7 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
     game.built = world.update(m.z, { ...span(), budget: 1 });
     view.x = p.x - origin.x; view.y = p.ground + p.lift; view.z = p.z - origin.z;
     // Sky and reflections follow the clock without a visible step.
-    skyClock += dt; envClock += dt; if (Math.abs(game.hour - atmosphere.hour) > 0.004 || Math.abs(weather.over - atmosphere.weather.over) + Math.abs(weather.cloud - atmosphere.weather.cloud) > 0.0015 || skyClock > 5) { skyClock = 0; applyTime(game.hour, false); } if (envClock > (game.scrub ? 0.12 : 2.5) && Math.abs(game.hour - (game.envHour ?? -9)) * 50 + Math.abs(weather.over - (game.envOver ?? -9)) * 40 > 1) { envClock = 0; game.envHour = game.hour; game.envOver = weather.over; atmosphere.updateEnv(scene); }
+    skyClock += dt; envClock += dt; if (Math.abs(game.hour - atmosphere.hour) > 0.004 || Math.abs(weather.over - atmosphere.weather.over) + Math.abs(weather.cloud - atmosphere.weather.cloud) > 0.0015 || skyClock > 5) { skyClock = 0; applyTime(game.hour, false); } if (envClock > (game.scrub ? 0.12 : quality.lite ? 8 : 2.5) && Math.abs(game.hour - (game.envHour ?? -9)) * 50 + Math.abs(weather.over - (game.envOver ?? -9)) * 40 > 1) { envClock = 0; game.envHour = game.hour; game.envOver = weather.over; atmosphere.updateEnv(scene); }
     const dark = smoothstep(0.10, -0.03, U.uSunDir.value.y), wantLights = game.lights === 'on' ? 1 : game.lights === 'off' ? 0 : dark > 0.25 || weather.rain > 0.12 || weather.fog > 7 ? 1 : 0;
     const night = U.uNight.value; game.night = night; view.lights = wantLights; view.glow = lerp(1.3, 0.55, night); view.dash = lerp(1.5, 0.10, night); view.contact = lerp(0.62, 0.85, 1 - atmosphere.day); view.cockpit = rig.mode === 'cockpit'; const hh = Math.floor(game.hour); view.clock = `${String(hh).padStart(2, '0')}:${String(Math.floor((game.hour - hh) * 60)).padStart(2, '0')}`;
     { // In the showroom the old car pulls away while the new one rolls into its place.
@@ -141,7 +150,7 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
     rig.update(dt, car, view); if (rebased) { post.cut(); rain.cut(); rebased = false; } rain.update(dt, camera, weather.rain, weather.wind, rig.mode === 'cockpit' ? Math.max(2.1, car.spec.length * 0.42) : 0.8); trafficModel?.update(traffic.cars, camera, Math.max(dark, weather.rain > 0.12 || weather.fog > 7 ? 0.75 : 0), U, U.uTime.value);
     { const glass = rig.mode === 'cockpit' || rig.mode === 'bonnet' ? 1 : game.state === 'photo' ? 0 : 0.42; post.drops = rig.mode === 'viewer' ? 0 : damp(post.drops, smoothstep(0.05, 0.9, weather.rain) * glass, 1.4, dt); post.slide = damp(post.slide, -smoothstep(8, 40, m.speed) * 1.6 + 0.10, 2, dt); post.fog = rig.mode === 'viewer' ? Math.min(weather.fog, 1 + (weather.fog - 1) * 0.12) : weather.fog; post.inside = rig.mode === 'cockpit' || rig.mode === 'bonnet'; }
     // Key light: a single crisp shadow map centred ahead of the camera.
-    camera.getWorldDirection(forward); const reach = driving ? 58 : 30, ahead = driving ? 36 : 6; snap.set(camera.position.x + forward.x * ahead, view.y, camera.position.z + forward.z * ahead); const texel = reach * 2 / quality.shadow; key.position.copy(U.uKeyDir.value).multiplyScalar(200).add(snap); key.target.position.copy(snap); key.updateMatrixWorld(); key.target.updateMatrixWorld();
+    camera.getWorldDirection(forward); const reach = driving ? quality.reach : 30, ahead = driving ? quality.reach * 0.62 : 6; snap.set(camera.position.x + forward.x * ahead, view.y, camera.position.z + forward.z * ahead); const texel = reach * 2 / quality.shadow; key.position.copy(U.uKeyDir.value).multiplyScalar(200).add(snap); key.target.position.copy(snap); key.updateMatrixWorld(); key.target.updateMatrixWorld();
     shadowCam.left = -reach; shadowCam.right = reach; shadowCam.top = reach; shadowCam.bottom = -reach; shadowCam.updateProjectionMatrix(); shadowCam.position.copy(key.position); shadowCam.lookAt(snap); shadowCam.updateMatrixWorld(); { const v = snap.clone().applyMatrix4(shadowCam.matrixWorldInverse.copy(shadowCam.matrixWorld).invert()); const ex = shadowCam.matrixWorld.elements, dx = Math.round((ex[0] * (snap.x + origin.x) + ex[1] * snap.y + ex[2] * (snap.z + origin.z)) / texel) * texel - (ex[0] * (snap.x + origin.x) + ex[1] * snap.y + ex[2] * (snap.z + origin.z)), dy = Math.round((ex[4] * (snap.x + origin.x) + ex[5] * snap.y + ex[6] * (snap.z + origin.z)) / texel) * texel - (ex[4] * (snap.x + origin.x) + ex[5] * snap.y + ex[6] * (snap.z + origin.z)); void v; key.position.x += ex[0] * dx + ex[4] * dy; key.position.y += ex[1] * dx + ex[5] * dy; key.position.z += ex[2] * dx + ex[6] * dy; key.target.position.x += ex[0] * dx + ex[4] * dy; key.target.position.y += ex[1] * dx + ex[5] * dy; key.target.position.z += ex[2] * dx + ex[6] * dy; }
     key.color.copy(U.uKeyColor.value); { const peak = Math.max(key.color.r, key.color.g, key.color.b, 1e-4); key.color.multiplyScalar(1 / peak); key.intensity = peak; }
     vegetation.update(camera.position.x + origin.x, camera.position.z + origin.z, forward.x, forward.z); landmarks.update(dt, post, camera);
@@ -151,7 +160,7 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
 
   function adapt(ms) { // lower resolution before ever dropping frames
     if (game.testing ? !game.governed : !settings.adaptive || game.state !== 'drive') return;
-    const to = governor.step(ms, game.dynamicScale); if (to !== game.dynamicScale) { game.dynamicScale = to; resize(); }
+    const to = governor.step(ms, game.dynamicScale); if (to !== game.dynamicScale) { (game.steps ??= []).push(`${game.dynamicScale.toFixed(2)} to ${to.toFixed(2)} at ${governor.mean.toFixed(1)} ms`); if (game.steps.length > 20) game.steps.shift(); game.dynamicScale = to; resize(); }
   }
   function loop(now) {
     raf = requestAnimationFrame(loop); const ms = now - last; if (PHONE && tooSoon(ms)) return; last = now; if (ms <= 0) return; const dt = Math.min(ms / 1000, 0.1); game.frameMs = ms; game.fps = damp(game.fps, 1000 / ms, 3, dt);
@@ -187,7 +196,7 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
     resetCar() { effects.clear(); const s = car.surface.s; traffic.makeRoom(s); car.place(s, 1.95); rig.reset(car.motion.yaw); post.cut(); emit('reset'); },
     home() { traffic.clear(); parkAt(START_S); while (world.update(car.motion.z, { ...span(), budget: 4 })); vegetation.rebase(); game.stats = { trip: 0, top: 0, time: 0 }; game.setHour(settings.hour); post.cut(); game.setState('menu'); },
     goTo(s, lateral = 1.95) { if (game.testing) traffic.restart(); else traffic.clear(); rain.cut(); car.place(s, lateral); rig.reset(car.motion.yaw); world.rebase(car.motion.x, car.motion.z); vegetation.rebase(); landmarks.rebase(); while (world.update(car.motion.z, { ...span(), budget: 4 })); vegetation.update(car.motion.x, car.motion.z, 0, 1, true); post.cut(); },
-    applySettings() { overlookModel?.setUnits(settings.units === 'mph'); Object.assign(quality, tier(settings.quality)); governor.reset(); rig.motionScale = settings.cameraMotion; car.transmission = settings.transmission; key.shadow.mapSize.set(quality.shadow, quality.shadow); key.shadow.map?.dispose(); key.shadow.map = null; vegetation.setQuality({ grass: quality.grass }); game.dynamicScale = 1; game.timeFlow = settings.timeFlow; resize(); },
+    applySettings() { overlookModel?.setUnits(settings.units === 'mph'); Object.assign(quality, tier(settings.quality)); if (LITE.on !== quality.lite) { LITE.on = quality.lite; scene.traverse(o => { for (const m of [o.material].flat()) if (m) m.needsUpdate = true; }); } governor.reset(); rig.motionScale = settings.cameraMotion; car.transmission = settings.transmission; key.shadow.mapSize.set(quality.shadow, quality.shadow); key.shadow.map?.dispose(); key.shadow.map = null; vegetation.setQuality(quality); game.dynamicScale = 1; game.timeFlow = settings.timeFlow; resize(); },
     rebuild(seed, curves) { buildWorld(seed, curves); parkAt(START_S); world.rebase(car.motion.x, car.motion.z); while (world.update(car.motion.z, { ...span(), budget: 4 })); vegetation.rebase(); landmarks.rebase(); post.cut(); },
     /** The real car as the HUD sees it: from behind and above, at 32 headings, in its current paint. */
     portrait(cell = 128, frames = 32, tilt = 0.66) {

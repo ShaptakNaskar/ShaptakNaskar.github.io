@@ -66,6 +66,29 @@ Asked for by players (2026-12-25), deferred, suggested order:
    - The governor now gives the pixels back when far fewer of them bring less than 8 %.
    Done since: `governor.js` (reacts under 57 fps, recovers, floor 0.5 on phones), no MSAA on phones, report 3 with
    "Medium, again" and "Automatic" at the end. Next suspects: the land shader, then full-size half-float passes.
+   **iPhone, report 4, heat** (2026-12-26, 15 Pro Max, Chrome on iOS 27.2, Medium without MSAA): laps 60 59 59 52 58 58 59
+   59 fps. Same work 5.7 5.9 5.9 10.1 9.9 10.7 6.5 6.6 ms. Draw script about 2 ms, so the processor is no limit here.
+   - The phone was turned sideways during lap 2 and back during lap 6 (1369 x 626 and 731 x 1277), hence "IT CHANGED".
+     Turning rebuilds the picture, and those two laps have most of the long stutters (102 and 139 ms worst).
+   - The rise to 10 ms and the recovery are not explained: sideways has fewer pixels, and lap 3 was sideways at 5.9.
+   - A different phone from the 402 wide one (36 to 32 fps, with MSAA), so not a before and after.
+   - To do: have the test notice a turned phone and say so, instead of only "IT CHANGED".
+   **iPhone 16e, report 4** (2026-12-26; the 390 wide phone of reports 1 and 2, called phone A there). Picture steady.
+   - Heat laps: 54 48 39 29 48 39 46 38 fps. Same work 5.7 5.3 10.6 13.9 5.4 10.2 9.1 10.0 ms: it swings, it does not climb.
+   - Quick test five minutes later, already warm, at 90 km/h, report 2 then report 4: Low 56 52, Medium 54 49,
+     High 31 42, Medium in a storm 21 41. Same work 20 to 25 ms, now 10 to 12.
+   - Medium again 48, Automatic 47 with the scale back at 1.00: no help on this phone either.
+   - The puzzle: about 10 ms of graphics work, 3 ms of scripts, yet 20 ms a frame. Low to High doubles the pixels and
+     adds only 4 to 5 ms; about 15 ms does not depend on them. The timing stops before the last pass (smoothing and
+     sharpening, `screenP`), which always runs at full screen size whatever the scale, and never sees the browser
+     laying the HUD over the game. Those two are suspects, not findings. So is iOS lowering the chip's speed.
+   - To do first: driving runs with the last pass simplified, with a smaller canvas, and with the HUD hidden; write
+     down every step the automatic resolution takes.
+   **Done 2026-12-26, not yet tried on a real phone or the work PC:** the Lite level (second goal: some playable rate on
+   an i5 of the 5th or 6th generation, 8 GB, no graphics card); joined slices and one car shadow, 289 to 190 and 412 to
+   226 draw commands with the same picture; road built in steps. Processor slowed 6 times, 230 km/h, Low: 34 to 45 fps,
+   hitches over 40 ms 16 to 1. The cross-hatch was the film grain's patterned noise; it is random now. Report 5 has
+   driving runs for what timing cannot see. So of the list below, item 2 and the road half of item 3 are done.
    **Start here next time** (paused 2026-12-26): 1. a clean report 4 from the Android (above 50 % battery, unplugged,
    cool) and from the iPhones, as the "before". 2. Fewer draw commands: join the land and road pieces, one simple
    shadow shape for the car. Must look the same. 3. Then the land shader, and road built in smaller steps.

@@ -19,6 +19,10 @@ export const origin = { x: 0, z: 0 };
 export const ORIGIN_STEP = 1024;
 
 /** Patch a built-in material: { vPars, vMain, vPost, fPars, fMap, fNormal, fRough, fEmissive, fEnd, defines }. */
+/** Weak graphics chips get shorter shaders: `#ifdef LITE` in the ground, and no sharp reflections on land. Changing it
+ *  needs `needsUpdate` on every material. */
+export const LITE = { on: false };
+const DULL = () => THREE.ShaderChunk.lights_fragment_maps.replace(/radiance \+= getIBLRadiance\([^;]*;/, '');
 export function patch(material, key, p) {
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, U, p.uniforms);
@@ -28,9 +32,10 @@ export function patch(material, key, p) {
     f('#include <common>', SAFE_STEP + COMMON + (p.fPars ?? '')); f('#include <map_fragment>', p.fMap); f('#include <normal_fragment_maps>', p.fNormal);
     f('#include <roughnessmap_fragment>', p.fRough); f('#include <metalnessmap_fragment>', p.fMetal); f('#include <emissivemap_fragment>', p.fEmissive); f('#include <lights_fragment_end>', p.fLight);
     f('#include <opaque_fragment>', p.fEnd);
+    if (LITE.on) { shader.fragmentShader = `#define LITE\n${shader.fragmentShader}`; if (p.dull) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', DULL()); }
     if (p.replace) for (const [a, b] of p.replace) shader.fragmentShader = shader.fragmentShader.replace(a, b);
   };
-  material.customProgramCacheKey = () => key;
+  material.customProgramCacheKey = () => (LITE.on ? `${key}-lite` : key);
   return material;
 }
 

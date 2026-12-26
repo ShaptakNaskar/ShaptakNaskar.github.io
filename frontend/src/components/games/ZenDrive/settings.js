@@ -5,7 +5,7 @@ export const DEFAULTS = {
 };
 const KEY = 'zendrive_v2', LIFETIME = 'zendrive_odo';
 const RANGE = { brightness: [0.7, 1.4], motionBlur: [0, 1], cameraMotion: [0, 1], master: [0, 1], effects: [0, 1], ambience: [0, 1], music: [0, 1], hour: [0, 24], timeFlow: [0, 6], seed: [1, 1e9] };
-const CHOICE = { quality: ['low', 'medium', 'high'], units: ['kmh', 'mph'], dash: ['road', 'analogue'], tunes: ['songs', 'calm'], meter: ['off', 'fps', 'full'], transmission: ['automatic', 'manual'], vehicle: ['halcyon', 'tiara', 'phoenix', 'saba', 'lasley', 'bokaroo', 'rally', 'bus', 'scrambler'], paint: ['signal', 'fog', 'pine', 'deep', 'sodium', 'ink'], curves: ['easy', 'normal', 'windy'], weather: ['changing', 'clear', 'cloudy', 'mist', 'rain', 'storm'], traffic: ['none', 'light', 'normal', 'busy'] };
+const CHOICE = { quality: ['lite', 'low', 'medium', 'high'], units: ['kmh', 'mph'], dash: ['road', 'analogue'], tunes: ['songs', 'calm'], meter: ['off', 'fps', 'full'], transmission: ['automatic', 'manual'], vehicle: ['halcyon', 'tiara', 'phoenix', 'saba', 'lasley', 'bokaroo', 'rally', 'bus', 'scrambler'], paint: ['signal', 'fog', 'pine', 'deep', 'sodium', 'ink'], curves: ['easy', 'normal', 'windy'], weather: ['changing', 'clear', 'cloudy', 'mist', 'rain', 'storm'], traffic: ['none', 'light', 'normal', 'busy'] };
 
 export function sanitize(raw) {
   const out = { ...DEFAULTS }; if (!raw || typeof raw !== 'object') return out;
@@ -13,10 +13,19 @@ export function sanitize(raw) {
     if (RANGE[k]) { if (typeof v === 'number' && Number.isFinite(v) && v >= RANGE[k][0] && v <= RANGE[k][1]) out[k] = v; } else if (CHOICE[k]) { if (CHOICE[k].includes(v)) out[k] = v; } else if (typeof v === typeof DEFAULTS[k]) out[k] = v; }
   return out;
 }
+/** A first guess from the name of the graphics chip. Safari only ever says "Apple GPU". The player can change it. */
+export function suggestQuality(gpu = '', touch = false) {
+  if (/swiftshader|llvmpipe|basic render|softpipe/i.test(gpu) || /intel/i.test(gpu) && /\bu?hd graphics/i.test(gpu)) return 'lite';
+  if (/mali|adreno|powervr/i.test(gpu) || /intel/i.test(gpu) && /iris/i.test(gpu)) return 'low';
+  return touch ? 'medium' : 'high';
+}
+function graphicsName() {
+  try { const gl = document.createElement('canvas').getContext('webgl2'), x = gl.getExtension('WEBGL_debug_renderer_info'), name = String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); gl.getExtension('WEBGL_lose_context')?.loseContext(); return name; } catch { return ''; }
+}
 export function loadSettings() {
   let raw = null; try { raw = JSON.parse(localStorage.getItem(KEY)); } catch { /* storage blocked or corrupt */ }
   const s = sanitize(raw);
-  if (!raw && typeof matchMedia === 'function') { if (matchMedia('(prefers-reduced-motion: reduce)').matches) { s.motionBlur = 0; s.cameraMotion = 0.25; } if (matchMedia('(pointer: coarse)').matches) s.quality = 'medium'; }
+  if (!raw && typeof matchMedia === 'function') { if (matchMedia('(prefers-reduced-motion: reduce)').matches) { s.motionBlur = 0; s.cameraMotion = 0.25; } s.quality = suggestQuality(graphicsName(), matchMedia('(pointer: coarse)').matches); }
   return s;
 }
 export function saveSettings(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* private mode */ } }

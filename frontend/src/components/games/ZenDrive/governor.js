@@ -10,14 +10,14 @@ export const tooSoon = ms => ms > 0 && ms < 10;
 export function createGovernor({ floor = 0.6 } = {}) {
   let sum, n, slow, good, patience, sinceUp, rest, pause, skip, from; // from: where this way down began, and how slow it was there
   const g = {
-    floor,
+    floor, mean: 0,
     reset() { sum = n = slow = good = rest = 0; patience = 20000; pause = 60000; sinceUp = Infinity; skip = 600; from = null; },
     /** One frame of `ms` at resolution `scale`; gives the scale to use from now on. */
     step(ms, scale) {
       if (ms > 250) return scale; // loading, or the page was hidden
       if (skip > 0) { skip -= ms; return scale; }
       sum += ms; n++; if (sum < WINDOW) return scale;
-      const mean = sum / n, span = sum; sum = n = 0; sinceUp += span; rest = Math.max(0, rest - span);
+      const mean = g.mean = sum / n, span = sum; sum = n = 0; sinceUp += span; rest = Math.max(0, rest - span);
       const to = next => { next = Math.round(Math.min(1, Math.max(g.floor, next)) * 100) / 100; slow = good = 0; if (next !== scale) skip = 600; return next; };
       if (mean > SLOW) {
         good = 0; slow++; if (rest > 0 || (slow < 2 && mean < 24)) return scale;

@@ -398,3 +398,10 @@ test('traffic is the same every time the performance test starts a run', async (
   const road = createRoad({ seed: 21 }), t = createTraffic({ road, seed: 21 }), go = () => { t.restart(); for (let i = 0; i < 300; i++) t.update(1 / 60, { s: 5200 + i * 0.4, lateral: 1.95, v: 25 }); return t.cars.map(c => [c.id, c.type, Math.round(c.s * 10)]); };
   const a = go(); for (let i = 0; i < 500; i++) t.update(1 / 45, { s: 9000, lateral: 1.95, v: 0 }); assert.deepEqual(go(), a); assert.ok(a.length > 3);
 });
+
+test('weak graphics chips start on Lite, and nobody else does', async () => {
+  const { suggestQuality: q, sanitize } = await import('./ZenDrive/settings.js');
+  for (const g of ['ANGLE (Intel, Intel(R) HD Graphics 530 (0x00001912) Direct3D11 vs_5_0 ps_5_0, D3D11)', 'ANGLE (Intel, Intel(R) HD Graphics 5500 (0x00001616) Direct3D11)', 'Intel(R) HD Graphics, or similar', 'Mesa Intel(R) UHD Graphics 620 (KBL GT2)', 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)', 'ANGLE (Microsoft, Microsoft Basic Render Driver)']) assert.equal(q(g), 'lite', g);
+  assert.equal(q('ANGLE (Qualcomm, Adreno (TM) 660, OpenGL ES 3.2)', true), 'low'); assert.equal(q('Apple GPU', true), 'medium'); assert.equal(q('ANGLE (AMD, AMD Ryzen Z1 Extreme (radeonsi phoenix ACO), OpenGL ES 3.2)'), 'high'); assert.equal(q('ANGLE (NVIDIA, NVIDIA GeForce RTX 3060)'), 'high'); assert.equal(q(''), 'high');
+  assert.equal(sanitize({ quality: 'lite' }).quality, 'lite');
+});

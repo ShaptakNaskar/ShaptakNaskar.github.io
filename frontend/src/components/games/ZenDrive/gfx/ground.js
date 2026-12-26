@@ -24,7 +24,11 @@ const LAYERED = /* glsl */`
 precision highp sampler2DArray; uniform sampler2DArray tA,tN;
 vec3 nz(vec2 e){vec2 q=e*2.-1.;return vec3(q,sqrt(max(0.,1.-dot(q,q))));}
 struct Mat{vec3 a;vec3 n;float r;};
-Mat take(vec2 uv,float l,vec2 dx,vec2 dy){Mat m;m.a=textureGrad(tA,vec3(uv,l),dx,dy).rgb;vec3 t=textureGrad(tN,vec3(uv,l),dx,dy).rgb;m.n=nz(t.xy);m.r=t.z;return m;}
+Mat take(vec2 uv,float l,vec2 dx,vec2 dy){Mat m;m.a=textureGrad(tA,vec3(uv,l),dx,dy).rgb;
+#ifdef LITE
+ m.n=vec3(0.,0.,1.);m.r=.85;return m;
+#endif
+ vec3 t=textureGrad(tN,vec3(uv,l),dx,dy).rgb;m.n=nz(t.xy);m.r=t.z;return m;}
 void add(inout Mat o,Mat m,float w){o.a+=m.a*w;o.n+=m.n*w;o.r+=m.r*w;}
 `;
 
@@ -33,7 +37,7 @@ export function createGroundMaterials(assets) {
 
   // --- Land -------------------------------------------------------------------
   const land = patch(new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }), 'zd-land', {
-    uniforms,
+    uniforms, dull: true,
     vPars: `${V_WORLD} attribute vec3 aMask; varying vec3 vMask,vWn;`, vPost: `${V_WORLD_POST} vMask=aMask; vWn=normal;`,
     fPars: `${HEADLIGHTS}${LAYERED} varying vec3 vMask,vWn; vec3 gN; float gR; float gAO;`,
     fMap: /* glsl */`
@@ -126,7 +130,7 @@ export function createGroundMaterials(assets) {
   });
 
   const rock = patch(new THREE.MeshStandardMaterial({ roughness: 0.95 }), 'zd-rock', {
-    uniforms, vPars: `${V_WORLD} varying vec3 vWn;`, vPost: `${V_WORLD_POST} vWn=normalize(mat3(modelMatrix)*mat3(instanceMatrix)*normal);`, fPars: `${HEADLIGHTS}${LAYERED} varying vec3 vWn; vec3 gN;`,
+    uniforms, dull: true, vPars: `${V_WORLD} varying vec3 vWn;`, vPost: `${V_WORLD_POST} vWn=normalize(mat3(modelMatrix)*mat3(instanceMatrix)*normal);`, fPars: `${HEADLIGHTS}${LAYERED} varying vec3 vWn; vec3 gN;`,
     fMap: `vec3 wn=normalize(vWn);vec3 b=pow(abs(wn),vec3(4.));b/=b.x+b.y+b.z;vec3 c=vec3(0.),nn=vec3(0.);
      if(b.x>.05){vec2 q=vWp.zy/3.2;c+=texture(tA,vec3(q,2.)).rgb*b.x;vec3 t=nz(texture(tN,vec3(q,2.)).xy);nn+=vec3(0.,t.y,t.x)*b.x;}if(b.y>.05){vec2 q=vWp.xz/3.2;c+=texture(tA,vec3(q,2.)).rgb*b.y;vec3 t=nz(texture(tN,vec3(q,2.)).xy);nn+=vec3(t.x,0.,t.y)*b.y;}if(b.z>.05){vec2 q=vWp.xy/3.2;c+=texture(tA,vec3(q,2.)).rgb*b.z;vec3 t=nz(texture(tN,vec3(q,2.)).xy);nn+=vec3(t.x,t.y,0.)*b.z;}
      float moss=smoothstep(.55,.9,wn.y+texture2D(uNoise,vWp.xz/12.).r*.5-.25);c=mix(c,c*vec3(.60,.72,.38),moss*.7);float w=smoothstep(2.2,.5,vWp.y);c*=mix(.95,.42,max(w,uWet*.6));diffuseColor.rgb=c;gN=normalize(wn+nn*.9);`,

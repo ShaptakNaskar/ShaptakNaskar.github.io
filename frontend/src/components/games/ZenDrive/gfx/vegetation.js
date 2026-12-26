@@ -101,7 +101,7 @@ export function createVegetation({ road, terrain, assets, seed }) {
       vec4 nn1=texture2D(uNoise,bw.xz/256.);float tip=clamp(position.y,0.,1.);vec3 green=mix(vec3(.040,.066,.016),vec3(.135,.180,.042),tip),straw=mix(vec3(.080,.066,.026),vec3(.36,.285,.115),tip);vC=mix(green,straw,aH.z)*(.80+.45*nn1.g);vOcc=mix(.35,1.,tip);`,
     vPost: 'vWp=(modelMatrix*vec4(transformed,1.)).xyz;', fPars: `${HEADLIGHTS} varying vec3 vC; varying float vOcc;`, fMap: 'diffuseColor.rgb=vC;', replace: [['#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;']], fLight: leafLight('.10'),
   });
-  const tiles = new Map(); let grassDensity = 1;
+  const tiles = new Map(); let grassDensity = 1, treeReach = 1;
   const GR = GRASS_TILE / 4, GS = 1.3, GC = 22, gh = new Float32Array(2 * (GR + 1) * GC), gl = new Float32Array(gh.length), gp = new Float32Array(gh.length), cx = new Float32Array(GR + 1), sec = new Float32Array(GR + 1);
   function buildTile(ti) {
     const r = mulberry32(ti * 7477 + seed), z0 = ti * GRASS_TILE, ox = Math.round((road.at(road.sAtZ(z0), f), f.x)), A = [], B = [], want = Math.round(2700 * grassDensity);
@@ -141,7 +141,7 @@ export function createVegetation({ road, terrain, assets, seed }) {
     lastX = cx; lastZ = cz; lastYaw = yaw; for (const s of sets) s.n = 0; let nf = 0; const P = farPos.array, D = farData.array;
     for (const list of chunks.values()) for (const t of list) {
       const dx = t.x - cx, dz = t.z - cz, d2 = dx * dx + dz * dz, ahead = dx * fx + dz * fz; if (ahead < -45) continue;
-      const near = NEAR[t.sp], mid = MID[t.sp];
+      const near = NEAR[t.sp] * treeReach, mid = MID[t.sp] * treeReach;
       if (d2 < near * near) place(byKey[t.sp][0], t); else if (d2 < mid * mid && byKey[t.sp][1]) place(byKey[t.sp][1], t);
       else if (t.sp === 3 && d2 > 260 * 260) continue;
       else if (nf < CAP.far && ahead > Math.sqrt(d2) * 0.12) { P[nf * 4] = t.x - origin.x; P[nf * 4 + 1] = t.y; P[nf * 4 + 2] = t.z - origin.z; P[nf * 4 + 3] = t.s; D[nf * 4] = t.sp; D[nf * 4 + 1] = t.a; D[nf * 4 + 2] = t.r; D[nf * 4 + 3] = t.g; nf++; }
@@ -153,7 +153,7 @@ export function createVegetation({ road, terrain, assets, seed }) {
   /** Trunks near a point, for collisions. */
   function trunks(x, z, reach, out) { const ci = Math.floor(z / CHUNK); for (let c = ci - 1; c <= ci + 1; c++) for (const t of chunks.get(c) ?? []) if (t.sp !== 3 && Math.abs(t.x - x) < reach && Math.abs(t.z - z) < reach) out.push({ x: t.x, z: t.z, r: 0.30 * t.s }); return out; }
   function rebase() { for (const t of tiles.values()) t.position.set(t.userData.ox - origin.x, 0, t.userData.z0 - origin.z); lastX = 1e9; }
-  function setQuality({ grass }) { grassDensity = grass; for (const t of tiles.values()) { group.remove(t); t.geometry.dispose(); } tiles.clear(); }
+  function setQuality({ grass, trees = 1 }) { grassDensity = grass; treeReach = trees; lastX = 1e9; for (const t of tiles.values()) { group.remove(t); t.geometry.dispose(); } tiles.clear(); }
   function dispose() { for (const t of tiles.values()) t.geometry.dispose(); Object.values(source).forEach(g => g.dispose()); quad.dispose(); blade.dispose(); farMat.dispose(); grassMat.dispose(); SPECIES.forEach(s => { mats.leaf[s].dispose(); mats.bark[s].dispose(); }); }
   void U; void HEIGHT; void hash2;
   return { group, trunks, forest, plant, uproot: ci => chunks.delete(ci), update, rebase, setQuality, stats, dispose };
