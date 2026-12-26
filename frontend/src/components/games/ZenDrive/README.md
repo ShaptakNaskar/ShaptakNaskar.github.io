@@ -97,7 +97,7 @@ level it with `ffmpeg -af loudnorm=I=-18:TP=-2:LRA=9 -b:a 112k`, list it in `SON
 ## Lite, and keeping draw commands down
 
 Detail has four levels (`QUALITY` in `engine.js`). Lite is for old computers without a graphics card and for hot phones:
-half a million pixels at most, the canvas as small as the picture, a 1.6 km view, no sharp reflections on land
+half a million pixels at most, a smaller canvas, a 1.6 km view, no sharp reflections on land
 (`LITE` in `gfx/shared.js` compiles shorter shaders). `suggestQuality` picks the first level from the chip's name.
 
 For every level: slices of road are built over about ten frames while driving, then joined in fours (`join` in
@@ -118,6 +118,8 @@ effect only with its neighbours in time. "Nothing" is a control: if that line is
 Automatic resolution is `governor.js`: whole seconds, not frames, decide; down below 57 fps, up a step after 20 good
 seconds, and twice as patient each time a step up fails. It gives the pixels back when
 fewer of them do not help: a busy processor, or a screen held at 30 by Low Power Mode. It is off during tests, except in the run called "Automatic".
+
+The canvas may only be resized just before drawing (`resize` asks, `applySize` does it): setting its size wipes it.
 
 ## Phones
 

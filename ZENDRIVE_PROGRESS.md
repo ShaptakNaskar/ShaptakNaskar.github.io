@@ -89,6 +89,21 @@ Asked for by players (2026-12-25), deferred, suggested order:
    226 draw commands with the same picture; road built in steps. Processor slowed 6 times, 230 km/h, Low: 34 to 45 fps,
    hitches over 40 ms 16 to 1. The cross-hatch was the film grain's patterned noise; it is random now. Report 5 has
    driving runs for what timing cannot see. So of the list below, item 2 and the road half of item 3 are done.
+   **iPhone 16e, report 5** (2026-12-26, with Lite and the joined slices), fps at 90 and 230 km/h: Lite 59 60, Low 59 59,
+   Medium 57 58, High 58 44. In report 4, already warm: Low 52 51, Medium 49 47, High 42 42.
+   - Then it slowed: plain Medium 48 49 50, in the storm 44, and 28.5 at the end, after the trials that push the chip.
+   - Neither suspect was right. Instruments hidden 43, canvas at full size 49, both no better than plain. A quarter of
+     the pixels 60. Scripts slowed in the same moments (draw 1.1, then up to 4.7 ms), so the whole phone slows down.
+   - Automatic works on it: 28.5 to 51.8 fps, but only at scale 0.50 (332 x 677), which is soft.
+   - High at 230: 8 of 10 stutters came with new road although scripts took 3 ms at most, so probably the upload to
+     the graphics chip. Not seen on Lite, Low or Medium. To try: spread the uploads, or join later.
+   - Not known: how Lite and Low do on a phone that is already hot. The test only runs them first, while it is cool.
+   **Android, report 5** (battery 100 %; report 4 was never run on it, report 3 was at 6 %), fps at 90 and 230: Lite 60 61,
+   Low 60 60, Medium 56 54, High 44 43. Later plain Medium 51 to 53, instruments hidden 51, canvas at full size 51,
+   a quarter of the pixels 59, shadows still 57, Medium again 55, Automatic 59 at 0.50. Control line -12 %.
+   - The user saw the picture flash during Automatic and the pixel trials: the canvas was resized after the frame was
+     drawn. Reproduced (4 changes, 4 blank frames) and fixed. The canvas no longer follows automatic resolution.
+   - Phones and Lite no longer draw traffic into the shadow map. Report 6 adds "Low, hot" and "Lite, hot".
    **Start here next time** (paused 2026-12-26): 1. a clean report 4 from the Android (above 50 % battery, unplugged,
    cool) and from the iPhones, as the "before". 2. Fewer draw commands: join the land and road pieces, one simple
    shadow shape for the car. Must look the same. 3. Then the land shader, and road built in smaller steps.

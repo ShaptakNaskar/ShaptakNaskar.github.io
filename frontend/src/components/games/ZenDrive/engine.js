@@ -30,9 +30,10 @@ import { clamp, damp, lerp, smoothstep } from './sim/noise.js';
 import { createGovernor, tooSoon } from './governor.js';
 
 // lite is for phones that get hot and for computers with only the graphics built into the processor.
-// match: the canvas has the resolution of the picture, so the last pass and the browser have less to do as well.
+// match: the canvas is as small as the picture, so the last pass and the browser have less to do as well. It does not
+// follow the automatic resolution: phones gained nothing from that.
 export const QUALITY = {
-  lite: { scale: 0.7, cap: 0.5e6, samples: 0, ao: false, shadow: 768, reach: 32, grass: 0.15, trees: 0.5, view: 1600, texture: 512, blur: false, mips: 4, match: true, lite: true },
+  lite: { scale: 0.7, cap: 0.5e6, samples: 0, ao: false, shadow: 768, reach: 32, grass: 0.15, trees: 0.5, view: 1600, texture: 512, blur: false, mips: 4, match: true, lite: true, trafficShadows: false },
   low: { scale: 0.7, samples: 0, ao: false, shadow: 1024, grass: 0.45, view: 2200, texture: 512, blur: false },
   medium: { scale: 0.85, samples: 2, ao: true, shadow: 1536, grass: 0.7, view: 2800, texture: 1024, blur: true },
   high: { scale: 1, samples: 4, ao: true, shadow: 2048, grass: 1, view: 3200, texture: 1024, blur: true },
@@ -40,7 +41,7 @@ export const QUALITY = {
 /** A phone, not a handheld or a tablet: small, and used with a finger. */
 const PHONE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 500;
 // Phones go without multisampling: it cost 10 to 16 % of a frame on real iPhones, and FXAA smooths edges anyway.
-const tier = name => { const q = QUALITY[name] ?? QUALITY.high; return { reach: 58, trees: 1, mips: 6, cap: 2.2e6, match: PHONE, lite: false, ...q, ...(PHONE ? { samples: 0 } : null) }; };
+const tier = name => { const q = QUALITY[name] ?? QUALITY.high; return { reach: 58, trees: 1, mips: 6, cap: 2.2e6, match: false, lite: false, trafficShadows: !PHONE, ...q, ...(PHONE ? { samples: 0 } : null) }; };
 const PARK = { lateral: 10.6, yaw: 0.10 };
 
 export async function createEngine(canvas, { settings, input, audio, onProgress, onError }) {
@@ -79,10 +80,14 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
   function applyTime(hour, force) { atmosphere.weather.over = weather.over; atmosphere.weather.cloud = weather.cloud; atmosphere.setTime(hour); game.hour = atmosphere.hour; atmosphere.refresh(); if (force) atmosphere.updateEnv(scene); }
   function parkAt(s) { car.place(s, PARK.lateral, PARK.yaw); rig.reset(car.motion.yaw); }
   const blink = change => { if (sinking || (blinking && !blinking.done)) return false; blinking = { t: 0.18 * (1 - post.fade), done: false, change }; return true; };
-  const resize = () => {
-    const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, dpr = Math.min(devicePixelRatio || 1, 2), k = dpr * Math.min(quality.scale * Math.min(1, Math.sqrt(2.2e6 / (w * h * dpr * dpr))), Math.sqrt(quality.cap / (w * h * dpr * dpr))) * game.dynamicScale;
-    post.samples = quality.samples; post.ao = quality.ao; post.mirror = quality.ao; post.mips = quality.mips; post.setSize(w * k, h * k);
-    renderer.setPixelRatio(1); if (quality.match) renderer.setSize(post.width, post.height, false); else renderer.setSize(Math.round(w * dpr), Math.round(h * dpr), false); camera.aspect = w / h; camera.updateProjectionMatrix(); post.cut();
+  // Setting the size of a canvas wipes it, so that may only happen right before a frame is drawn. Everything that wants
+  // a new size only asks for it here. Doing it at once, after a frame, showed as a black flash.
+  let stale = false; const resize = () => { stale = true; };
+  const applySize = () => {
+    stale = false;
+    const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight, dpr = Math.min(devicePixelRatio || 1, 2), k = dpr * Math.min(quality.scale * Math.min(1, Math.sqrt(2.2e6 / (w * h * dpr * dpr))), Math.sqrt(quality.cap / (w * h * dpr * dpr))), n = quality.match ? k : dpr, cw = Math.round(w * n), ch = Math.round(h * n);
+    post.samples = quality.samples; post.ao = quality.ao; post.mirror = quality.ao; post.mips = quality.mips; post.setSize(w * k * game.dynamicScale, h * k * game.dynamicScale);
+    if (canvas.width !== cw || canvas.height !== ch) { renderer.setPixelRatio(1); renderer.setSize(cw, ch, false); } camera.aspect = w / h; camera.updateProjectionMatrix(); post.cut();
   };
   const governor = game.governor = createGovernor({ floor: PHONE ? 0.5 : 0.6 }); game.phone = PHONE;
   game.dynamicScale = 1; game.recorder = createRecorder(); game.cost = { logic: 0, draw: 0, sound: 0, hud: 0 };
@@ -91,7 +96,7 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
   const span = () => ({ ahead: quality.view, behind: game.viewing == null ? 640 : 1900 });
   // Build the visible world in slices so the loading screen keeps moving.
   { const total = Math.ceil((quality.view + 640) / 64); let n = 0; world.rebase(car.motion.x, car.motion.z); while (world.update(car.motion.z, { ...span(), budget: 3 })) { n += 3; onProgress?.(0.6 + 0.28 * Math.min(1, n / total), 'Laying the road'); await new Promise(r => setTimeout(r)); if (disposed) return null; } }
-  resize(); onProgress?.(0.9, 'Waiting for the light');
+  applySize(); onProgress?.(0.9, 'Waiting for the light');
 
   const view = { x: 0, y: 0, z: 0, lights: 0, glow: 1, dash: 1, contact: 0.8, cockpit: false, clock: '' }, forward = new THREE.Vector3(), snap = new THREE.Vector3(), idleInput = { throttle: 0, brake: 0, steer: 0, handbrake: true };
   let shoreClock = 1, last = performance.now(), envClock = 0, skyClock = 0, rebased = false, raf = 0;
@@ -155,9 +160,11 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
     key.color.copy(U.uKeyColor.value); { const peak = Math.max(key.color.r, key.color.g, key.color.b, 1e-4); key.color.multiplyScalar(1 / peak); key.intensity = peak; }
     vegetation.update(camera.position.x + origin.x, camera.position.z + origin.z, forward.x, forward.z); landmarks.update(dt, post, camera);
     post.exposure = atmosphere.exposure * settings.brightness; post.motionBlur = quality.blur ? settings.motionBlur * (driving ? 0.55 : 0) : 0; post.bloom = lerp(0.05, 0.11, night);
-    const t0 = performance.now(); renderer.info.reset(); post.render(scene, camera, dt); if (game.repeat) { for (let i = 1; i < game.repeat; i++) post.render(scene, camera, dt); post.finish(); } game.drawing = performance.now() - t0; game.gpuMs = game.cost.draw = game.drawing / (game.repeat || 1); game.draws = renderer.info.render.calls; game.triangles = renderer.info.render.triangles;
+    if (stale) applySize(); const t0 = performance.now(); renderer.info.reset(); post.render(scene, camera, dt); if (game.repeat) { for (let i = 1; i < game.repeat; i++) post.render(scene, camera, dt); post.finish(); } game.drawing = performance.now() - t0; game.gpuMs = game.cost.draw = game.drawing / (game.repeat || 1); game.draws = renderer.info.render.calls; game.triangles = renderer.info.render.triangles;
   }
 
+  // Every car on the road has a soft blot under it anyway; the exact shadow costs eighteen draw commands.
+  const trafficShadows = () => trafficModel?.group.traverse(o => { if (o.isMesh) { o.userData.casts ??= o.castShadow; o.castShadow = o.userData.casts && quality.trafficShadows; } });
   function adapt(ms) { // lower resolution before ever dropping frames
     if (game.testing ? !game.governed : !settings.adaptive || game.state !== 'drive') return;
     const to = governor.step(ms, game.dynamicScale); if (to !== game.dynamicScale) { (game.steps ??= []).push(`${game.dynamicScale.toFixed(2)} to ${to.toFixed(2)} at ${governor.mean.toFixed(1)} ms`); if (game.steps.length > 20) game.steps.shift(); game.dynamicScale = to; resize(); }
@@ -175,7 +182,7 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
   const onLost = e => { e.preventDefault(); cancelAnimationFrame(raf); onError?.(new Error('The graphics device was reset.')); }; canvas.addEventListener('webglcontextlost', onLost); const ro = new ResizeObserver(() => resize()); ro.observe(canvas); cleanup.push(() => ro.disconnect(), () => canvas.removeEventListener('webglcontextlost', onLost));
 
   // Traffic arrives once the game is already playable, so it never delays the start.
-  createTrafficModel().then(async t => { if (disposed) { t.dispose(); return; } scene.add(t.group); await renderer.compileAsync?.(t.group, camera, scene); if (disposed) { t.dispose(); return; } trafficModel = t; game.trafficReady = true; }).catch(e => console.warn('Traffic could not be loaded', e)); cleanup.push(() => trafficModel?.dispose());
+  createTrafficModel().then(async t => { if (disposed) { t.dispose(); return; } scene.add(t.group); await renderer.compileAsync?.(t.group, camera, scene); if (disposed) { t.dispose(); return; } trafficModel = t; trafficShadows(); game.trafficReady = true; }).catch(e => console.warn('Traffic could not be loaded', e)); cleanup.push(() => trafficModel?.dispose());
 
   // Object.assign copies getter values once, so live ones are defined properly.
   Object.defineProperties(game, { vehicle: { get: () => vehicle }, model: { get: () => model } });
@@ -196,7 +203,7 @@ export async function createEngine(canvas, { settings, input, audio, onProgress,
     resetCar() { effects.clear(); const s = car.surface.s; traffic.makeRoom(s); car.place(s, 1.95); rig.reset(car.motion.yaw); post.cut(); emit('reset'); },
     home() { traffic.clear(); parkAt(START_S); while (world.update(car.motion.z, { ...span(), budget: 4 })); vegetation.rebase(); game.stats = { trip: 0, top: 0, time: 0 }; game.setHour(settings.hour); post.cut(); game.setState('menu'); },
     goTo(s, lateral = 1.95) { if (game.testing) traffic.restart(); else traffic.clear(); rain.cut(); car.place(s, lateral); rig.reset(car.motion.yaw); world.rebase(car.motion.x, car.motion.z); vegetation.rebase(); landmarks.rebase(); while (world.update(car.motion.z, { ...span(), budget: 4 })); vegetation.update(car.motion.x, car.motion.z, 0, 1, true); post.cut(); },
-    applySettings() { overlookModel?.setUnits(settings.units === 'mph'); Object.assign(quality, tier(settings.quality)); if (LITE.on !== quality.lite) { LITE.on = quality.lite; scene.traverse(o => { for (const m of [o.material].flat()) if (m) m.needsUpdate = true; }); } governor.reset(); rig.motionScale = settings.cameraMotion; car.transmission = settings.transmission; key.shadow.mapSize.set(quality.shadow, quality.shadow); key.shadow.map?.dispose(); key.shadow.map = null; vegetation.setQuality(quality); game.dynamicScale = 1; game.timeFlow = settings.timeFlow; resize(); },
+    applySettings() { overlookModel?.setUnits(settings.units === 'mph'); Object.assign(quality, tier(settings.quality)); if (LITE.on !== quality.lite) { LITE.on = quality.lite; scene.traverse(o => { for (const m of [o.material].flat()) if (m) m.needsUpdate = true; }); } governor.reset(); rig.motionScale = settings.cameraMotion; car.transmission = settings.transmission; key.shadow.mapSize.set(quality.shadow, quality.shadow); key.shadow.map?.dispose(); key.shadow.map = null; vegetation.setQuality(quality); trafficShadows(); game.dynamicScale = 1; game.timeFlow = settings.timeFlow; resize(); },
     rebuild(seed, curves) { buildWorld(seed, curves); parkAt(START_S); world.rebase(car.motion.x, car.motion.z); while (world.update(car.motion.z, { ...span(), budget: 4 })); vegetation.rebase(); landmarks.rebase(); post.cut(); },
     /** The real car as the HUD sees it: from behind and above, at 32 headings, in its current paint. */
     portrait(cell = 128, frames = 32, tilt = 0.66) {
