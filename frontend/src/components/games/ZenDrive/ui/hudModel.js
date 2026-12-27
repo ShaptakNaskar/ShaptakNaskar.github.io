@@ -8,7 +8,7 @@ export const along = i => REACH * (i / STEPS) ** 1.6; // closer together near th
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 export function createHudModel() {
-  const h = { speed: 0, rpm: 0, trip: 0, rev: 0, red: 0, gear: 1, gears: 6, shift: 0, reverse: false, lean: 0, launch: 0, brake: 0, drift: 0, angle: 0, heading: 0, tracks: [], hold: 0, exit: 0, exitPower: 0, dirt: 0, impact: 0, impactSide: 1, cruise: 0, cruiseAt: 0, steady: 0, paced: 0, overlook: Infinity, overlookN: 0, others: [], brush: 0, brushSide: 1, lateral: 0, open: 0, road: Array.from({ length: STEPS + 1 }, () => ({ x: 0, z: 0 })), milestone: 0, milestoneAge: 9 };
+  const h = { speed: 0, rpm: 0, trip: 0, rev: 0, red: 0, gear: 1, gears: 6, shift: 0, reverse: false, lean: 0, launch: 0, brake: 0, drift: 0, angle: 0, heading: 0, tracks: [], hold: 0, exit: 0, exitPower: 0, dirt: 0, impact: 0, impactSide: 1, cruise: 0, cruiseAt: 0, steady: 0, paced: 0, overlook: Infinity, overlookN: 0, others: [], brush: 0, brushSide: 1, lateral: 0, half: 4.7, open: 0, road: Array.from({ length: STEPS + 1 }, () => ({ x: 0, z: 0 })), milestone: 0, milestoneAge: 9 };
   let lastGear = 1, wasDrift = 0, driftFor = 0, frame = { heading: 0 }, f = {}, trackX = 1e9, trackZ = 1e9, km = 0, first = true, cleanSpeed = 0;
   h.hit = (force, side) => { h.impact = Math.max(h.impact, clamp(force / 7, 0.6, 1)); h.impactSide = side; };
   h.near = side => { h.brush = 1; h.brushSide = side; };
@@ -31,7 +31,7 @@ export function createHudModel() {
     // Tracks: spots on the ground the rear wheels crossed, kept in world space so they stay where they were laid.
     if (Math.hypot(m.x - trackX, m.z - trackZ) > 1.1) { const jump = Math.hypot(m.x - trackX, m.z - trackZ) > 12; trackX = m.x; trackZ = m.z; if (jump) h.tracks.length = 0; h.tracks.unshift({ x: m.x, z: m.z, yaw: m.yaw, on: m.drift || Math.abs(m.slip) > 0.2 ? 1 : s.offroad ? 0.5 : 0, u: 0, v: 0, turn: 0 }); if (h.tracks.length > 26) h.tracks.pop(); }
     const px = m.x - ox, pz = m.z - oz, cu = -(px * c - pz * n), cv = px * n + pz * c; for (const t of h.tracks) { const dx = t.x - ox, dz = t.z - oz; t.u = -(dx * c - dz * n) - cu; t.v = dx * n + dz * c - cv; t.turn = wrap(t.yaw - frame.heading); }
-    h.lateral = damp(h.lateral, clamp(s.lateral ?? 0, -14, 14), 14, dt);
+    h.lateral = damp(h.lateral, clamp(s.lateral ?? 0, -22, 22), 14, dt); h.half = damp(h.half, 4.7 + 7.7 * (s.wide ?? 0), 6, dt);
     h.brush = Math.max(0, h.brush - dt / 0.8); h.others.length = 0; for (const c of game.nearby ?? game.traffic?.cars ?? []) { const z = c.s - at; if (z > -16 && z < REACH * 0.8) h.others.push({ z, d: c.d, dir: c.dir, half: c.half, length: c.length, braking: c.braking }); }
     const nx = game.overlooks?.next(at); if (nx) { h.overlook = nx.distance; h.overlookN = nx.n; } h.trip = game.stats.trip;
     const done = Math.floor(game.stats.trip / (mph ? 1609.34 : 1000) / 5) * 5; if (done > km) { h.milestone = done; h.milestoneAge = 0; } km = done; h.milestoneAge += dt; first = false;

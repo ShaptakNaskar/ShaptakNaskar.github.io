@@ -8,9 +8,10 @@ import { createTraffic } from './traffic.js';
 const HOLD = 78, JOIN = 16, GIVE = 104; // metres after the split: where a car waits for a gap, where the two roads are one again, and where one on the main road stops to let it in
 
 export function createTurning({ fork, road, seed, level }) {
-  const side = createTraffic({ road, seed: seed + fork.n * 131 + 7, level, from: fork.s + JOIN - 2 }), random = mulberry32((seed ^ 0x6d2b79f5) + fork.n * 977), seen = new Map(); let next = 2 + random() * 6; side.quiet = true; side.share = 0.55;
+  const side = createTraffic({ road, seed: seed + fork.n * 131 + 7, level, from: fork.s + (fork.city ? 150 : JOIN - 2) }), random = mulberry32((seed ^ 0x6d2b79f5) + fork.n * 977), seen = new Map(); let next = 2 + random() * 6; side.quiet = true; side.share = 0.55;
+  // OFF: where one who leaves changes roads. From six lanes only the outer one does, where the way out lies right over it.
   // Those who are joining and those already there see each other, before they share a lane.
-  const joining = [], there = [], NOBODY = [], close = c => c.s > fork.s - 60 && c.s < fork.s + 190;
+  const OFF = fork.city ? 106 : JOIN, spot = {}, joining = [], there = [], NOBODY = [], close = c => c.s > fork.s - 60 && c.s < fork.s + 190;
   return Object.assign(side, {
     fork,
     /** main: the traffic of the road that stays. player: where the player is on this side road, `far` if on the other one. */
@@ -26,7 +27,7 @@ export function createTurning({ fork, road, seed, level }) {
         if (main) { let kind = null; for (const o of main.cars) if (o.dir < 0) { if (asked && o.s > fork.s + GIVE + 6 + (o.hold !== null ? 0 : o.v * o.v / 4) && (!kind || o.s < kind.s)) kind = o; } for (const o of main.cars) if (o.dir < 0) o.hold = o === kind || (asked && o.hold !== null && o.s > o.hold) ? fork.s + GIVE : null; asked = false; }
       } else { joining.length = 0; side.merging = null; side.quiet = player.s < fork.s + FORK.portal + 90; side.to = Infinity; for (const c of side.cars) c.hold = null; } // the mouth is out of sight by then
       side.update(dt, far ? { s: player.s, lateral: 60, v: player.v } : player, dark, wet);
-      if (far && main && fork.side < 0) for (let i = main.cars.length - 1; i >= 0; i--) { const c = main.cars[i], d = c.s - fork.s; if (c.dir < 0 || c.stunned > 0) continue; if (d < -120 && d > -420 && !seen.has(c.id)) seen.set(c.id, random() < 0.4); if (d >= JOIN && d < JOIN + 12 && seen.get(c.id) && side.clearAt(c.s, 1)) { seen.delete(c.id); main.cars.splice(i, 1); side.cars.push(c); } }
+      if (far && main && fork.side < 0) for (let i = main.cars.length - 1; i >= 0; i--) { const c = main.cars[i], d = c.s - fork.s; if (c.dir < 0 || c.stunned > 0) continue; if (d < -120 && d > -420 && !seen.has(c.id)) seen.set(c.id, random() < 0.4); if (d >= OFF && d < OFF + 12 && seen.get(c.id) && (!fork.city || c.id % 3 === 2) && side.clearAt(c.s, 1)) { seen.delete(c.id); main.cars.splice(i, 1); if (fork.city) { road.project(c.x, c.z, spot); c.s = spot.s; c.d = c.base = spot.lateral; c.baseV = 0; } side.cars.push(c); } }
     },
   });
 }

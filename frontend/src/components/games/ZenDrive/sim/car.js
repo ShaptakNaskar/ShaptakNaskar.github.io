@@ -3,7 +3,7 @@
 import { createMotion, stepMotion, shiftGear } from './arcade.js';
 import { clamp, damp, smoothstep } from './noise.js';
 import { lumps, soilAt } from './ground.js';
-import { HALF_WIDTH } from './road.js';
+import { CITY_HALF, HALF_WIDTH } from './road.js';
 import { VEHICLES } from './vehicles.js';
 import { oldBox, wantsOldBox } from './boxTest.js';
 
@@ -47,7 +47,17 @@ export function createCar({ road, terrain, hasRail, solids = () => [], contact =
 
   /** Low walls stop a car from either side: the sea wall in town, the stones on the pass. */
   function collideWall(m) {
-    const d = surface.lateral, at = d > HALF_WIDTH && d < 22 && terrain.wallAt ? terrain.wallAt(surface.s) : 0; if (!at) return; const heading = m.yaw - surface.heading, reach = Math.abs(Math.cos(heading)) * CAR.halfWidth + Math.abs(Math.sin(heading)) * CAR.length / 2 + 0.28, side = d < at ? 1 : -1, over = reach - Math.abs(d - at); if (over <= 0) return;
+    const d = surface.lateral, at = d > HALF_WIDTH && d < 22 && terrain.wallAt ? terrain.wallAt(surface.s) : 0; if (at) bar(m, d, at);
+  }
+  /** The six-lane road: a barrier on either side, and one down the middle. */
+  function collideCity(m) {
+    const w = surface.wide ?? 0, d = surface.lateral, side = d < 0 ? -1 : 1; if (surface.ramp) { bar(m, d, side * (HALF_WIDTH + 0.75)); return; } // the way out has one on either side
+    if (d > 26 && d < 80 && w >= 1) { const edge = terrain.quay(surface.s); if (edge) bar(m, d, edge + 8.6); return; } // along the water
+    if (w < 0.02 || Math.abs(d) > 30) return; if (terrain.barrier(surface.s, side)) bar(m, d, side * (HALF_WIDTH + (CITY_HALF - HALF_WIDTH) * w + 0.75 + (side > 0 ? surface.slip : 0))); if (w > 0.85) bar(m, d, 0);
+  }
+  /** A wall along the road, `at` metres to its side, with the car `d` metres to the side. */
+  function bar(m, d, at) {
+    const heading = m.yaw - surface.heading, reach = Math.abs(Math.cos(heading)) * CAR.halfWidth + Math.abs(Math.sin(heading)) * CAR.length / 2 + 0.28, side = d < at ? 1 : -1, over = reach - Math.abs(d - at); if (over <= 0) return;
     const rx = -Math.cos(surface.heading) * side, rz = Math.sin(surface.heading) * side, into = m.vx * rx + m.vz * rz, push = Math.min(over, 0.4); m.x -= rx * push; m.z -= rz * push; car.scrape = Math.max(car.scrape, clamp(m.speed / 25, 0, 1)); if (into <= 0) return;
     m.vx -= rx * into * 1.22; m.vz -= rz * into * 1.22; m.drift = 0; const slow = Math.exp(-RATE * 0.9 - into * 0.016); m.vx *= slow; m.vz *= slow; m.yawRate += (clamp(-Math.atan2(Math.sin(2 * heading), Math.cos(2 * heading)) * 2, -1.6, 1.6) - m.yawRate) * 0.08; car.impact = Math.max(car.impact, into); car.impactSide = side;
   }
@@ -106,7 +116,7 @@ export function createCar({ road, terrain, hasRail, solids = () => [], contact =
     stepMotion(m, input, TACH, surface, RATE, car.transmission, CAR.handling, CAR.dirt);
     if (m.grounded && aloft) { // back on the ground: the body keeps going down, and the heavier it is the further
       const sink = surface.rise - falling; if (aloft > 0.1 && sink > 0.8) { const hit = Math.min(7, sink); joltV -= hit * 0.16 * (0.7 + 0.3 * CAR.mass); joltPitchV += hit * 0.05; car.landing = Math.max(car.landing, hit); } aloft = 0; }
-    collideRail(m); collideWall(m); collideParapet(m); collideRailings(m); collideSolids(m);
+    collideRail(m); collideWall(m); collideCity(m); collideParapet(m); collideRailings(m); collideSolids(m);
     const hit = contact(m, CAR); if (hit > 0.3) { car.impact = Math.max(car.impact, hit); car.impactSide = contact.side ?? 1; }
     settle(RATE);
   }

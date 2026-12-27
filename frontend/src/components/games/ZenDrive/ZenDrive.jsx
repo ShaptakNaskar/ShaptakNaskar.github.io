@@ -64,7 +64,7 @@ export default function ZenDrive() {
   const drive = useCallback(async anew => {
     // iPhones forget the tilt permission between visits and only grant it from a tap, and this is one.
     if (live.current.tilt && !controls.current.tilt.on) controls.current.tilt.start().then(r => { if (r !== 'on') change({ tilt: false }); });
-    await sound.current?.unlock(); sound.current?.ignite(); if (anew) { live.current.seed = newSeed(); saveSettings(live.current); game.current?.begin(); } else game.current?.setState('drive'); }, [change]);
+    await sound.current?.unlock(); sound.current?.ignite(); const toCity = import.meta.env.DEV && new URLSearchParams(location.search).has('city'); if (anew) { live.current.seed = newSeed(); saveSettings(live.current); if (!toCity) game.current?.begin(); } else if (!toCity) game.current?.setState('drive'); if (toCity) game.current?.toCity(); }, [change]);
   const home = useCallback(() => { game.current.toLastOverlook(); }, []);
   const measure = useCallback(async kind => {
     const g = game.current; if (!g || g.testing) return; dialog.current?.close(); setTest({ p: 0, words: 'Starting' }); let shown = 0;

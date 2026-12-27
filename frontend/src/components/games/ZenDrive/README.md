@@ -253,3 +253,16 @@ and join (left forks), stopping for a gap; after 3 s someone lets them in. When 
 the tunnel with them and becomes the traffic of the new country. `game.nearby` lists every car around the player on either road.
 
 The echo in `audio/audio.js` follows `game.deep` and is only connected near a tunnel, since it costs processor time even in silence.
+
+## The city
+
+A map of its own behind some tunnels. `regions.cities` lists them; `DISTRICTS` in `sim/regions.js` holds each district's length,
+bends and height, and `regions.quarter(s)` says how much of each there is. The city goes on until a fork's tunnel is taken: staying
+on the road leads to the next district, the exit always to the coast.
+
+`regions.wide(s)` is 1 where there are six lanes, `road.half(s)` is half the paved width, `regions.slip(s)` the extra lane before an
+exit. Anything that needs the edge of the road asks these, not `HALF_WIDTH`. `laneAt(i, wide)` is the middle of a lane; a car's
+lane is its number modulo three. `terrain.barrier(s, side)` says whether the barrier stands there, `terrain.stilts` how high the
+road is above the ground. `gfx/city.js` builds one mesh per slice; windows are drawn by the shader from `aFace` (metres along the
+wall, metres up, the building's number, kind of face). The road is lit evenly on purpose: pools under the lamps flash at speed.
+With the dev server, `/games/zendrive?city` starts a drive just before a fork that leads there.

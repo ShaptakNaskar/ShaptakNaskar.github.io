@@ -6,6 +6,7 @@ import { HALF_WIDTH } from './road.js';
 
 // off: how far it can sit to either side of straight out (rad); d: metres; y: height above the sea.
 export const SIGHTS = {
+  airship: { size: 62, seek: 'an airship', name: 'The night airship', line: 'It has been advertising nothing since midnight.', d: 640, y: 118, off: [0.16, 0.50], radius: 26, city: true },
   whale: { size: 14, seek: 'a whale', name: 'Humpback whale', line: 'She sleeps with half her brain at a time.', d: 250, y: 0, off: [0.20, 0.55], radius: 9 },
   sail: { size: 11, seek: 'a red sail', name: 'The red sail', line: 'Out most evenings. Nobody has seen her come in.', d: 300, y: 0, off: [0.22, 0.62], radius: 8 },
   balloon: { size: 27, seek: 'a balloon', name: 'Hot-air balloon', line: 'No engine, no steering, no hurry.', d: 520, y: 78, off: [0.25, 0.70], radius: 16, fair: true },
@@ -14,16 +15,17 @@ export const SIGHTS = {
   biplane: { size: 10, seek: 'an old plane', name: 'Mail plane', line: 'Same loop every day. There is no mail.', d: 300, y: 52, off: [0.10, 0.40], radius: 13, fair: true },
 };
 export const STORM_LINE = 'Nothing flies in this. She still goes out.';
-const KINDS = Object.keys(SIGHTS);
+const KINDS = Object.keys(SIGHTS).filter(k => !SIGHTS[k].city);
 
 export const RAIL = HALF_WIDTH + 13.4; // where the low rail stands, metres from the road's centre
 
 export function createOverlooks({ road, terrain, seed = 1 }) {
-  const cache = new Map(), spot = (s, lateral, out = {}) => { const f = road.at(s, {}); out.x = f.x - Math.cos(f.heading) * lateral; out.z = f.z + Math.sin(f.heading) * lateral; out.y = terrain.height(out.x, out.z); out.heading = f.heading; return out; };
+  const cache = new Map(), shift = s => road.half(s) - HALF_WIDTH, spot = (s, across, out = {}) => { const f = road.at(s, {}), lateral = across + shift(s); // everything stands off from the edge of the road, however wide
+    out.x = f.x - Math.cos(f.heading) * lateral; out.z = f.z + Math.sin(f.heading) * lateral; out.y = terrain.height(out.x, out.z); out.heading = f.heading; return out; };
   /** Six different sights in every run of six, in an order that depends on the road. */
   function kind(n) { const round = Math.floor(n / KINDS.length), order = KINDS.map((k, i) => [n === 0 && round === 0 && k === 'whale' ? -1 : hash2(round, i, seed + 71), k]).sort((a, b) => a[0] - b[0]); const list = order.map(o => o[1]); if (round === 0) { list.splice(list.indexOf('whale'), 1); list.unshift('whale'); } return list[n % KINDS.length]; }
   function get(n) {
-    let o = cache.get(n); if (o) return o; const { s } = terrain.viewpoint(n), what = kind(n), info = SIGHTS[what], viewer = spot(s + 2, RAIL - 0.75), eye = viewer.y + 1.52, out = viewer.heading - Math.PI / 2;
+    let o = cache.get(n); if (o) return o; const { s } = terrain.viewpoint(n), what = road.regions.at(s, {}).city > 0.5 ? 'airship' : kind(n), info = SIGHTS[what], viewer = spot(s + 2, RAIL - 0.75), eye = viewer.y + 1.52, out = viewer.heading - Math.PI / 2;
     // Put it where the rail really has a clear line to it.
     // Checked down to the waterline and across its whole beat, since boats move and a storm puts a trawler here.
     const seen = (a, d) => { let worst = 1e9; for (const side of [-0.08, 0, 0.08]) { const tx = viewer.x + Math.sin(out + a + side) * d, tz = viewer.z + Math.cos(out + a + side) * d; if (terrain.height(tx, tz) > -2) return -1; for (let r = 8; r < d; r += r < 110 ? 3 : 14) worst = Math.min(worst, eye + (0.6 - eye) * r / d - terrain.height(viewer.x + (tx - viewer.x) * r / d, viewer.z + (tz - viewer.z) * r / d)); } return worst; };
@@ -35,8 +37,8 @@ export function createOverlooks({ road, terrain, seed = 1 }) {
   function nearest(s) { const n = Math.max(0, Math.round((s - terrain.viewpoint(0).s) / 4200)); let b = n; for (const k of [n - 1, n + 1]) if (k >= 0 && Math.abs(terrain.viewpoint(k).s - s) < Math.abs(terrain.viewpoint(b).s - s)) b = k; return b; }
   function passed(s) { let n = nearest(s); while (n > 0 && terrain.viewpoint(n).s > s + 24) n--; return n; }
   /** The overlook the car is parked at, or null. */
-  function parkedAt(s, lateral, speed) { const n = nearest(s); return Math.abs(terrain.viewpoint(n).s - s) < 24 && lateral > HALF_WIDTH + 0.6 && lateral < RAIL + 1 && speed < 1.4 ? n : null; }
+  function parkedAt(s, lateral, speed) { const n = nearest(s); return Math.abs(terrain.viewpoint(n).s - s) < 24 && lateral - shift(s) > HALF_WIDTH + 0.6 && lateral - shift(s) < RAIL + 1 && speed < 1.4 ? n : null; }
   /** Solid things at an overlook, for collisions. */
   function solids(x, z, s, out) { const o = get(nearest(s)); if (Math.abs(o.s - s) > 70) return out; o.solids ??= [[2, RAIL - 0.75, 0.22], [12, RAIL - 1.6, 0.16], [-7, RAIL - 1.5, 0.5], ...Array.from({ length: 27 }, (_, i) => [-19.5 + i * 1.5, RAIL, 0.16])].map(([ds, l, r]) => ({ ...spot(o.s + ds, l), r })); for (const q of o.solids) if (Math.abs(q.x - x) < 14 && Math.abs(q.z - z) < 14) out.push(q); return out; }
-  return { get, next, nearest, passed, parkedAt, solids, spot, kind };
+  return { get, next, nearest, passed, parkedAt, solids, spot, kind, shift };
 }

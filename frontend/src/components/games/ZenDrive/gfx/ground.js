@@ -81,20 +81,23 @@ export function createGroundMaterials(assets) {
      Mat a=take(p/2.,4.,dx/2.,dy/2.);Mat b=take(p.yx/16.,4.,dx.yx/16.,dy.yx/16.);
      vec3 col=mix(a.a,b.a,.4);col=mix(vec3(dot(col,vec3(.33))),col,.5)*vec3(.30,.305,.325);
      col*=.80+.42*n1.r;
-     float lane=abs(abs(d)-1.95);float track=exp(-pow((lane-.78)*3.2,2.));col*=1.-.20*track*(.5+n3.r);float oil=exp(-lane*lane*7.);col*=1.-.15*oil*n3.g;
+     float W=clamp(vRoad.z-2.,0.,1.),H=mix(4.7,12.4,W),E=step(0.,d)*max(vRoad.z-3.,0.)*10.,ad=abs(d),six=smoothstep(.75,.95,W);float lane=mix(abs(ad-1.95),min(abs(ad-2.65),min(abs(ad-6.15),abs(ad-9.65))),six);float track=exp(-pow((lane-.78)*3.2,2.));col*=1.-.20*track*(.5+n3.r);float oil=exp(-lane*lane*7.);col*=1.-.15*oil*n3.g;
      // Resurfaced panels and sealed cracks.
-     float pn=texture2D(uNoise,vec2(floor(s/27.)*.137,step(0.,d)*.31+.1)).a;float panel=step(.70,pn);col*=1.-.20*panel;
-     float ck=abs(texture2D(uNoise,q*vec2(.021,.013)+.11).r-.5);float crack=smoothstep(.007,.002,ck)*smoothstep(.50,.62,n1.g)*(1.-panel);col*=1.-.62*crack;
+     float pn=texture2D(uNoise,vec2(floor(s/27.)*.137,step(0.,d)*.31+.1)).a;float panel=step(.70,pn);col*=1.-.20*panel*(1.-.8*six);
+     float ck=abs(texture2D(uNoise,q*vec2(.021,.013)+.11).r-.5);float crack=smoothstep(.007,.002,ck)*smoothstep(.50,.62,n1.g)*(1.-panel)*(1.-.6*six);col*=1.-.62*crack;
      float fw=max(fwidth(d)*.7,.004);float wear=smoothstep(.16,.52,n2.g*.6+n1.b*.55);
      float dash=smoothstep(.0,.06,fract(s/12.)*12.)*smoothstep(4.06,4.,fract(s/12.)*12.);dash=mix(dash,.34,smoothstep(120.,320.,dist));
-     float centre=mix(line(d,.055,fw)*dash,max(line(d-.11,.05,fw),line(d+.11,.05,fw)),step(.5,vRoad.z));float edge=line(abs(d)-4.18,.065,fw);
-     float paint=max(edge,centre)*(.58+.42*wear)*(1.-crack*.5);vec3 pc=mix(vec3(.62,.62,.58),vec3(.66,.42,.07),step(abs(d),1.));col=mix(col,pc*(.82+.18*n2.r),paint);
-     float grit=smoothstep(4.25,4.75,abs(d)+(n2.r-.5)*.55);Mat g=take(p/4.,3.,dx/4.,dy/4.);col=mix(col,g.a*.8,grit*.75);
+     float centre=mix(line(d,.055,fw)*dash,max(line(d-.11,.05,fw),line(d+.11,.05,fw)),step(.5,vRoad.z));float edge=line(ad-H-E+.52,.065,fw);if(E>1.)edge=max(edge,line(ad-11.5,.09,fw)*dash);if(W>.001){centre*=1.-six;edge=max(edge,six*max(line(ad-.72,.065,fw),max(line(ad-4.4,.06,fw),line(ad-7.9,.06,fw))*dash));}
+     float paint=max(edge,centre)*(.58+.42*wear)*(1.-crack*.5);vec3 pc=mix(vec3(.62,.62,.58),vec3(.66,.42,.07),step(ad,1.));col=mix(col,pc*(.82+.18*n2.r),paint);
+     float grit=smoothstep(H+E-.45,H+E+.05,ad+(n2.r-.5)*.55);Mat g=take(p/4.,3.,dx/4.,dy/4.);col=mix(col,g.a*.8,grit*.75);
      float rough=mix(.82,.62,track*.6)+.1*(a.r-.5);rough=mix(rough,.5,paint);float hollow=smoothstep(.45,.68,n1.r*.55+n3.g*.45+track*.10);float pud=uWet*hollow;
      col*=1.-uWet*.42;rough=mix(rough,.30,uWet);rough=mix(rough,.035,pud);
      diffuseColor.rgb=col;gR=rough;vec3 t=vec3(a.n.x,0.,a.n.y)*.55*(1.-pud)*(1.-paint*.5)*smoothstep(90.,15.,dist);if(uRain>.02&&dist<46.){vec2 rp=vWp.xz*5.2;vec3 rg=vec3(0.);for(int k=0;k<2;k++){vec2 c=floor(rp)+float(k)*17.;vec4 h=texture2D(uNoise,(c+.5)/512.);vec2 o=fract(rp)-.5-(h.rg-.5)*.5;float ph=fract(uTime*1.5+h.a*7.+h.b*3.);float r=length(o);float ring=sin((r-ph*.42)*38.)*smoothstep(.13,.0,abs(r-ph*.42))*(1.-ph)*step(h.a,.35+.6*uRain);rg.xz+=o/max(r,.02)*ring;rp=rp*1.31+5.;}t+=rg*.15*uRain*smoothstep(46.,8.,dist)*(.35+.65*pud);}
      gN=normalize(normalize(vWn)+t);gMirror=clamp(uWet*(.16+.84*pud)*(1.-grit),0.,1.);`,
-    fEnd: 'gl_FragColor.a=1.+gMirror;', fNormal: 'normal=normalize((viewMatrix*vec4(gN,0.)).xyz);', fRough: 'roughnessFactor=gR;', fLight: APPLY_LIGHTS,
+    fEnd: 'gl_FragColor.a=1.+gMirror;', fNormal: 'normal=normalize((viewMatrix*vec4(gN,0.)).xyz);', fRough: 'roughnessFactor=gR;',
+    // The six-lane road is lit evenly from end to end. A pool of light under each lamp looks right standing still, but at
+    // speed the road then flashes three times a second, which hurts to look at.
+    fLight: `${APPLY_LIGHTS}reflectedLight.directDiffuse+=diffuseColor.rgb*vec3(1.,.60,.30)*uNight*six*(.40-.013*ad);`,
   });
 
   // --- Sea --------------------------------------------------------------------

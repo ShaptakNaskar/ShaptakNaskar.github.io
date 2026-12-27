@@ -8,6 +8,7 @@ import { HALF_WIDTH } from '../sim/road.js';
 import { FORK } from '../sim/regions.js';
 import { createDressMaterial, createPool, dress } from './dress.js';
 import { createLive, tint } from './sites.js';
+import { city, createCityMaterial } from './city.js';
 import { portalFace } from './tube.js';
 import { gantry, roadsideSign } from './signs.js';
 import { RAIL_OFFSET } from '../sim/car.js';
@@ -56,7 +57,7 @@ export function createWorld({ road, terrain, materials, seed, vegetation, first 
   const regionsAt = road.regions.at;
   const root = new THREE.Group(); root.name = 'world';
   const solids = new Map(), chunks = new Map(), geo = propGeometries(), boulders = [boulder(3), boulder(8)], pool = {};
-  const dressed = createDressMaterial(), pool0 = createPool(), alive = createLive(), country = {};
+  const dressed = createDressMaterial(), towers = createCityMaterial(), pool0 = createPool(), alive = createLive(), country = {};
   const wireMat = new THREE.LineBasicMaterial({ color: 0x0b0b0c, transparent: true, opacity: 0.55 });
   const RN = ROWS + 3, PLAIN = COLUMNS.length, ROOM = RN * (PLAIN + BESIDE.length), H = new Float32Array(ROOM), PX = new Float32Array(ROOM), LAT = new Float32Array(ROOM), PULL = new Float32Array(ROOM), info = {}, f = {}, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
 
@@ -83,16 +84,16 @@ export function createWorld({ road, terrain, materials, seed, vegetation, first 
       // Where the extra columns end, the edge has to be the edge the next slice draws.
       if (last && r >= ROWS + 1) for (let c = 0; c < PLAIN - 1; c++) { const o = COLUMNS[c], n = COLUMNS[c + 1], a = cx + o * lerp(sec, 1, smoothstep(12, 90, Math.abs(o))), b = cx + n * lerp(sec, 1, smoothstep(12, 90, Math.abs(n))), ha = terrain.height(a, z), hb = terrain.height(b, z); for (let q = 0; q < CN; q++) if (row[q] > a + 0.01 && row[q] < b - 0.01) H[r * CN + q] = lerp(ha, hb, (row[q] - a) / (b - a)); }
     }
-    yield; const sMid = road.sAtZ(z0 + CHUNK / 2), yard = terrain.sites.near(sMid).length > 0; regionsAt(sMid, country); const n = (ROWS + 1) * CN, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), mask = new Float32Array(n * 3);
+    yield; const sMid = road.sAtZ(z0 + CHUNK / 2), yard = terrain.sites.near(sMid).length > 0; regionsAt(sMid, country); const halfMid = road.half(sMid), n = (ROWS + 1) * CN, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), mask = new Float32Array(n * 3);
     for (let r = 0; r <= ROWS; r++) for (let c = 0; c < CN; c++) {
       const k = (r + 1) * CN + c, i = r * CN + c, z = z0 + r * ROW; let cl = c ? k - 1 : k, cr = c < CN - 1 ? k + 1 : k; if (beside) { while (cl > (r + 1) * CN && PX[k] - PX[cl] < 0.5) cl--; while (cr < (r + 2) * CN - 1 && PX[cr] - PX[k] < 0.5) cr++; } const up = k + CN, dn = k - CN;
       pos[i * 3] = PX[k] - ox; pos[i * 3 + 1] = H[k]; pos[i * 3 + 2] = z - oz;
       const gx = (H[cr] - H[cl]) / (PX[cr] - PX[cl]), gz = (H[up] - H[dn] - gx * (PX[up] - PX[dn])) / (2 * ROW), l = Math.hypot(gx, 1, gz);
       nor[i * 3] = -gx / l; nor[i * 3 + 1] = 1 / l; nor[i * 3 + 2] = -gz / l;
-      const d = LAT[k], a = Math.abs(d);
-      mask[i * 3] = Math.max(1 - smoothstep(HALF_WIDTH + 0.4, HALF_WIDTH + 2.6, a), PULL[k] * (d > 0 ? 1 - smoothstep(HALF_WIDTH + 12, HALF_WIDTH + 16, d) : 0));
+      const d = LAT[k], a = Math.abs(d), wide0 = halfMid;
+      mask[i * 3] = Math.max(1 - smoothstep(HALF_WIDTH + 0.4, HALF_WIDTH + 2.6, a), PULL[k] * (d > 0 ? 1 - smoothstep(wide0 + 12, wide0 + 16, d) : 0));
       if (yard) mask[i * 3] = Math.max(mask[i * 3], terrain.sites.paved(sMid, PX[k], z) * 0.92);
-      mask[i * 3 + 1] = d > 0 ? smoothstep(4, 40, d) * 0.45 : 0.2 * smoothstep(120, 500, H[k]); mask[i * 3 + 2] = d < 0 || country.forest ? vegetation.forest(PX[k], z, a, H[k]) : 0; if (country.forest) mask[i * 3 + 1] *= 1 - country.forest; if (country.pass) mask[i * 3 + 1] = lerp(mask[i * 3 + 1], -1, country.pass * smoothstep(96, 150, H[k])); if (country.town) mask[i * 3] = Math.max(mask[i * 3], country.town * smoothstep(75, 45, a) * (d < 0 ? 0.55 : 0));
+      mask[i * 3 + 1] = d > 0 ? smoothstep(4, 40, d) * 0.45 : 0.2 * smoothstep(120, 500, H[k]); mask[i * 3 + 2] = d < 0 || country.forest ? vegetation.forest(PX[k], z, a, H[k]) : 0; if (country.forest) mask[i * 3 + 1] *= 1 - country.forest; if (country.pass) mask[i * 3 + 1] = lerp(mask[i * 3 + 1], -1, country.pass * smoothstep(96, 150, H[k])); if (country.city) { mask[i * 3] = Math.max(mask[i * 3], country.city * smoothstep(210, 150, a) * 0.9); mask[i * 3 + 2] *= 1 - country.city; } if (country.town) mask[i * 3] = Math.max(mask[i * 3], country.town * smoothstep(75, 45, a) * (d < 0 ? 0.55 : 0));
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('aMask', new THREE.BufferAttribute(mask, 3)); g.setIndex(beside || mouths.length ? openings(CN, mouths, z0) : landIndex); g.computeBoundingSphere();
     const land = new THREE.Mesh(g, materials.land); land.receiveShadow = true; land.name = 'land'; group.add(land);
@@ -117,7 +118,7 @@ export function createWorld({ road, terrain, materials, seed, vegetation, first 
   function buildSpur(ci, group, ox, oz) {
     const p = terrain.spur(road.sAtZ(ci * CHUNK)) ?? terrain.spur(road.sAtZ((ci + 1) * CHUNK)); if (!p) return; const { fork } = p, B = p.road, s0 = Math.max(fork.s + 2, B.sAtZ(ci * CHUNK)), s1 = Math.min(fork.s + FORK.portal + 0.6, B.sAtZ((ci + 1) * CHUNK)); if (s1 - s0 < 0.5) return;
     const cross = [-HALF_WIDTH - 0.55, -HALF_WIDTH, -1.95, 0, 1.95, HALF_WIDTH, HALF_WIDTH + 0.55], K = cross.length, rows = Math.max(2, Math.ceil((s1 - s0) / 2)), base = Math.floor(s0 / 768) * 768, pos = [], nor = [], rd = [], idx = [], g = {};
-    for (let r = 0; r <= rows; r++) { B.at(lerp(s0, s1, r / rows), f); road.at(road.sAtZ(f.z), g); const c = Math.cos(f.heading), sn = Math.sin(f.heading), edge = (f.x - g.x) * fork.side - HALF_WIDTH + 0.12; // how far the first road's edge is from this one's middle, on the inner side
+    for (let r = 0; r <= rows; r++) { B.at(lerp(s0, s1, r / rows), f); road.at(road.sAtZ(f.z), g); const c = Math.cos(f.heading), sn = Math.sin(f.heading), edge = (f.x - g.x) * fork.side - road.half(g.s) - road.regions.slip(g.s) + 0.12; // how far the first road's edge is from this one's middle, on the inner side
       for (let k = 0; k < K; k++) { let d = cross[k]; if (d * fork.side > edge) d = edge * fork.side; const out = Math.abs(d) > HALF_WIDTH; pos.push(f.x - c * d - ox, f.y + f.bank * clamp(d, -HALF_WIDTH, HALF_WIDTH) - (out ? 0.22 : 0), f.z + sn * d - oz); const up = new THREE.Vector3(c * f.bank - sn * f.grade, 1, -sn * f.bank - c * f.grade).normalize(); nor.push(up.x, up.y, up.z); rd.push(d, f.s - base, 0); if (r < rows && k < K - 1) { const a = r * K + k, b = a + K; idx.push(a, a + 1, b, a + 1, b + 1, b); } } }
     const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); q.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); q.setAttribute('aRoad', new THREE.Float32BufferAttribute(rd, 3)); q.setIndex(idx); q.computeBoundingSphere(); const mesh = new THREE.Mesh(q, materials.road); mesh.receiveShadow = true; mesh.name = 'road'; group.add(mesh);
   }
@@ -128,31 +129,31 @@ export function createWorld({ road, terrain, materials, seed, vegetation, first 
     const k = road.regions.forkNear(s0); if (!k || k.taken) return out; const INK = [0.03, 0.03, 0.03], BOARD = [0.60, 0.42, 0.05], POST = [0.30, 0.31, 0.32];
     // What the main road comes to next is still this country; behind the tunnel it is whatever that road's own plan says.
     const ways = () => [{ country: road.regions.name(k.s + 1300), side: 0, through: false }, { country: terrain.spur(k.s + 10).road.regions.name(k.s + FORK.exit + 420), side: -k.side, through: true }];
-    for (const d of [-420, -100]) { const s = k.s + d; if (s < s0 || s >= s1) continue; const f1 = road.at(s, {}), over = d > -200, lat = over ? 0 : HALF_WIDTH + 4.6, x = f1.x - Math.cos(f1.heading) * lat, z = f1.z + Math.sin(f1.heading) * lat; set(over ? gantry(ways(), HALF_WIDTH) : roadsideSign(ways()), x, over ? f1.y : terrain.height(x, z), z, f1.heading); if (over) for (const e of [-1, 1]) solids.get(Math.floor(z / CHUNK))?.push({ x: x + Math.cos(f1.heading) * e * (HALF_WIDTH + 2.4), z: z - Math.sin(f1.heading) * e * (HALF_WIDTH + 2.4), r: 0.3 }); }
-    { const p = terrain.spur(k.s + 60), s = k.s + 142; if (p && s >= s0 && s < s1) { const a = road.at(s, {}), b = p.road.at(p.road.sAtZ(a.z), {}), x = (a.x + b.x) / 2, z = a.z, y = terrain.height(x, z); set([box(2.2, 1.6, 0.1, 0, 1.7, 0, BOARD), box(0.14, 2, 0.14, -0.8, 0.4, 0.12, POST), box(0.14, 2, 0.14, 0.8, 0.4, 0.12, POST), ...[-1, 1].flatMap(e => [tint(new THREE.BoxGeometry(0.2, 0.9, 0.05).rotateZ(e * 0.8).translate(e * 0.55, 1.95, -0.09), INK), tint(new THREE.BoxGeometry(0.2, 0.9, 0.05).rotateZ(-e * 0.8).translate(e * 0.55, 1.45, -0.09), INK)])], x, y, z, a.heading); } }
+    for (const d of [-420, -100]) { const s = k.s + d; if (s < s0 || s >= s1) continue; const f1 = road.at(s, {}), over = d > -200, half = road.half(s), lat = over ? 0 : half + 4.6, x = f1.x - Math.cos(f1.heading) * lat, z = f1.z + Math.sin(f1.heading) * lat; set(over ? gantry(ways(), half) : roadsideSign(ways()), x, over ? f1.y : terrain.height(x, z), z, f1.heading); if (over) for (const e of [-1, 1]) solids.get(Math.floor(z / CHUNK))?.push({ x: x + Math.cos(f1.heading) * e * (half + 2.4), z: z - Math.sin(f1.heading) * e * (half + 2.4), r: 0.3 }); }
+    { const p = terrain.spur(k.s + 60), s = k.s + (k.city ? 172 : 142); if (p && s >= s0 && s < s1) { const a = road.at(s, {}), b = p.road.at(p.road.sAtZ(a.z), {}), x = (a.x + b.x + k.side * (road.half(s) - HALF_WIDTH)) / 2, z = a.z, y = terrain.height(x, z); set([box(2.2, 1.6, 0.1, 0, 1.7, 0, BOARD), box(0.14, 2, 0.14, -0.8, 0.4, 0.12, POST), box(0.14, 2, 0.14, 0.8, 0.4, 0.12, POST), ...[-1, 1].flatMap(e => [tint(new THREE.BoxGeometry(0.2, 0.9, 0.05).rotateZ(e * 0.8).translate(e * 0.55, 1.95, -0.09), INK), tint(new THREE.BoxGeometry(0.2, 0.9, 0.05).rotateZ(-e * 0.8).translate(e * 0.55, 1.45, -0.09), INK)])], x, y, z, a.heading); } }
     return out;
   }
 
   function buildRoad(ci, group, ox, oz) {
     let s0 = road.sAtZ(ci * CHUNK); const s1 = road.sAtZ((ci + 1) * CHUNK); if (road.tunnel(s1)) return; { const k = road.tunnel(s0); if (k) s0 = k.s + FORK.exit - 0.6; } // inside a tunnel the tube has its own floor
     const rows = Math.max(2, Math.ceil((s1 - s0) / 2)), base = Math.floor(s0 / 768) * 768;
-    const cross = [-HALF_WIDTH - 0.55, -HALF_WIDTH, -1.95, 0, 1.95, HALF_WIDTH, HALF_WIDTH + 0.55], W = cross.length, pos = [], nor = [], rd = [], idx = [];
+    const W = 7, pos = [], nor = [], rd = [], idx = [];
     for (let r = 0; r <= rows; r++) {
-      road.at(lerp(s0, s1, r / rows), f); const c = Math.cos(f.heading), sn = Math.sin(f.heading), solid = Math.abs(f.curvature) > 0.0035 ? 1 : 0;
+      road.at(lerp(s0, s1, r / rows), f); const c = Math.cos(f.heading), sn = Math.sin(f.heading), wide = road.regions.wide(f.s), half = road.half(f.s), slip = road.regions.slip(f.s), edge = half + slip, cross = [-half - 0.55, -half, -half * 0.415, 0, half * 0.415, edge, edge + 0.55], solid = wide > 0 ? 2 + wide + slip / 10 : Math.abs(f.curvature) > 0.0035 ? 1 : 0; // 2 to 3: on the way to six lanes
       for (let k = 0; k < W; k++) {
-        const d = cross[k], out = Math.abs(d) > HALF_WIDTH; pos.push(f.x - c * d - ox, f.y + f.bank * clamp(d, -HALF_WIDTH, HALF_WIDTH) - (out ? 0.22 : 0), f.z + sn * d - oz);
+        const d = cross[k], out = d < -half - 0.01 || d > edge + 0.01; pos.push(f.x - c * d - ox, f.y + f.bank * clamp(d, -half, edge) - (out ? 0.22 : 0), f.z + sn * d - oz);
         const up = new THREE.Vector3(c * f.bank - sn * f.grade, 1, -sn * f.bank - c * f.grade).normalize(); nor.push(up.x, up.y, up.z); rd.push(d, f.s - base, solid);
         if (r < rows && k < W - 1) { const a = r * W + k, b = a + W; idx.push(a, a + 1, b, a + 1, b + 1, b); }
       }
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('aRoad', new THREE.Float32BufferAttribute(rd, 3)); g.setIndex(idx); g.computeBoundingSphere();
     const mesh = new THREE.Mesh(g, materials.road); mesh.receiveShadow = true; mesh.name = 'road'; group.add(mesh);
-    const at = (s, d, lift = 0) => { road.at(s, f); const x = f.x - Math.cos(f.heading) * d, z = f.z + Math.sin(f.heading) * d; return [x, (Math.abs(d) <= HALF_WIDTH ? f.y + f.bank * d : terrain.height(x, z)) + lift, z, f.heading]; };
-    const every = (step, fn) => { for (let i = Math.ceil(s0 / step); i * step < s1; i++) fn(i * step, i); }, free = (s, d, m) => { road.at(s, f); terrain.height(f.x - Math.cos(f.heading) * d, f.z + Math.sin(f.heading) * d, info); return (info.spur ?? 99) > HALF_WIDTH + m; };
+    const at = (s, d, lift = 0) => { road.at(s, f); const x = f.x - Math.cos(f.heading) * d, z = f.z + Math.sin(f.heading) * d; return [x, (Math.abs(d) <= road.half(s) ? f.y + f.bank * d : terrain.height(x, z)) + lift, z, f.heading]; };
+    const every = (step, fn) => { for (let i = Math.ceil(s0 / step); i * step < s1; i++) fn(i * step, i); }, free = (s, d, m) => { if (road.regions.wide(s) > 0) return false; road.at(s, f); terrain.height(f.x - Math.cos(f.heading) * d, f.z + Math.sin(f.heading) * d, info); return (info.spur ?? 99) > HALF_WIDTH + m; };
 
-    const eyes = []; every(12, s => { eyes.push(at(s + 8, 0)); }); { const es = instanced('eyes', geo.eye, materials.props, eyes, ox, oz); if (es) group.add(es); };
+    const eyes = []; every(12, s => { const w = road.regions.wide(s + 8); if (w <= 0) eyes.push(at(s + 8, 0)); else if (w > 0.97) for (const d of [-7.9, -4.4, 4.4, 7.9]) eyes.push(at(s + 8, d)); }); { const es = instanced('eyes', geo.eye, materials.props, eyes, ox, oz); if (es) group.add(es); };
     const posts = []; every(48, s => { if (terrain.onBridge(s)) return; if (!terrain.sites.mouth(s, 1) && free(s, -HALF_WIDTH - 1.15, 1)) posts.push(at(s, -HALF_WIDTH - 1.15)); if (!terrain.hasRail(s) && !terrain.pier.mouth(s) && terrain.pulloff(s) < 0.01 && free(s, HALF_WIDTH + 1.15, 1)) posts.push(at(s, HALF_WIDTH + 1.15)); }); const pm = instanced('posts', geo.post, materials.props, posts, ox, oz, true); if (pm) group.add(pm);
-    const signs = []; every(20, s => { road.at(s, f); const k = f.curvature; if (Math.abs(k) > 1 / 135) { const side = k > 0 ? 1 : -1; const p = at(s, side * (HALF_WIDTH + 1.9)); if (terrain.pulloff(s) < 0.01 && !terrain.sites.mouth(s, side > 0 ? -1 : 1)) signs.push([p[0], p[1], p[2], p[3] + side * -0.18, side > 0 ? [-1, 1, 1] : 1]); } });
+    const signs = []; every(20, s => { road.at(s, f); const k = f.curvature; if (Math.abs(k) > 1 / 135 && road.regions.wide(s) <= 0) { const side = k > 0 ? 1 : -1; const p = at(s, side * (HALF_WIDTH + 1.9)); if (terrain.pulloff(s) < 0.01 && !terrain.sites.mouth(s, side > 0 ? -1 : 1)) signs.push([p[0], p[1], p[2], p[3] + side * -0.18, side > 0 ? [-1, 1, 1] : 1]); } });
     // Mirroring flips winding, so left- and right-hand signs are separate geometry.
     const flip = signs.filter(a => Array.isArray(a[4])), keep = signs.filter(a => !Array.isArray(a[4]));
     for (const [list, name] of [[flip, 'chevronFlip'], [keep, 'chevron']]) { const s = instanced(name, geo[name], materials.props, list.map(a => a.slice(0, 4)), ox, oz, true); if (s) group.add(s); }
@@ -187,7 +188,7 @@ export function createWorld({ road, terrain, materials, seed, vegetation, first 
   }
 
   function buildRocks(ci, group, ox, oz) {
-    const r = mulberry32(ci * 7919 + seed), lists = [[], []], z0 = ci * CHUNK;
+    const r = mulberry32(ci * 7919 + seed), lists = [[], []], z0 = ci * CHUNK; if (regionsAt(road.sAtZ(z0), {}).city > 0.3) return;
     for (let i = 0; i < 46; i++) {
       const z = z0 + r() * CHUNK, sea = r() < 0.72; road.at(road.sAtZ(z), f); const o = sea ? -(20 + r() * 150) : 9 + r() ** 2 * 190, x = f.x + o, h = terrain.height(x, z, info), size = r(); if (terrain.pier.reserved(x, z) || terrain.sites.reserved(info.s, x, z)) continue;
       const s = sea ? 0.35 + 2.6 * size ** 3 : 0.25 + 1.7 * size ** 4;
@@ -208,7 +209,7 @@ export function createWorld({ road, terrain, materials, seed, vegetation, first 
   function* build(ci) {
     const z = ci * CHUNK; road.at(road.sAtZ(z), f);
     const ox = Math.round(f.x / 64) * 64, oz = z, group = new THREE.Group(); group.userData = { ox, oz };
-    solids.set(ci, []); yield* buildLand(ci, group, ox, oz); yield; buildRoad(ci, group, ox, oz); buildSpur(ci, group, ox, oz); { const faces = buildFork(road.sAtZ(z), road.sAtZ(z + CHUNK), ox, oz); if (faces.length) { const m = new THREE.Mesh(mergeGeometries(faces.map(g => g.index ? g.toNonIndexed() : g)), dressed); m.geometry.computeBoundingSphere(); m.name = 'dress'; m.castShadow = m.receiveShadow = true; group.add(m); } } yield; const built = yield* dress({ road, terrain, seed, s0: road.sAtZ(z), s1: road.sAtZ(z + CHUNK), ox, oz, solids: solids.get(ci) }); if (built) for (const [name, g] of [['dress', built.main], ['dressFine', built.fine]]) if (g) { const m = new THREE.Mesh(g, dressed); m.name = name; m.castShadow = m.receiveShadow = true; group.add(m); } if (built?.pools.length) { const m = new THREE.InstancedMesh(pool0.geometry, pool0.material, built.pools.length); built.pools.forEach((p, i) => m.setMatrixAt(i, m4.makeTranslation(...p))); m.name = 'pools'; m.renderOrder = 3; m.computeBoundingSphere(); group.add(m); }
+    solids.set(ci, []); yield* buildLand(ci, group, ox, oz); yield; buildRoad(ci, group, ox, oz); buildSpur(ci, group, ox, oz); { const faces = buildFork(road.sAtZ(z), road.sAtZ(z + CHUNK), ox, oz); if (faces.length) { const m = new THREE.Mesh(mergeGeometries(faces.map(g => g.index ? g.toNonIndexed() : g)), dressed); m.geometry.computeBoundingSphere(); m.name = 'dress'; m.castShadow = m.receiveShadow = true; group.add(m); } } yield; const built = yield* dress({ road, terrain, seed, s0: road.sAtZ(z), s1: road.sAtZ(z + CHUNK), ox, oz, solids: solids.get(ci) }), town = yield* city({ road, terrain, seed, s0: road.sAtZ(z), s1: road.sAtZ(z + CHUNK), ox, oz, solids: solids.get(ci) }); if (town) { const m = new THREE.Mesh(town.geometry, towers); m.name = 'city'; m.receiveShadow = true; group.add(m); } if (built) for (const [name, g] of [['dress', built.main], ['dressFine', built.fine]]) if (g) { const m = new THREE.Mesh(g, dressed); m.name = name; m.castShadow = m.receiveShadow = true; group.add(m); } const lamps = built?.pools ?? []; if (lamps.length) { const m = new THREE.InstancedMesh(pool0.geometry, pool0.material, lamps.length); lamps.forEach((p, i) => m.setMatrixAt(i, m4.makeTranslation(...p))); m.name = 'pools'; m.renderOrder = 3; m.computeBoundingSphere(); group.add(m); }
     if (built?.live.length) for (const [kind, o] of Object.entries(alive.kinds)) { const l = built.live.filter(a => a[0] === kind); if (!l.length) continue; const m = instanced(kind, o.geometry, o.material, l.map(a => a.slice(1)), 0, 0, o.shadow); m.receiveShadow = false; if (o.material.transparent) m.renderOrder = 965; group.add(m); } yield; buildRocks(ci, group, ox, oz); yield; const trees = vegetation.plant(ci);
     group.position.set(ox - origin.x, 0, oz - origin.z); group.updateMatrixWorld(true);
     group.traverse(o => { if (o !== group) o.matrixAutoUpdate = false; });
@@ -276,7 +277,7 @@ export function createWorld({ road, terrain, materials, seed, vegetation, first 
   }
   /** All land gone, to make room; the materials stay, or the next land would have to compile them again. */
   function* clear() { job = null; farSea.visible = false; root.visible = false; for (const ci of [...chunks.keys()]) { drop(ci); yield; } }
-  function dispose() { for (const ci of [...chunks.keys()]) drop(ci); wings.dispose(); Object.values(geo).forEach(g => g.dispose()); boulders.forEach(g => g.dispose()); wireMat.dispose(); dressed.dispose(); pool0.geometry.dispose(); pool0.material.dispose(); alive.dispose(); }
+  function dispose() { for (const ci of [...chunks.keys()]) drop(ci); wings.dispose(); Object.values(geo).forEach(g => g.dispose()); boulders.forEach(g => g.dispose()); wireMat.dispose(); dressed.dispose(); towers.dispose(); pool0.geometry.dispose(); pool0.material.dispose(); alive.dispose(); }
   function near(x, z, reach, out) { const c = Math.floor(z / CHUNK); for (let i = c - 1; i <= c + 1; i++) for (const o of solids.get(i) ?? []) if (Math.abs(o.x - x) < reach && Math.abs(o.z - z) < reach) out.push(o); return out; }
   return { root, chunks, blocks, near, update, rebase, settle, clear, pieces, get busy() { return !!job; }, dispose };
 }

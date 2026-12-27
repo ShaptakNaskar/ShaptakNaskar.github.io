@@ -617,9 +617,40 @@ test('cars leave and join at a fork without touching, jumping, or vanishing in s
 
 test('fork signs show both ways, each on its own side, for every country', async () => {
   const { gantry, roadsideSign } = await import('./ZenDrive/gfx/signs.js');
-  for (const country of ['cliffs', 'forest', 'town', 'bridge', 'pass']) for (const side of [-1, 1]) for (const make of [roadsideSign, w => gantry(w, 4.7)]) {
+  for (const country of ['cliffs', 'forest', 'town', 'bridge', 'pass', 'city']) for (const side of [-1, 1]) for (const make of [roadsideSign, w => gantry(w, 4.7)]) {
     const list = make([{ country: 'cliffs', side: 0, through: false }, { country, side, through: true }]); assert.ok(list.length > 20);
     for (const g of list) for (const n of ['position', 'color']) assert.ok(g.attributes[n].array.every(Number.isFinite), `${country}: broken ${n}`);
   }
-  for (let seed = 1; seed < 40; seed++) { const road = createRoad({ seed }); road.at(14000, {}); const k = road.regions.forks[0], beyond = createRoad({ seed, turns: [1] }); beyond.at(16000, {}); assert.ok(['cliffs', 'forest', 'town', 'bridge', 'pass'].includes(beyond.regions.name(k.s + 1430)), beyond.regions.name(k.s + 1430)); }
+  for (let seed = 1; seed < 40; seed++) { const road = createRoad({ seed }); road.at(14000, {}); const k = road.regions.forks[0], beyond = createRoad({ seed, turns: [1] }); beyond.at(16000, {}); assert.ok(['cliffs', 'forest', 'town', 'bridge', 'pass', 'city'].includes(beyond.regions.name(k.s + 1430)), beyond.regions.name(k.s + 1430)); }
+});
+
+test('the city is a map of its own: only behind a tunnel, four districts, and out again by any of its forks', async () => {
+  const { createRegions, DISTRICTS } = await import('./ZenDrive/sim/regions.js'); let reached = 0;
+  for (let seed = 1; seed <= 300; seed++) {
+    const plain = createRegions(seed); plain.index(90000); assert.equal(plain.cities.length, 0, 'no city without a tunnel'); assert.equal(plain.wide(30000), 0);
+    const R = createRegions(seed, 'random', [1]); R.index(90000); if (!R.cities.length) continue; reached++; const C = R.list.filter(p => p.district), from = R.cities[0].from, out = R.forks.filter(k => k.city);
+    assert.equal(C[0].district, 'downtown'); for (let i = 1; i < C.length; i++) { assert.notEqual(C[i].district, C[i - 1].district); assert.equal(C[i].from, C[i - 1].to); if (C[i].fork) assert.ok(DISTRICTS[C[i].district].fork); }
+    for (const d of Object.keys(DISTRICTS)) { let last = from; for (const p of C) if (p.district === d) { assert.ok(p.from - last < 24000, `seed ${seed}: no ${d} for ${p.from - last}`); last = p.to; } }
+    for (let i = 1; i < out.length; i++) assert.ok(out[i].s - out[i - 1].s > 5000 && out[i].s - out[i - 1].s < 9600, `${out[i].s - out[i - 1].s} between ways out`);
+    for (let s = from + 300; s < 80000; s += 170) { assert.equal(R.name(s), 'city'); const q = R.quarter(s, {}); assert.ok(Math.abs(q.downtown + q.harbour + q.neon + q.skyway - 1) < 1e-9); }
+    const X = createRegions(seed, 'random', [1, 0, 1]); X.index(80000); const k = X.forks[2]; assert.equal(k.s, out[1].s); assert.ok(k.city && k.taken); assert.equal(X.wide(k.s + 1), 0); assert.notEqual(X.name(k.s + 1430), 'city'); assert.ok(X.fairNear(k.s + 9000).from > 0);
+  }
+  assert.ok(reached > 90 && reached < 150, `${reached} of 300 first tunnels lead there`);
+});
+
+test('every district can be driven: tarmac under all lanes, barriers that hold, room at overlooks, cars that never touch', async () => {
+  const { createTraffic } = await import('./ZenDrive/sim/traffic.js'), { createTurning } = await import('./ZenDrive/sim/turning.js'), { createOverlooks } = await import('./ZenDrive/sim/overlooks.js'), { CITY_HALF } = await import('./ZenDrive/sim/road.js'); let driven = 0, left = 0;
+  for (let seed = 1; driven < 5; seed++) {
+    const road = createRoad({ seed, turns: [1] }); road.at(44000, {}); const C = road.regions.cities[0]; if (!C) continue; driven++; const terrain = createTerrain(road, seed), f = {}, q = {}, end = 42000, seen = new Set();
+    for (let s = C.from + 430; s < end; s += 23) { road.at(s, f); const half = road.half(s), part = Object.entries(road.regions.quarter(s, {})).sort((a, b) => b[1] - a[1])[0][0]; seen.add(part); assert.ok(Math.abs(f.grade) < 0.1, `seed ${seed}, ${part}: grade ${f.grade}`);
+      for (const t of [-0.98, -0.5, 0, 0.5, 0.98]) { const x = f.x - Math.cos(f.heading) * half * t, z = f.z + Math.sin(f.heading) * half * t; terrain.surface(x, z, q); assert.ok(!q.offroad && Number.isFinite(q.height), `seed ${seed}, ${part}: no tarmac at ${s}`); assert.ok(terrain.height(x, z) < q.height, `seed ${seed}, ${part}: land over the road at ${s}`); } }
+    assert.equal(seen.size, 4);
+    const o = createOverlooks({ road, terrain, seed }); let last = null; for (let n = 0; n < 10; n++) { const { s } = terrain.viewpoint(n); if (last !== null) assert.ok(s - last > 700, `seed ${seed}: overlooks ${s - last} apart`); last = s; if (s < C.from + 700) continue; const near = road.regions.quarter(s, {}); assert.ok(near.skyway === 0 && road.regions.wide(s) === 1 && !road.regions.inFork(s, 430, 1450)); assert.equal(o.get(n).kind, 'airship'); assert.ok(o.get(n).clear, `seed ${seed}: nothing to see at ${s}`); assert.equal(o.parkedAt(s, 10.6 + o.shift(s), 0), n); assert.ok(!terrain.barrier(s, 1)); const p = o.spot(s, 10.6); assert.ok(!terrain.surface(p.x, p.z, q).offroad); }
+    const main = createTraffic({ road, seed, level: 'busy' }), k = road.regions.forks.find(e => e.city), side = createTurning({ fork: k, road: createRoad({ seed, turns: [1, 1] }), seed, level: 'busy' }), lanes = new Set(); let before = new Map();
+    for (let i = 0; i < 60 * 45; i++) { const s = Math.min(k.s - 700 + i * 0.4, k.s + 250); main.update(1 / 60, { s, lateral: 30, v: 24 }, 1, 0); const was = new Set(main.cars); side.turn(1 / 60, main, { s, lateral: 60, v: 24 }, true, 1, 0); left += side.cars.filter(c => was.has(c)).length; const all = [...main.cars, ...side.cars], now = new Map(all.map(c => [c.id, c]));
+      for (const [id, [x, z]] of before) { const c = now.get(id); if (c) assert.ok(Math.hypot(c.x - x, c.z - z) < c.v / 60 + 0.6, `seed ${seed}: a car jumped ${Math.hypot(c.x - x, c.z - z)}`); } before = new Map(all.map(c => [c.id, [c.x, c.z]]));
+      if (i % 4) continue; for (const c of main.cars) { lanes.add(c.dir * (c.id % 3 + 1)); assert.ok(Math.abs(c.d) < CITY_HALF); } for (const p of all) for (const e of all) if (e.id > p.id && Math.abs(e.x - p.x) + Math.abs(e.z - p.z) < 8) { const dx = e.x - p.x, dz = e.z - p.z; assert.ok(Math.abs(dx * Math.sin(p.yaw) + dz * Math.cos(p.yaw)) > (p.length + e.length) / 2 - 0.3 || Math.abs(dx * Math.cos(p.yaw) - dz * Math.sin(p.yaw)) > p.half + e.half - 0.15, `seed ${seed}: cars overlap`); } } assert.equal(lanes.size, 6);
+    const c = createCar({ road, terrain, hasRail: terrain.hasRail }); for (const p of road.regions.list.filter(e => e.district && e.to < end)) for (const [lateral, turn] of [[3, 0.25], [9, -0.3], [-3, -0.25]]) { const s = p.from + (p.to - p.from) * 0.5; if (terrain.pulloff(s) > 0 || terrain.pulloff(s + 80) > 0 || road.regions.inFork(s, 160, 160)) continue; c.place(s, lateral, turn); Object.assign(c.motion, { vx: Math.sin(c.motion.yaw) * 50, vz: Math.cos(c.motion.yaw) * 50, speed: 50, gear: 6 }); for (let i = 0; i < 70; i++) { c.update(1 / 60, coast); assert.equal(Math.sign(c.surface.lateral), Math.sign(lateral), 'through the middle barrier'); assert.ok(Math.abs(c.surface.lateral) < CITY_HALF + 0.75, `through the outer barrier, ${p.district}`); } }
+  }
+  assert.ok(left > 0, 'nobody took the way out');
 });

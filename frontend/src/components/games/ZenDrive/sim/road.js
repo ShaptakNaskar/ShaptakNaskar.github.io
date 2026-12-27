@@ -5,11 +5,14 @@
 // Axes: heading 0 faces +z. "Right" of the road is (-cos h, sin h), and the
 // sea is always on the right.
 import { clamp, createNoise, mulberry32, smoothstep } from './noise.js';
-import { createRegions, FORK } from './regions.js';
+import { createRegions, DISTRICTS, FORK } from './regions.js';
 
 export const STEP = 2;
 export const HALF_WIDTH = 4.7; // paved half width, metres
 export const LANE = 1.95; // lane centre offset
+export const CITY_HALF = 12.4; // the same where there are six lanes and a barrier between them
+/** Middle of lane i, counted from the centre line, on a road that is `wide` (0 to 1) of the way to six lanes. */
+export const laneAt = (i, wide) => LANE + (2.65 + 3.5 * i - LANE) * wide;
 const MAX_HEADING = 0.82;
 
 // Chance of a bend, range of radii (m), typical turn (rad).
@@ -25,7 +28,8 @@ export function createRoad({ seed = 1, curves = 'normal', layout = 'random', tur
   let random = mulberry32(seed ^ 0x5f3759df), through = -1; // the last tunnel begun
   const { noise } = createNoise(seed + 77);
   const X = [], Z = [], Y = [], H = [], K = [], B = [], F = []; // F: 0 where the road is kept flat, for a tunnel. B: running average of x, the smooth coast baseline
-  let x = 0, z = 0, heading = 0, curvature = 0, target = 0, remaining = 160, baseline = 0, cursor = 0;
+  let ease = 38, x = 0, z = 0, heading = 0, // ease: metres over which a bend comes on, longer in the city, where the road is wide and fast
+     curvature = 0, target = 0, remaining = 160, baseline = 0, cursor = 0;
 
   const open = s => regions.height(s, 33 + 19 * noise(s / 820, 3.3) + 6.5 * noise(s / 310, 8.1), noise);
   /** A tunnel dips under the hill, runs level along its straight, and comes up to meet the next country. */
@@ -45,11 +49,11 @@ export function createRoad({ seed = 1, curves = 'normal', layout = 'random', tur
   function nextSegment() {
     if (target === 0 && random() < style.bend) {
       const [min, max] = style.radius;
-      const radius = min + (max - min) * random() ** 1.4;
+      const here = X.length * STEP, part = through >= 0 && regions.at(here, {}).city > 0.5 ? DISTRICTS[regions.list[regions.index(here)].district] : null; ease = part?.ease ?? 38; const [low, high] = part?.radius ?? [min, max], radius = low + (high - low) * random() ** 1.4;
       // Turn back towards the coast's general direction as the heading drifts.
       const bias = heading / MAX_HEADING;
       const sign = random() < 0.5 - bias * 0.62 ? 1 : -1;
-      let turn = style.turn * (0.45 + random() * 0.95);
+      let turn = (part?.turn ?? style.turn) * (0.45 + random() * 0.95);
       turn = Math.min(turn, sign > 0 ? MAX_HEADING - heading : MAX_HEADING + heading);
       if (turn < 0.08) { remaining = 60; return; }
       target = sign / radius; remaining = turn * radius;
@@ -61,7 +65,7 @@ export function createRoad({ seed = 1, curves = 'normal', layout = 'random', tur
       const s = X.length * STEP;
       X.push(x); Z.push(z); Y.push(height(s)); H.push(heading); K.push(curvature); B.push(baseline); { const k = regions.forkNear(s), d = k ? s - k.s : -1; F.push(k?.taken && d >= 0 && d < FORK.exit + 60 ? smoothstep(FORK.exit + 5, FORK.exit + 60, d) : 1); }
       // Clothoid easing: curvature may only change this fast, like a real alignment.
-      if (!calm(s)) { if (through >= 0 && target !== 0 && remaining === 40) target = 0; const rate = STEP * Math.max(Math.abs(target), Math.abs(curvature), 0.002) / 38;
+      if (!calm(s)) { if (through >= 0 && target !== 0 && remaining === 40) target = 0; const rate = STEP * Math.max(Math.abs(target), Math.abs(curvature), 0.002) / ease;
       curvature += clamp(target - curvature, -rate, rate); }
       heading = clamp(heading + curvature * STEP, -1.05, 1.05);
       x += Math.sin(heading) * STEP; z += Math.cos(heading) * STEP;
@@ -122,5 +126,7 @@ export function createRoad({ seed = 1, curves = 'normal', layout = 'random', tur
   extend(512);
   /** The fork whose tunnel covers s, or null. */
   function tunnel(s) { const k = regions.forkNear(s); return k?.taken && s >= k.s + FORK.portal && s <= k.s + FORK.exit ? k : null; }
-  return { at, project, sAtZ, seed, regions, tunnel, options: { seed, curves, layout, turns }, get length() { return (X.length - 1) * STEP; } };
+  /** Half the paved width at s. */
+  const half = s => HALF_WIDTH + (CITY_HALF - HALF_WIDTH) * regions.wide(s);
+  return { half, at, project, sAtZ, seed, regions, tunnel, options: { seed, curves, layout, turns }, get length() { return (X.length - 1) * STEP; } };
 }

@@ -70,6 +70,27 @@ overlook we passed".
   Traffic copes. Say first how two roads exist at once (today: one road, sea always on one side) and what it costs; if a true
   fork cannot meet the budgets, show the measured limit and the nearest thing. Never fake it quietly.
 - STEP 4. Night City, reached by fork, with the six-lane highway and the tunnel. Only once forks work.
+- STEP 4: NIGHT CITY AS ITS OWN MAP. The player, 2026-12-27: "i want the night city to be a seperate place with its own
+  poi, with its own stuff [...] so it looks like a fully separate standalone map". What it is for: the coast is for looking
+  out, the city is for being inside something; you stay because the next district is always a different place at night.
+  Rules: nothing from the coast shows up; each step driven by the player before the next; free licences, no real names or brands.
+  The coast has -> the city's answer: five landscapes -> four districts (downtown canyon, open harbour, low neon quarter,
+  skyway above the roofs). Eighteen roadside places -> to come in step 3, at least as many. Overlooks and six sights -> waterfront
+  overlooks with the night airship, more sights to come. Carnival -> one landmark per district (needle tower, container ship,
+  neon gate, watchtower), a night market to come. Forks -> exits with a slip lane, always out to the coast; staying on leads to
+  the next district. Lighthouse, boats, birds, surf -> cranes, trains, ferries, city sound: step 4.
+  - 4.1 (built 2026-12-27, waiting for the player's verdict, not pushed): the four districts in rough shapes, exits every 5.6 to
+    9 km, overlooks, night that holds. Road shapes after real expressways (OpenStreetMap contributors, ODbL, measured only): the
+    inner ring's sharpest 5 % are under 127 m radius and 60 % stands on bridges; the harbour line is nearly straight, 3 lanes each way.
+    1,000 cities break no rule. Robots: city 824 runs, coast 800, 0 failures. Road beside the car swings at most 24 % on Medium.
+    A frame costs less than the cliffs on Lite, Low and Medium. Coast compared with the live version number by
+    number: the same road, places and overlooks; only the land beside tunnels that now lead to the city differs, by 1.2 m at most.
+    Timeline: something new every 420 m (coast 460), longest gap 1.8 km (coast 1.7, beside forks: the "830 m" said earlier was
+    from before forks). Only 11 kinds of things against the coast's 26: that is step 3.
+  - 4.2 one district to final quality, light taken from free-licence night photos. 4.3 the others, their places and landmarks.
+    4.4 life: traffic changing lanes, side streets, moving things, sound. Then the friends' test (12 pictures, 10 right; 15 min).
+  Tools: workshop `cityplan.mjs`, `citybot.mjs`, `timeline.mjs`, `districts.mjs`, `dcheck.mjs`, `leave.mjs`, `flicker.mjs`.
+  Quick way in while developing: `?city`, then Drive. About 4 in 10 saved drives that had taken a tunnel continue in other land.
 - MUST NOT CHANGE: tarmac handling bit-identical, no camera shake, 240 draws on Medium, phones and Lite within 10 % of
   2026-12-27's frame time, 8 MB extra download at most and only when needed, free licences only.
 - PROOF: 1,000 seeds x 100 km without a rule broken or a gap over 900 m; a predictor knowing the last three biomes beats the

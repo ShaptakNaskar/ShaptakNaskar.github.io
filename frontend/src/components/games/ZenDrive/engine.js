@@ -108,7 +108,7 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
     },
     arrive(made, dz, shaft) {
       origin.z += dz; origin.phase = ((origin.phase + dz) % ORIGIN_STEP + ORIGIN_STEP) % ORIGIN_STEP; const back = passage.want < 0; settleIn(made); made.world.settle(); vegetation.rebase(); landmarks.rebase(); places.rebase(); if (overlookModel) overlookModel.group.visible = true;
-      const way = back ? terrain.spur(shaft.fork.s + 10).road : road; if (back) tube.entry(way, shaft.fork); else tube.exit(way, shaft.fork, -dz); game.last = overlooks.passed(shaft.fork.s + (back ? 0 : FORK.exit)); game.path = null; turning?.use(way, dz); if (!back && turning) { traffic = game.traffic = turning; turning.quiet = false; turning.share = 1; turning.from = shaft.fork.s + FORK.straight; turning = null; } game.seen = { time: passage.time, dz }; const old = husk; husk = null; setTimeout(() => { if (!disposed && old) raze(old); }, 1500); emit('tunnel', false);
+      const way = back ? terrain.spur(shaft.fork.s + 10).road : road; if (back) tube.entry(way, shaft.fork); else tube.exit(way, shaft.fork, -dz); game.last = overlooks.passed(shaft.fork.s + (back ? 0 : FORK.exit)); game.path = null; turning?.use(way, dz); if (!back && turning) { traffic = game.traffic = turning; turning.quiet = false; turning.share = 1; turning.from = shaft.fork.s + FORK.straight; turning = null; } if (!back && road.regions.name(shaft.fork.s + FORK.exit + 420) === 'city' && game.hour > 4.5 && game.hour < 20.2) nightfall = NIGHTFALL - game.hour; game.seen = { time: passage.time, dz }; const old = husk; husk = null; setTimeout(() => { if (!disposed && old) raze(old); }, 1500); emit('tunnel', false);
     },
   });
   /** The road the car is on: the main one, the one that parts from it, or the shaft. */
@@ -129,7 +129,7 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
   const effects = createEffects({ groundAt: (x, z) => land().surface(x + origin.x, z + origin.z, probe).height }); scene.add(effects.group); cleanup.push(() => effects.dispose());
 
   function applyTime(hour, force) { atmosphere.weather.over = weather.over; atmosphere.weather.cloud = weather.cloud; atmosphere.setTime(hour); game.hour = atmosphere.hour; atmosphere.refresh(); if (force) atmosphere.updateEnv(scene); }
-  function parkAt(s) { car.place(s, PARK.lateral, PARK.yaw); rig.reset(car.motion.yaw); }
+  function parkAt(s) { car.place(s, PARK.lateral + overlooks.shift(s), PARK.yaw); rig.reset(car.motion.yaw); }
   const blink = change => { if (sinking || (blinking && !blinking.done)) return false; blinking = { t: 0.18 * (1 - post.fade), done: false, change }; return true; };
   // Setting the size of a canvas wipes it, so that may only happen right before a frame is drawn. Everything that wants
   // a new size only asks for it here. Doing it at once, after a frame, showed as a black flash.
@@ -152,13 +152,16 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
   { const total = Math.ceil((quality.view + 640) / 64); let n = 0; world.rebase(car.motion.x, car.motion.z); while (world.update(car.motion.z, { ...span(), budget: 3 })) { n += 3; onProgress?.(0.6 + 0.28 * Math.min(1, n / total), 'Laying the road'); await new Promise(r => setTimeout(r)); if (disposed) return null; } }
   applySize(); onProgress?.(0.9, 'Waiting for the light');
 
+  const NIGHTFALL = 21.4; let nightfall = 0; // hours still to go by
   const view = { x: 0, y: 0, z: 0, lights: 0, glow: 1, dash: 1, contact: 0.8, cockpit: false, clock: '' }, forward = new THREE.Vector3(), snap = new THREE.Vector3(), idleInput = { throttle: 0, brake: 0, steer: 0, handbrake: true };
   let shoreClock = 1, fairClock = 0, last = performance.now(), envClock = 0, skyClock = 0, rebased = false, raf = 0;
 
   function frame(dt) {
     U.uTime.value = (U.uTime.value + dt) % 3600;
     const driving = game.state === 'drive', live = game.state !== 'pause' && game.state !== 'photo', controls = driving ? input.state : idleInput;
-    if (live && game.timeFlow > 0 && driving) { game.hour = (game.hour + dt * game.timeFlow / 60) % 24; }
+    if (live && game.timeFlow > 0 && driving) { const was = game.hour; game.hour = (game.hour + dt * game.timeFlow / 60) % 24; if (was < 3.5 && game.hour >= 3.5 && road.regions.at(car.surface.s ?? 0, {}).city > 0.5) game.hour = 3.49; } // no morning in the city
+    // The city is a place of the night. Whoever comes by day finds, coming out of the tunnel, that the evening has gone by.
+    if (live && nightfall) { const left = (NIGHTFALL - game.hour + 24) % 24; if (left < 0.02 || left > 20) nightfall = 0; else game.setHour(game.hour + Math.min(left, nightfall * dt / 2.4), true); }
     // Weather first: light, road and tyres all follow it.
     if (live) weather.update(dt); car.wetness = weather.wet * (1 - (game.deep ?? 0)); U.uWet.value = weather.wet; U.uRain.value = weather.rain; U.uGust.value = weather.wind; U.uFlash.value = weather.flash * (settings.cameraMotion < 0.3 ? 0.35 : 1); U.uBolt.value.set(weather.boltAt, weather.boltSeed); scene.environmentIntensity = 1 + U.uFlash.value * lerp(0.6, 2.4, U.uNight.value); if (weather.thunder && live) emit('thunder', weather.thunder);
     if (live) {
@@ -275,12 +278,14 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
     /** Pull up at an overlook in the middle of a drive: the main menu, right there, with the trip still running. */
     /** The same world with other turns taken. */
     toTurns(turns, s) { const o = road.options; buildWorld(o.seed, o.curves, o.layout, turns); if (s !== undefined) game.goTo(s); },
-    pullUp(n) { return blink(() => { const { s } = game.mark.n === n ? game.mark : terrain.viewpoint(n); game.cruise = 0; if (passage.shaft || String(road.options.turns) !== String(game.mark.turns)) game.toTurns(game.mark.turns); game.goTo(s, PARK.lateral); parkAt(s); game.midway = true; mark(n); game.setState('menu'); rig.to('menu', 0); }); },
+    pullUp(n) { return blink(() => { const { s } = game.mark.n === n ? game.mark : terrain.viewpoint(n); game.cruise = 0; if (passage.shaft || String(road.options.turns) !== String(game.mark.turns)) game.toTurns(game.mark.turns); game.goTo(s, PARK.lateral + overlooks.shift(s)); parkAt(s); game.midway = true; mark(n); game.setState('menu'); rig.to('menu', 0); }); },
     openStop() { const n = game.parkedAt; return n !== null && n !== undefined && game.state === 'drive' && game.pullUp(n); },
     /** The last overlook the car has passed, whichever way it was going, or the first. */
     toLastOverlook() { return game.pullUp(game.mark.n); },
     /** From nothing: a new trip, at the hour the menu shows. In the middle of an old one that means another world, from the seed in the settings. */
     begin() { if (!game.midway) { game.setState('drive'); return true; } return blink(() => { const now = game.hour; traffic.clear(); game.rebuild(settings.seed, settings.curves); game.setHour(now); game.setState('drive'); }); },
+    /** While developing, `?city` in the address: a new drive starts just before a fork whose tunnel leads to the city. */
+    toCity() { let w = settings.seed; for (let R; ; w = w % 1e9 + 1) { R = createRoad({ seed: w, curves: settings.curves, turns: [1] }).regions; R.index(24000); if (R.cities.length && R.forks[0].s < R.cities[0].from) break; } const now = game.hour; traffic.clear(); game.rebuild(w, settings.curves); road.at(14000, {}); game.goTo(road.regions.forks[0].s - 620); game.setHour(now); game.setState('drive'); },
     home() { traffic.clear(); parkAt(START_S); while (world.update(car.motion.z, { ...span(), budget: 4 })); vegetation.rebase(); game.stats = { trip: 0, top: 0, time: 0 }; mark(0); game.setHour(settings.hour); post.cut(); game.setState('menu'); },
     goTo(s, lateral = 1.95) { if (passage.shaft) game.toTurns(road.options.turns); tube.clear(); turning = null; traffic.merging = null; nextFair(s, true); if (game.testing) traffic.restart(); else traffic.clear(); rain.cut(); car.place(s, lateral); rig.reset(car.motion.yaw); world.rebase(car.motion.x, car.motion.z); vegetation.rebase(); landmarks.rebase(); places.rebase(); while (world.update(car.motion.z, { ...span(), budget: 4 })); vegetation.update(car.motion.x, car.motion.z, 0, 1, true); post.cut(); },
     applySettings() { overlookModel?.setUnits(settings.units === 'mph'); Object.assign(quality, tier(settings.quality)); if (LITE.on !== quality.lite) { LITE.on = quality.lite; scene.traverse(o => { for (const m of [o.material].flat()) if (m) m.needsUpdate = true; }); } governor.reset(); rig.motionScale = settings.cameraMotion; car.transmission = settings.transmission; key.shadow.mapSize.set(quality.shadow, quality.shadow); key.shadow.map?.dispose(); key.shadow.map = null; vegetation.setQuality(quality); trafficShadows(); game.dynamicScale = 1; game.timeFlow = settings.timeFlow; resize(); },

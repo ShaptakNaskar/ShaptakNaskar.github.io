@@ -29,7 +29,7 @@ export function createVegetation({ road, terrain, assets, seed }) {
   function plant(ci) {
     const r = mulberry32(ci * 104729 + seed), z0 = ci * CHUNK, out = [], here0 = regionsAt(road.sAtZ(z0 + CHUNK / 2), {});
     const put = (x, z, sp, scale, lean = 0) => {
-      const h = terrain.height(x, z, info), a = Math.min(Math.abs(info.lateral), info.spur ?? 99); if (h < 4 || (info.lateral > 0 && info.lateral < 26 && road.regions.inFork(info.s, 770, 70)) || terrain.pier.reserved(x, z) || terrain.sites.reserved(info.s, x, z) || (here0.town > 0.3 && a < 72 && info.lateral < 0) || a < HALF_WIDTH + (sp === 3 ? 2.2 : 5) || (info.pull > 0 && info.lateral > 0 && info.lateral < 70)) return; // nothing grows between a viewer and the sea
+      const h = terrain.height(x, z, info), a = Math.min(Math.abs(info.lateral), info.spur ?? 99); if (h < 4 || (info.lateral > 0 && info.lateral < 26 && road.regions.inFork(info.s, 770, 70)) || terrain.pier.reserved(x, z) || terrain.sites.reserved(info.s, x, z) || (here0.town > 0.3 && a < 72 && info.lateral < 0) || (here0.city > 0.05 && a < 260) || a < HALF_WIDTH + (sp === 3 ? 2.2 : 5) || (info.pull > 0 && info.lateral > 0 && info.lateral < 70)) return; // nothing grows between a viewer and the sea
      
       if (info.lateral < 0 && a > HALF_WIDTH + 5.7 && a < HALF_WIDTH + 8.7 && sp !== 3) return; // under the wires
       const sx = (terrain.height(x + 2, z) - h) / 2, sz = (terrain.height(x, z + 2) - h) / 2, slope = Math.hypot(sx, sz); if (slope > (sp === 3 ? 1 : 0.72)) return;
@@ -116,7 +116,7 @@ export function createVegetation({ road, terrain, assets, seed }) {
   const tiles = new Map(); let grassDensity = 1, treeReach = 1, setReach = 1; const band = () => bands.forEach((b, i) => { const n = NEAR[i] * treeReach, m = CAP.mid[i] ? MID[i] * treeReach : 0; b.value.set(n * START, n, m * START, m); }); band();
   const GR = GRASS_TILE / 4, GS = 1.3, GC = 22, gh = new Float32Array(2 * (GR + 1) * GC), gl = new Float32Array(gh.length), gp = new Float32Array(gh.length), cx = new Float32Array(GR + 1), sec = new Float32Array(GR + 1);
   function buildTile(ti) {
-    const r = mulberry32(ti * 7477 + seed), z0 = ti * GRASS_TILE, ox = Math.round((road.at(road.sAtZ(z0), f), f.x)), A = [], B = [], want = Math.round(2700 * grassDensity), sHere = road.sAtZ(z0), snowy = regionsAt(sHere, {}).pass, built = terrain.sites.near(sHere).length > 0;
+    const r = mulberry32(ti * 7477 + seed), z0 = ti * GRASS_TILE, ox = Math.round((road.at(road.sAtZ(z0), f), f.x)), A = [], B = [], want = Math.round(2700 * grassDensity), sHere = road.sAtZ(z0), snowy = regionsAt(sHere, {}).pass, urban = regionsAt(sHere, {}).city, half = road.half(sHere), built = terrain.sites.near(sHere).length > 0;
     // Heights come from a coarse grid with the land mesh's own 4 m rows, so
     // tufts sit on the mesh and a tile costs a few hundred samples, not thousands.
     for (let k = 0; k < 2; k++) for (let row = 0; row <= GR; row++) { const z = z0 + row * 4; road.at(road.sAtZ(z), f); cx[row] = f.x; sec[row] = 1 / Math.cos(f.heading);
@@ -124,7 +124,7 @@ export function createVegetation({ road, terrain, assets, seed }) {
     for (let i = 0; i < want; i++) {
       const v = r() * GR, row = Math.min(GR - 1, v | 0), tz = v - row, z = z0 + v * 4, k = r() < 0.5 ? 0 : 1, side = k ? -1 : 1, u = r(), d = 0.75 + (u * 0.55 + u * u * 0.45) * 26, cf = d / GS, c = Math.min(GC - 2, cf | 0), tx = cf - c, j = (k * (GR + 1) + row) * GC + c;
       const mix4 = q => lerp(lerp(q[j], q[j + 1], tx), lerp(q[j + GC], q[j + GC + 1], tx), tz), h = mix4(gh), a = Math.abs(mix4(gl)), pullAt = mix4(gp), x = lerp(cx[row], cx[row + 1], tz) + (k ? 1 : -1) * (HALF_WIDTH + d) * lerp(sec[row], sec[row + 1], tz);
-      if (a < HALF_WIDTH + 0.65 || h < 3.4) continue; if (pullAt > 0.02 && side > 0 && a < HALF_WIDTH + 13.5 + r() * 2.5) continue;
+      if (a < half + 0.65 || h < 3.4 || (urban && r() < urban * 1.05)) continue; if (pullAt > 0.02 && side > 0 && a < HALF_WIDTH + 13.5 + r() * 2.5) continue;
       const lush = noise(x / 19 + 3, z / 19) * 0.5 + 0.5, edge = smoothstep(HALF_WIDTH + 0.5, HALF_WIDTH + 2.4, a); if (r() > 0.25 + 0.75 * edge * (0.45 + 0.75 * lush)) continue;
       if (Math.abs(gh[j + 1] - gh[j]) / GS > 0.85) continue; if (snowy && r() < snowy * smoothstep(96, 138, h)) continue;
       const dry = clamp(0.32 + (0.5 - lush) * 0.9 + (side > 0 ? 0.24 : 0) + (r() - 0.5) * 0.5, 0, 1), tall = r() > 0.93 ? 1.7 : 1;
