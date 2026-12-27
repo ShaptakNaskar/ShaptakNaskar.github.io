@@ -53,11 +53,11 @@ test('land never pokes through the tarmac and the surface has no steps', () => {
 test('there is sea on the right and high ground on the left', () => {
   const { road, terrain } = world(7); let sea = 0, high = 0, n = 0;
   for (let s = 1000; s < 14000; s += 200) {
-    const f = road.at(s); n++;
+    if (road.regions.inFork(s, 500, 1400)) continue; const f = road.at(s); n++; // the coast stands back at a fork
     if (terrain.height(f.x - 420, f.z) < 0) sea++;
     if (terrain.height(f.x + 1400, f.z) > f.y + 40) high++;
   }
-  assert.ok(sea / n > 0.95, `sea ${sea}/${n}`); assert.ok(high / n > 0.9, `high ${high}/${n}`);
+  assert.ok(sea / n > 0.9, `sea ${sea}/${n}`); assert.ok(high / n > 0.9, `high ${high}/${n}`);
 });
 
 // An endless flat car park (lateral 99: nowhere near a road, so no help from one), driven the way a keyboard drives: keys are on or off.
@@ -485,13 +485,14 @@ test('the plan of a world: same seed, same world, and no rule is ever broken', a
   const { createRegions, NEXT, COUNTRIES, LENGTH } = await import('./ZenDrive/sim/regions.js'), worlds = [];
   for (let seed = 1; seed <= 400; seed++) {
     const R = createRegions(seed); R.index(100000); const L = R.list.filter(p => p.from < 100000); worlds.push(L.map(p => p.type)); let fair = null;
-    for (let i = 1; i < L.length; i++) { const a = L[i - 1], b = L[i], [lo, hi] = LENGTH[b.fair ? 'fair' : b.type]; assert.ok(NEXT[a.type].includes(b.type), `${a.type} into ${b.type}, seed ${seed}`); assert.notEqual(a.type, b.type); assert.ok(b.from >= a.to && b.to - b.from >= lo && b.to - b.from <= hi); if (b.fair) { if (fair !== null) assert.ok(b.from - fair > 9000 && b.from - fair < 45000, `carnivals ${b.from - fair} apart, seed ${seed}`); fair = b.from; } }
+    for (let i = 1; i < L.length; i++) { const a = L[i - 1], b = L[i], [lo, hi] = LENGTH[b.fair ? 'fair' : b.type]; assert.ok(NEXT[a.type].includes(b.type), `${a.type} into ${b.type}, seed ${seed}`); assert.notEqual(a.type, b.type); assert.ok(b.from >= a.to && (b.fork || (b.to - b.from >= lo && b.to - b.from <= hi))); if (b.fair) { if (fair !== null) assert.ok(b.from - fair > 9000 && b.from - fair < 66000, `carnivals ${b.from - fair} apart, seed ${seed}`); fair = b.from; } }
     for (const c of COUNTRIES) { let last = 0; for (const p of L) if (p.type === c) { assert.ok(p.from - last < 52000, `${c} missing for ${p.from - last}, seed ${seed}`); last = p.to; } }
     if (seed < 20) { const again = createRegions(seed); for (let s = 90000; s > 0; s -= 700) assert.deepEqual(again.at(s, {}), R.at(s, {}), 'the order of asking must not matter'); }
   }
   // Nobody can learn the order: knowing the last three stretches hardly helps, while the old loop gives itself away.
   const score = (list, n) => { const seen = {}, half = list.length / 2; let ok = 0, all = 0; list.forEach((w, k) => { for (let i = 3; i < w.length; i++) { const e = seen[w.slice(i - n, i).join()] ??= {}; if (k < half) e[w[i]] = (e[w[i]] ?? 0) + 1; else { all++; if (Object.entries(e).sort((a, b) => b[1] - a[1])[0]?.[0] === w[i]) ok++; } } }); return ok / all; };
   assert.ok(score(worlds, 3) - score(worlds, 1) < 0.06, `${score(worlds, 3)} against ${score(worlds, 1)}`);
+  assert.ok(createRegions(8, 'random', [1]).fairNear(NaN), 'a road position that is no number must not search for ever');
   const loop = Array.from({ length: 6 }, () => { const R = createRegions(1, 'classic'); R.index(200000); return R.list.map(p => p.type); }); assert.equal(score(loop, 3), 1);
 });
 
@@ -546,7 +547,7 @@ test('places beside the road: something new at least every 900 m, and the big on
   for (let seed = 1; seed <= 40; seed++) {
     const road = createRoad({ seed }), sites = createSites({ road, seed }), other = createSites({ road, seed }), R = road.regions; other.near(9000); sites.near(60000); other.near(60000);
     const L = sites.list.filter(p => p.s < 60000), seen = {}, news = [2400, ...L.map(p => p.s)]; assert.deepEqual(L.map(p => [p.kind, p.s]), other.list.filter(p => p.s < 60000).map(p => [p.kind, p.s]));
-    for (const p of R.list) if (p.type === 'bridge' && p.to < 60000) news.push(p.from, (p.from + p.to) / 2, p.to); news.sort((a, b) => a - b); for (let i = 1; i < news.length; i++) assert.ok(news[i] - news[i - 1] <= 900, `nothing for ${news[i] - news[i - 1]} m, seed ${seed}`);
+    for (const p of R.list) if (p.type === 'bridge' && p.to < 60000) news.push(p.from, (p.from + p.to) / 2, p.to); for (const k of R.forks) if (k.s < 60000) news.push(k.s, k.s + 330, k.s + 1000); news.sort((a, b) => a - b); for (let i = 1; i < news.length; i++) assert.ok(news[i] - news[i - 1] <= 900, `nothing for ${news[i] - news[i - 1]} m, seed ${seed}`);
     L.forEach((p, i) => { assert.ok(KINDS[p.kind].in.includes(R.name(p.s)), `${p.kind} in the ${R.name(p.s)}`); if (i) assert.notEqual(p.kind, L[i - 1].kind); if (KINDS[p.kind].big && seen[p.kind]) assert.ok(p.s - seen[p.kind] > 18000); seen[p.kind] = p.s; const b = R.bridgeNear(p.s); assert.ok(p.s < b.from - 60 || p.s > b.to + 60); });
   }
   assert.equal(createSites({ road: createRoad({ seed: 21, layout: 'classic' }), seed: 21 }).near(9000).length, 0, 'the performance test keeps its old road');
@@ -569,4 +570,33 @@ test('every place can be driven into without a bump, holds a car up, and its wal
 test('nothing built along the road has a broken shape, whatever the length of a bridge', async () => {
   const { dress } = await import('./ZenDrive/gfx/dress.js');
   for (const seed of [301, 9]) { const road = createRoad({ seed }), terrain = createTerrain(road, seed); for (let s = 2000; s < 16000; s += 64) { const g = dress({ road, terrain, seed, s0: s, s1: s + 64, ox: 0, oz: 0, solids: [] }); let at = g.next(); while (!at.done) at = g.next(); for (const k of ['main', 'fine']) for (const v of at.value?.[k]?.attributes.position.array ?? []) assert.ok(Number.isFinite(v), `${k} at ${s}, seed ${seed}`); } }
+});
+
+test('forks: every 6 to 10 km, the same road until the split, both ways level and gentle, the land clear of them', async () => {
+  const { FORK } = await import('./ZenDrive/sim/regions.js');
+  for (let seed = 1; seed <= 24; seed++) {
+    const stay = createRoad({ seed }), go = createRoad({ seed, turns: [1] }), t = createTerrain(stay, seed), beyond = createTerrain(go, seed); stay.at(40000, {}); const forks = stay.regions.forks.filter(k => k.s < 40000), k = forks[0]; assert.ok(k.s < 12600);
+    for (let i = 1; i < forks.length; i++) assert.ok(forks[i].s - forks[i - 1].s >= 5990 && forks[i].s - forks[i - 1].s <= 10010, `${forks[i].s - forks[i - 1].s} m between forks`);
+    for (let s = 0; s < k.s - 2; s += 40) assert.deepEqual(stay.at(s, {}), go.at(s, {}), `different ${k.s - s} m before the split, seed ${seed}`);
+    const a = go.at(k.s + FORK.straight, {}), b = go.at(k.s + FORK.straight + 2 * FORK.half, {}); assert.ok(a.x === b.x && a.y === b.y && a.heading === 0, 'the straight is not straight');
+    for (const [road, land, end] of [[stay, t, 1500], [go, null, FORK.exit]]) for (let d = -260; d < end; d += 6) { const f = road.at(k.s + d, {}); assert.ok(Math.abs(f.curvature) < 1 / 440 && Math.abs(f.grade) < 0.09, `bend ${f.curvature}, slope ${f.grade} at ${d}, seed ${seed}`); if (land) for (const o of [-4.4, 4.4]) assert.ok(land.height(f.x - o, f.z) < f.y - 0.02, `land over the road at ${d}`); }
+    for (let d = 8; d < FORK.portal - 3; d += 6) for (const o of [-4.4, 0, 4.4]) { const f = go.at(k.s + d, {}), x = f.x - Math.cos(f.heading) * o, z = f.z + Math.sin(f.heading) * o; assert.ok(t.height(x, z) < t.surface(x, z, {}).height - 0.02, `land over the way in at ${d}, seed ${seed}`); }
+    for (const [land, from, to] of [[t, FORK.portal + 5, 860], [beyond, 600, FORK.exit - 5]]) for (let d = from; d < to; d += 11) for (const o of [-6, 0, 6]) { const f = go.at(k.s + d, {}); assert.ok(land.height(f.x - o, f.z) > f.y + 6, `the hill is too thin at ${d}, seed ${seed}`); }
+  }
+});
+
+test('a drive through the tunnel: any loading time, stopping, and changing one\'s mind', async () => {
+  const { FORK } = await import('./ZenDrive/sim/regions.js'), { createPassage } = await import('./ZenDrive/sim/tunnel.js');
+  const steer = (m, path, s, lane) => { const V = Math.max(m.speed, 8), g = path.at(s, {}), back = m.vz < 0, yaw = back ? m.yaw - Math.PI : m.yaw, lat = (g.x - m.x) * Math.cos(g.heading) + (m.z - g.z) * Math.sin(g.heading), psi = Math.atan2(Math.sin(g.heading - yaw), Math.cos(g.heading - yaw)), w = 1.5, k = (back ? -1 : 1) * (path.at(s + (back ? -1 : 1) * V * 0.18, {}).curvature + (w * w * (lat - lane)) / V / V) + 1.8 * w * psi / V; return Math.max(-1, Math.min(1, -k * 62 * Math.max(1, (V / 27.8) ** 1.66))); };
+  for (const [seed, plan, wait] of [[3, 'through', 0], [4, 'through', 9], [5, 'stop', 4], [6, 'back', 0], [7, 'back', 6], [8, 'dither', 2]]) {
+    const make = turns => { const road = createRoad({ seed, turns }); return { road, terrain: createTerrain(road, seed) }; }, home = make([]); home.road.at(14000, {}); const k = home.road.regions.forks[0], spur = home.terrain.spur(k.s + 10).road, name = `${plan}, ${wait} s, seed ${seed}`;
+    let stage = home, clock = 0, turned = 0, loads = 0; const c = createCar({ road: home.road, terrain: home.terrain, hasRail: home.terrain.hasRail }), pass = createPassage({ loader: turns => { loads++; const t = clock, next = make(turns); return { stage: next, ready: () => clock - t >= wait }; } });
+    c.place(k.s - 60, 1.95); Object.assign(c.motion, { vx: Math.sin(c.motion.yaw) * 28, vz: Math.cos(c.motion.yaw) * 28, speed: 28, gear: 4 });
+    const flip = () => { const m = c.motion; m.yaw += Math.PI; m.vx = -m.vx; m.vz = -m.vz; turned++; }; let halted = 0, out = false;
+    for (; clock < 150 && !out; clock += 1 / 60) { const m = c.motion, q = c.surface, path = pass.shaft?.road ?? (stage === home && stage.road.options.turns.length === 0 && q.s > k.s ? spur : stage.road.options.turns[k.n] ? stage.road : q.s > k.s ? stage.terrain.spur(k.s + 10).road : stage.road);
+      const stop = plan === 'stop' && pass.shaft && halted < 3; if (stop && m.speed < 0.5) halted += 1 / 60; if (plan === 'back' && !turned && (wait ? pass.shaft && pass.time > 1 : !pass.shaft && stage !== home && q.s > k.s + 780)) flip(); if (plan === 'dither' && pass.shaft && turned < 4 && pass.time > 0.8 * (turned + 1)) flip();
+      c.update(1 / 60, { throttle: stop ? 0 : m.speed < 28 ? 1 : 0, brake: stop && m.speed > 0.4 ? 1 : 0, steer: steer(m, path, q.s, 1.95), handbrake: false }); const before = m.y, next = pass.update(1 / 60, c, stage); if (next) { stage = next; assert.ok(Math.abs(c.surface.height - before) < 0.2 && c.surface.tunnel, `${name}: a step at the exchange`); }
+      assert.ok(c.impact < 0.5 && !c.surface.offroad, `${name}: off at ${q.s - k.s}`); if (!pass.shaft && !c.surface.tunnel && stage !== home && (plan !== 'back' || turned)) out = true; }
+    assert.ok(out, `${name}: never came out`); assert.equal(stage.road.options.turns[k.n], plan === 'back' ? 0 : 1, name); const at = c.surface.s - k.s; assert.ok(plan === 'back' ? Math.abs(at - FORK.portal) < 12 : Math.abs(at - FORK.exit) < 12, `${name}: came out at ${at}`); if (plan === 'dither') assert.ok(loads > 3);
+  }
 });

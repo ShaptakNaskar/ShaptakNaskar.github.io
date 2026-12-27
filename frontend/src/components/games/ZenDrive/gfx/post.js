@@ -32,7 +32,7 @@ void main(){vec4 c=texture(tColor,vUv);float d=texture(tDepth,vUv).r;
  if(!sky||uMist>.001){
   float D=sky?7000.:dist,H=mix(95.,40.,uMist),y0=uCam.y-uFloor*uMist,y1=max(y0+dir.y*D,-70.);float dn=.00019*uFog;float k=abs(y1-y0)<.5?exp(-y0/H):H*(exp(-y0/H)-exp(-y1/H))/(y1-y0);
   if(uMist>.001){vec2 dr=uWind*uTime*2.2;vec2 p1=uCam.xz+dir.xz*min(D*.6,46.),p2=uCam.xz+dir.xz*min(D*.8,210.);float bank=texture(uNoise,(p1-dr)/256.).r*.45+texture(uNoise,(p2-dr*1.4)/512.).r*.55;dn*=max(.12,1.+uMist*(bank-.47)*4.2*1.);}
-  float od=D*(dn*k+(sky?0.:.000034*uHaze))*(sky?uMist:1.);vec3 T=exp(-od*mix(vec3(.80,1.,1.34),vec3(1.),uMist*.8));
+  float od=D*(dn*k+(sky?0.:.000034*uHaze*min(1.,uFog)))*(sky?uMist:1.);vec3 T=exp(-od*mix(vec3(.80,1.,1.34),vec3(1.),uMist*.8));
   vec3 h=skyLookup(normalize(vec3(dir.x,max(dir.y,.0)+mix(.018,.06,uMist),dir.z)));float mu=max(dot(dir,uSunDir),0.);vec3 glow=uSunColor*(pow(mu,9.)*.045+pow(mu,60.)*.10)*(1.+uMist*1.4);
   float dim=mix(1.,.36,uNight*uMist);if(sky)c.rgb*=mix(1.,.55,uNight*uMist);c.rgb=c.rgb*T+(h*.92*dim+glow)*(1.-T);
   // Taken from where the ray passes the lamps, closer together there, so that few samples do not show as grain.

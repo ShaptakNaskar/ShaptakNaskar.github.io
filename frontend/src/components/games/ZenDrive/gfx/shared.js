@@ -15,7 +15,8 @@ export const U = {
 
 /** Render space is world space minus a multiple of 1024 m, so tiling
  *  textures stay continuous while floats stay small on long drives. */
-export const origin = { x: 0, z: 0 };
+/** phase: what a tunnel has left over. Textures lie in render space, so it must keep its remainder when it moves. */
+export const origin = { x: 0, z: 0, phase: 0 };
 export const ORIGIN_STEP = 1024;
 
 /** Patch a built-in material: { vPars, vMain, vPost, fPars, fMap, fNormal, fRough, fEmissive, fEnd, defines }. */

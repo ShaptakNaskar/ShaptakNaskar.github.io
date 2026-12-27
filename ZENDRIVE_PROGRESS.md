@@ -53,6 +53,12 @@ overlook we passed".
   sense, none missing for too long. POIs are templates with variable parts, placed at random in biomes that suit them; the
   carnival is one of them and not always first. New: harbour, drive-in cinema, mountain lodge, sawmill, petrol station.
   Something new at least every 900 m. Same seed, same world. Old Continue saves load safely. (Item 0's chance moments stay.)
+- STEP 3a (done and live 2026-12-27): one plain fork every 6 to 10 km. The player's own
+  idea: "go into a tunnel [...] until the next part is loaded, cant we just stay on the forked road, driving infinitely
+  [...] and as soon as the game loads, the infinite road will end". Robot: 800 runs (200 forks, both ways, 100 and 230 km/h),
+  0 failures. 68 trips with a slow loader: the picture changes no more at the exchange than between ordinary frames. 4,569
+  worlds after a turn: none hangs. Still plain: sign, no tunnel sound, no traffic on the side road, forks only on cliffs.
+  Friends' blind test still to do. Tools: workshop `forkbot.mjs`, `swaps.mjs`, `tripcost.mjs`, `turnhang.mjs`.
 - STEP 3. Forks, grey boxes first. A picture sign shows left and right: one side a new biome, the other stays. Random sides,
   irregular distances. Sign readable 4 s ahead at 230 km/h. Doing nothing or cruise stays safely on the staying road.
   Traffic copes. Say first how two roads exist at once (today: one road, sea always on one side) and what it costs; if a true

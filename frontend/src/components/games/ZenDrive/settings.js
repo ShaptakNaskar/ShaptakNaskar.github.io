@@ -36,14 +36,14 @@ export const newSeed = () => 1 + Math.floor(Math.random() * 999999998);
 const DRIVE = 'zendrive_drive';
 /** The last overlook passed and the trip as it stood there, so the drive can be taken up again: kept only for the same road. */
 export function readDrive(s) {
-  try { const d = JSON.parse(localStorage.getItem(DRIVE)), ok = (v, a, b) => typeof v === 'number' && v >= a && v <= b; if (d && d.seed === s.seed && d.curves === s.curves && ok(d.s, 0, 1e7) && ok(d.trip, 300, 1e7) && ok(d.top, 0, 200) && ok(d.time, 0, 1e8) && ok(d.hour, 0, 24)) return d; } catch { /* unreadable */ }
+  try { const d = JSON.parse(localStorage.getItem(DRIVE)), ok = (v, a, b) => typeof v === 'number' && v >= a && v <= b; if (d && d.seed === s.seed && d.curves === s.curves && ok(d.s, 0, 1e7) && ok(d.trip, 300, 1e7) && ok(d.top, 0, 200) && ok(d.time, 0, 1e8) && ok(d.hour, 0, 24)) return { ...d, turns: Array.isArray(d.turns) ? d.turns.slice(0, 500).map(t => (t === 1 ? 1 : 0)) : [] }; } catch { /* unreadable */ }
   return null;
 }
 /** The hour the menu opens at: where the last drive had got to, unless another was chosen since. */
 export function openingHour(s) { const d = readDrive(s); return d && d.set === s.hour ? d.hour : s.hour; }
 export function saveDrive(game, s) {
-  if (game.testing || (game.state === 'menu' && !game.midway) || !(game.stats.trip >= 300) || !game.mark) return; const { s: at, trip, top, time } = game.mark;
-  try { localStorage.setItem(DRIVE, JSON.stringify({ s: at, trip, top, time, hour: game.hour, set: s.hour, seed: s.seed, curves: s.curves })); } catch { /* private mode */ }
+  if (game.testing || (game.state === 'menu' && !game.midway) || !(game.stats.trip >= 300) || !game.mark) return; const { s: at, trip, top, time, turns } = game.mark;
+  try { localStorage.setItem(DRIVE, JSON.stringify({ s: at, trip, top, time, hour: game.hour, set: s.hour, seed: s.seed, curves: s.curves, turns })); } catch { /* private mode */ }
 }
 
 /** Lifetime distance in metres. Reads the original game's odometer formats too. */

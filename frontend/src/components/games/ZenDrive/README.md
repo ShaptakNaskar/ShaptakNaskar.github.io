@@ -227,3 +227,19 @@ smoke) is instanced and animated in its shader.
 
 To add a kind: a line in `KINDS`, a function of the same name in `BUILD`. The tests then drive into it by themselves.
 `layout: 'bare'` gives the same world without places, to measure what they cost.
+
+## Forks and tunnels
+
+A world is a seed and its `turns` (0 stay, 1 through the tunnel, one per fork). `createRoad({ seed, turns })` gives a whole
+road; two roads that differ in the last turn are the same to the centimetre until that split. Forks come every 6 to 10 km,
+on calm, level cliffs (`FORK` in `sim/regions.js` has the distances). Where the main road stays, `terrain.spur(s)` is the
+other road as far as its tunnel, and the land is shaped for both.
+
+`sim/tunnel.js`: in the middle of the tunnel the car moves into a straight that never ends (`createShaft`). There the old
+land is taken down, then the new one put up in small steps (`raise` in `engine.js`), as long as it takes. When it is ready
+the car is moved back into the real straight, from whose middle neither end can be seen, and render space moves along with
+it, so nothing changes on screen (`origin.phase` keeps textures in step). Whichever way the car faces is the way that is
+built, so turning round works too. If loading fails or takes 90 s, the car comes out on the old road.
+
+Two traps: whatever stands on the hill is no obstacle under it, and nothing may search the road for a position that is not
+a number.

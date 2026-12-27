@@ -1,7 +1,8 @@
 // Coastal terrain as a pure function of (x, z): mountains inland on the left,
 // the road on a shelf, cliffs, coves and sea stacks on the right.
 import { clamp, createNoise, hash2, lerp, smoothstep } from './noise.js';
-import { HALF_WIDTH } from './road.js';
+import { createRoad, HALF_WIDTH } from './road.js';
+import { FORK } from './regions.js';
 import { createPier } from './places.js';
 import { createSites } from './sites.js';
 
@@ -61,7 +62,7 @@ export function createTerrain(road, seed = 1) {
 
   /** Distance from the road's centre to the edge of the land: woods stand well back from the sea, the pass hangs over it. */
   function shoreline(z, pullAmount) {
-    const w = regionsAt(road.sAtZ(z), shape), plain = cliffline(z, pullAmount); if (!(w.forest || w.town || w.pass)) return plain;
+    const w = regionsAt(road.sAtZ(z), shape), plain = cliffline(z, pullAmount) + 195 * regions.parting(road.sAtZ(z)); if (!(w.forest || w.town || w.pass)) return plain;
     return Math.max(lerp(lerp(plain + 190 * w.forest, 24, w.town), 15 + 5 * noise(z / 90, 9.1), w.pass), 13 + pullAmount * 17);
   }
   function cliffline(z, pullAmount) {
@@ -72,7 +73,7 @@ export function createTerrain(road, seed = 1) {
 
   /** Every carnival there is, built when someone comes near. Asked about a point or a stretch of road, it answers for the
    *  nearest one, or says there is nothing there. */
-  const stand = {}, piers = new Map(), nearest = s => { const f = regions.fairNear(s); if (!piers.has(f)) piers.set(f, createPier({ road, shoreline, noise, site: f })); return piers.get(f); };
+  const under = {}, stand = {}, piers = new Map(), nearest = s => { const f = regions.fairNear(s); if (!piers.has(f)) piers.set(f, createPier({ road, shoreline, noise, site: f })); return piers.get(f); };
   const blocks = new Map(), near = s => { const b = Math.floor(s / 256); let P = blocks.get(b); if (P === undefined) { const f = regions.fairNear(b * 256); P = Math.max(f.from - s, s - f.to, 0) < 1900 ? nearest(b * 256) : null; blocks.set(b, P); } return P; }, by = z => near(road.sAtZ(z)); // a causeway runs out square to the road, so it can lie far along it
   const pier = { nearest, near, at: (x, z, out) => by(z)?.at(x, z, out) ?? null, carve: (x, z, h) => by(z)?.carve(x, z, h) ?? h, reserved: (x, z) => by(z)?.reserved(x, z) ?? false, waters: (x, z) => by(z)?.waters(x, z) ?? false, railing: (x, z, a, out) => by(z)?.railing(x, z, a, out) ?? null, solids: (x, z, a, out) => by(z)?.solids(x, z, a, out) ?? out, mouth: s => near(s)?.mouth(s) ?? false };
 
@@ -139,9 +140,27 @@ export function createTerrain(road, seed = 1) {
   }
 
   /** Ground height. `lod` skips the exact road projection for distant columns. */
-  function height(x, z, info) { const s = road.sAtZ(z); return sites.clear(s, x, z, pier.carve(x, z, coast(x, z, info))); }
+  function height(x, z, info) { const s = road.sAtZ(z); if (info) info.spur = 99; return spurLand(s, x, z, sites.clear(s, x, z, pier.carve(x, z, coast(x, z, info))), info); }
+
+  // --- Forks: the other road, as far as its tunnel ---------------------------------------------------------------------------
+  const spurs = new Map(), spurAt = {}, spurOn = {};
+  /** The fork ahead or beside s that has a second road here, with that road; or null. A road that has gone through has none. */
+  function spur(s) { const k = regions.forkNear(s); if (!k || k.taken || s < k.s - 12 || s > k.s + 1000) return null; let p = spurs.get(k.n); if (!p) { const { turns, ...rest } = road.options; p = { fork: k, road: createRoad({ ...rest, turns: [...Array.from({ length: k.n }, (_, i) => turns[i] ?? 0), 1] }) }; spurs.set(k.n, p); } return p; }
+  /** Where (x, z) lies along the second road, if it is near it: `s` and `lateral` of that road. */
+  function besideSpur(s, x, z, out, reach = 72) { const p = spur(s); if (!p) return null; const at = p.road.at(p.road.sAtZ(z), spurAt); if (Math.abs((at.x - x) * Math.cos(at.heading)) > reach) return null; p.road.project(x, z, out); out.d = out.s - p.fork.s; return out.d > 1 && out.d < 960 ? p : null; }
+  /** Land over a tunnel: high enough to hold it, a hill of its own if there was none. Open before the portal, and wider so to the sides. */
+  function hill(h, y, lat, d, x, z, exit) {
+    const back = 34 * smoothstep(9, 30, lat), over = smoothstep(FORK.portal - back - 1, FORK.portal - back * 0.2 + 1, d) * (1 - smoothstep(FORK.exit + back * 0.2 - 1, FORK.exit + back + 1, d)) * (exit ? 1 : 1 - smoothstep(850, 935, d));
+    if (over <= 0) return null; return [over, Math.max(h, lerp(h, y + 10.5 + 3 * noise(x / 27, z / 27) + 2, 1 - smoothstep(24, 54, lat)))];
+  }
+  function spurLand(s, x, z, h, info) {
+    if (!besideSpur(s, x, z, spurOn) || spurOn.d > 940) return h; const p = spurOn, lat = Math.abs(p.lateral); if (info && p.d < FORK.portal + 14) info.spur = lat;
+    road.at(s, zFrame); const own = Math.abs((zFrame.x - x) * Math.cos(zFrame.heading)), side = lerp(p.y - 0.12 - 0.05 * Math.max(0, lat - HALF_WIDTH), h, Math.max(smoothstep(HALF_WIDTH + 1.6, HALF_WIDTH + 18, lat), 1 - smoothstep(HALF_WIDTH + 0.6, HALF_WIDTH + 5, own))), up = hill(h, p.y, lat, p.d, x, z, false), under = Math.min(side, lerp(p.y + p.bank * clamp(p.lateral, -HALF_WIDTH, HALF_WIDTH) - 0.1, Math.max(side, p.y), smoothstep(HALF_WIDTH + 0.2, HALF_WIDTH + 3, lat))); return up ? lerp(under, up[1], up[0]) : under;
+  }
+  /** Every tunnel mouth that can be seen from the road between s0 and s1: which road, where on it, and which way is in. */
+  function portals(s0, s1) { const out = [], k = regions.forkNear(s0); for (const f of new Set([k, regions.forkNear(s1)])) { if (!f) continue; if (f.taken) { const s = f.s + FORK.exit; if (s >= s0 && s < s1) out.push({ road, s, way: -1, fork: f }); } else { const p = spur(f.s), s = f.s + FORK.portal, own = road.sAtZ(p.road.at(s, {}).z); if (own >= s0 && own < s1) out.push({ road: p.road, s, way: 1, fork: f }); } } return out; }
   /** The same, but standing on whatever has been built there: for cameras. */
-  function top(x, z) { const h = height(x, z), p = pier.at(x, z, stand) ?? sites.at(road.sAtZ(z), x, z, stand); return p ? Math.max(h, p.height) : h; }
+  function top(x, z) { surface(x, z, under); if (under.tunnel) return under.height; const h = height(x, z), p = pier.at(x, z, stand) ?? sites.at(road.sAtZ(z), x, z, stand); return p ? Math.max(h, p.height) : h; }
   /** The inlet under the bridge, and the river valley it comes down. */
   function coast(x, z, info) {
     const h = shore(x, z, info), s = road.sAtZ(z), g = bridgeNear(s); if (s <= g.from || s >= g.to) return h; road.at(s, zFrame);
@@ -166,12 +185,18 @@ export function createTerrain(road, seed = 1) {
     const t = smoothstep(edge, edge + (d > 0 ? 13 : 20), Math.abs(d));
     // Verge falls away slightly so rain and grass both have somewhere to go.
     const verge = nearFrame.y + nearFrame.bank * clamp(d, -HALF_WIDTH, HALF_WIDTH) - 0.09 - 0.05 * Math.max(0, Math.abs(d) - HALF_WIDTH);
+    const bored = regions.forkNear(nearFrame.s); if (bored?.taken) { const up = hill(land, nearFrame.y, Math.abs(d), nearFrame.s - bored.s, x, z, true); if (up) return lerp(lerp(verge, land, t), up[1], up[0]); }
     return lerp(verge, land, t);
   }
 
   /** What a tyre rests on. Fills `out` with height, offroad and road frame. */
   function surface(x, z, out = {}) {
-    road.project(x, z, pull);
+    road.project(x, z, pull); out.side = out.tunnel = false; const own = Math.abs(pull.lateral), other = {}, fork = besideSpur(pull.s, x, z, other, 16);
+    if (fork && !(own <= HALF_WIDTH && other.d < FORK.portal)) {
+      const lat = Math.abs(other.lateral), bore = other.d >= FORK.portal; if (bore ? lat < HALF_WIDTH + 2.5 : lat < own) {
+        out.lateral = other.lateral; out.s = other.s; out.heading = other.heading; out.curvature = other.curvature; out.gravel = 0; out.part = null; out.side = true; out.tunnel = bore; out.offroad = !bore && lat > HALF_WIDTH + 0.5 && !(own < HALF_WIDTH + 7 && lat < HALF_WIDTH + 7);
+        out.height = bore || lat <= HALF_WIDTH ? other.y + other.bank * other.lateral : lerp(other.y, height(x, z), smoothstep(HALF_WIDTH, HALF_WIDTH + 0.7, lat)); return out; } }
+    if (road.tunnel(pull.s) && own < HALF_WIDTH + 2.5) { out.lateral = pull.lateral; out.s = pull.s; out.heading = pull.heading; out.curvature = pull.curvature; out.gravel = 0; out.part = null; out.offroad = false; out.tunnel = true; out.height = pull.y + pull.bank * pull.lateral; return out; }
     const d = pull.lateral, a = Math.abs(d);
     out.lateral = d; out.s = pull.s; out.heading = pull.heading; out.curvature = pull.curvature;
     out.gravel = 0; out.part = null;
@@ -183,7 +208,7 @@ export function createTerrain(road, seed = 1) {
     const p = pulloff(pull.s);
     const ground = height(x, z);
     out.height = lerp(paved, ground, smoothstep(HALF_WIDTH, HALF_WIDTH + 0.7, a));
-    out.offroad = a > HALF_WIDTH + 0.5 && !(d > 0 && d < HALF_WIDTH + 13 && p > 0.5);
+    out.offroad = a > HALF_WIDTH + 0.5 && !(fork && a < HALF_WIDTH + 7 && Math.abs(other.lateral) < HALF_WIDTH + 7) && !(d > 0 && d < HALF_WIDTH + 13 && p > 0.5);
     out.gravel = d > 0 && d < HALF_WIDTH + 13 && p > 0.5 ? 1 : 0;
     if (d < 0 && a < 80 && sites.paved(pull.s, x, z) > 0.5) { out.offroad = false; out.gravel = 1; } // a forecourt
     return out;
@@ -198,7 +223,7 @@ export function createTerrain(road, seed = 1) {
   const railCache = new Map();
   /** Guard rail wherever the sea-side verge ends in a drop. 16 m sections. */
   function hasRail(s) {
-    if (pier.mouth(s) || sites.mouth(s, -1) || onBridge(s) || onBridge(s + 16) || onBridge(s - 16)) return false;
+    if (pier.mouth(s) || sites.mouth(s, -1) || regions.inFork(s, 20, 760) || onBridge(s) || onBridge(s + 16) || onBridge(s - 16)) return false;
     const i = Math.floor(s / 16);
     let r = railCache.get(i);
     if (r === undefined) {
@@ -208,7 +233,7 @@ export function createTerrain(road, seed = 1) {
     return r;
   }
 
-  return { pier, sites, top, wallAt, span, onBridge, outlook, hasRail, lighthouse, height, surface, pulloff, viewpoint, shoreline, dropOnSeaSide, noise, fbm };
+  return { pier, sites, spur, portals, top, wallAt, span, onBridge, outlook, hasRail, lighthouse, height, surface, pulloff, viewpoint, shoreline, dropOnSeaSide, noise, fbm };
 }
 
 export const START_S = 2400;

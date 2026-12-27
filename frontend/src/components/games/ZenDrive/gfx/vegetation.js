@@ -29,7 +29,7 @@ export function createVegetation({ road, terrain, assets, seed }) {
   function plant(ci) {
     const r = mulberry32(ci * 104729 + seed), z0 = ci * CHUNK, out = [], here0 = regionsAt(road.sAtZ(z0 + CHUNK / 2), {});
     const put = (x, z, sp, scale, lean = 0) => {
-      const h = terrain.height(x, z, info), a = Math.abs(info.lateral); if (h < 4 || terrain.pier.reserved(x, z) || terrain.sites.reserved(info.s, x, z) || (here0.town > 0.3 && a < 72 && info.lateral < 0) || a < HALF_WIDTH + (sp === 3 ? 2.2 : 5) || (info.pull > 0 && info.lateral > 0 && info.lateral < 70)) return; // nothing grows between a viewer and the sea
+      const h = terrain.height(x, z, info), a = Math.min(Math.abs(info.lateral), info.spur ?? 99); if (h < 4 || (info.lateral > 0 && info.lateral < 26 && road.regions.inFork(info.s, 640, 70)) || terrain.pier.reserved(x, z) || terrain.sites.reserved(info.s, x, z) || (here0.town > 0.3 && a < 72 && info.lateral < 0) || a < HALF_WIDTH + (sp === 3 ? 2.2 : 5) || (info.pull > 0 && info.lateral > 0 && info.lateral < 70)) return; // nothing grows between a viewer and the sea
      
       if (info.lateral < 0 && a > HALF_WIDTH + 5.7 && a < HALF_WIDTH + 8.7 && sp !== 3) return; // under the wires
       const sx = (terrain.height(x + 2, z) - h) / 2, sz = (terrain.height(x, z + 2) - h) / 2, slope = Math.hypot(sx, sz); if (slope > (sp === 3 ? 1 : 0.72)) return;
@@ -120,7 +120,7 @@ export function createVegetation({ road, terrain, assets, seed }) {
     // Heights come from a coarse grid with the land mesh's own 4 m rows, so
     // tufts sit on the mesh and a tile costs a few hundred samples, not thousands.
     for (let k = 0; k < 2; k++) for (let row = 0; row <= GR; row++) { const z = z0 + row * 4; road.at(road.sAtZ(z), f); cx[row] = f.x; sec[row] = 1 / Math.cos(f.heading);
-      for (let c = 0; c < GC; c++) { const j = (k * (GR + 1) + row) * GC + c; gh[j] = terrain.height(f.x + (k ? 1 : -1) * (HALF_WIDTH + c * GS) * sec[row], z, info); gl[j] = info.lateral; gp[j] = info.pull; } }
+      for (let c = 0; c < GC; c++) { const j = (k * (GR + 1) + row) * GC + c; gh[j] = terrain.height(f.x + (k ? 1 : -1) * (HALF_WIDTH + c * GS) * sec[row], z, info); gl[j] = (info.spur ?? 99) < HALF_WIDTH + 1.2 ? 0 : info.lateral; gp[j] = info.pull; } }
     for (let i = 0; i < want; i++) {
       const v = r() * GR, row = Math.min(GR - 1, v | 0), tz = v - row, z = z0 + v * 4, k = r() < 0.5 ? 0 : 1, side = k ? -1 : 1, u = r(), d = 0.75 + (u * 0.55 + u * u * 0.45) * 26, cf = d / GS, c = Math.min(GC - 2, cf | 0), tx = cf - c, j = (k * (GR + 1) + row) * GC + c;
       const mix4 = q => lerp(lerp(q[j], q[j + 1], tx), lerp(q[j + GC], q[j + GC + 1], tx), tz), h = mix4(gh), a = Math.abs(mix4(gl)), pullAt = mix4(gp), x = lerp(cx[row], cx[row + 1], tz) + (k ? 1 : -1) * (HALF_WIDTH + d) * lerp(sec[row], sec[row + 1], tz);
@@ -177,7 +177,9 @@ export function createVegetation({ road, terrain, assets, seed }) {
   function trunks(x, z, reach, out) { const ci = Math.floor(z / CHUNK); for (let c = ci - 1; c <= ci + 1; c++) for (const t of chunks.get(c) ?? []) if (t.sp !== 3 && Math.abs(t.x - x) < reach && Math.abs(t.z - z) < reach) out.push({ x: t.x, z: t.z, r: 0.30 * t.s }); return out; }
   function rebase() { for (const t of tiles.values()) t.position.set(t.userData.ox - origin.x, 0, t.userData.z0 - origin.z); lastX = 1e9; }
   function setQuality({ grass, trees = 1 }) { grassDensity = grass; setReach = treeReach = trees; lastX = 1e9; band(); for (const t of tiles.values()) { group.remove(t); t.geometry.dispose(); } tiles.clear(); }
+  /** Trees and grass gone, materials kept. */
+  function clear() { chunks.clear(); for (const t of tiles.values()) { group.remove(t); t.geometry.dispose(); } tiles.clear(); }
   function dispose() { for (const t of tiles.values()) t.geometry.dispose(); Object.values(source).forEach(g => g.dispose()); quad.dispose(); blade.dispose(); farMat.dispose(); grassMat.dispose(); SPECIES.forEach(s => { mats.leaf[s].dispose(); mats.bark[s].dispose(); }); }
   void U; void HEIGHT; void hash2;
-  return { group, trunks, setShade, forest, plant, uproot: ci => chunks.delete(ci), update, rebase, setQuality, stats, dispose };
+  return { group, clear, trunks, setShade, forest, plant, uproot: ci => chunks.delete(ci), update, rebase, setQuality, stats, dispose };
 }

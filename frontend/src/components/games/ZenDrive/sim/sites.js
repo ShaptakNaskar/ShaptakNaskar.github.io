@@ -28,8 +28,8 @@ export function createSites({ road, seed = 1 }) {
   function grow() {
     // The straightest, most level spot between two poles in the next stretch of road, though not always the very best one.
     const spots = [], f = {}; for (let k = Math.ceil((mark + GAP[0] - POLE / 2) / POLE); (k + 0.5) * POLE <= mark + GAP[1]; k++) {
-      const s = (k + 0.5) * POLE, b = regions.bridgeNear(s); if (s > b.from - 90 && s < b.to + 90) continue; let rough = random() * 0.5; for (const d of [-24, 0, 24]) { road.at(s + d, f); rough += Math.abs(f.grade) * 9 + Math.abs(f.curvature) * 90; } spots.push([rough, s]); }
-    const b = regions.bridgeNear(mark + GAP[1]); if (!spots.length) { mark = Math.max(mark + 200, b.to - GAP[0] + 90); return; }
+      const s = (k + 0.5) * POLE, b = regions.bridgeNear(s); if ((s > b.from - 90 && s < b.to + 90) || regions.inFork(s, 330, 1420)) continue; let rough = random() * 0.5; for (const d of [-24, 0, 24]) { road.at(s + d, f); rough += Math.abs(f.grade) * 9 + Math.abs(f.curvature) * 90; } spots.push([rough, s]); }
+    const b = regions.bridgeNear(mark + GAP[1]); if (!spots.length) { const k = regions.forkNear(mark + GAP[1]); mark = Math.max(mark + 200, mark + GAP[1] > b.from - 90 && mark < b.to ? b.to - GAP[0] + 90 : 0, k && mark + GAP[1] > k.s - 330 && mark < k.s + 1420 ? k.s + 1420 - GAP[0] : 0); return; }
     const s = spots.sort((a, c) => a[0] - c[0])[0][1], kind = choose(regions.name(s), s), K = KINDS[kind]; road.at(s, f); seen[kind] = s; last = [kind, ...last].slice(0, 2); mark = s;
     const site = { kind, s, x: f.x, z: f.z, y: f.y, heading: f.heading, cos: Math.cos(f.heading), sin: Math.sin(f.heading), side: K.sea ? -1 : 1, half: K.half ?? 0, deep: K.deep ?? 0, seed: Math.floor(random() * 1e9), sea: !!K.sea, clear: K.clear ?? null }; list.push(site);
   }

@@ -24,8 +24,8 @@ export function createHudModel() {
     h.dirt = damp(h.dirt, s.offroad && m.speed > 1 ? 1 : 0, 9, dt); h.impact = Math.max(0, h.impact - dt / 0.9); h.cruise = damp(h.cruise, game.cruise ? 1 : 0, 10, dt); if (game.cruise) h.cruiseAt = game.cruise * (mph ? 2.23694 : 3.6);
     h.steady = Math.abs(m.speed - (h.paced ?? 0)) < 2.5 && m.speed > 14 && !m.drift ? h.steady + dt : 0; if (!h.steady) h.paced = m.speed; // how long one speed has been held
     // The road ahead, in the frame of the road under the car.
-    const at = s.s ?? 0; game.road.at(at, f); const target = f.heading; frame.heading = first ? target : frame.heading + wrap(target - frame.heading) * (1 - Math.exp(-10 * dt)); const c = Math.cos(frame.heading), n = Math.sin(frame.heading), ox = f.x, oz = f.z;
-    for (let i = 0; i <= STEPS; i++) { game.road.at(at + along(i), f); const dx = f.x - ox, dz = f.z - oz, p = h.road[i]; p.x = -(dx * c - dz * n); p.z = dx * n + dz * c; }
+    const at = s.s ?? 0; (game.path ?? game.road).at(at, f); const target = f.heading; frame.heading = first ? target : frame.heading + wrap(target - frame.heading) * (1 - Math.exp(-10 * dt)); const c = Math.cos(frame.heading), n = Math.sin(frame.heading), ox = f.x, oz = f.z;
+    for (let i = 0; i <= STEPS; i++) { (game.path ?? game.road).at(at + along(i), f); const dx = f.x - ox, dz = f.z - oz, p = h.road[i]; p.x = -(dx * c - dz * n); p.z = dx * n + dz * c; }
     // Which way the car really points, measured against the road beneath it.
     const facing = wrap(m.yaw - frame.heading); h.heading = first ? facing : h.heading + wrap(facing - h.heading) * (1 - Math.exp(-20 * dt)); h.heading = wrap(h.heading);
     // Tracks: spots on the ground the rear wheels crossed, kept in world space so they stay where they were laid.

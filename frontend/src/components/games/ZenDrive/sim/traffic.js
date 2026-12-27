@@ -11,7 +11,8 @@ export const MODELS = { // length, half width, mass (t), preferred speed km/h, s
 export const DENSITY = { none: 0, light: 9, normal: 17, busy: 28 };
 const TYPES = Object.keys(MODELS), AHEAD = 900, BEHIND = 260;
 
-export function createTraffic({ road, seed = 1, level = 'normal' }) {
+/** from: nobody drives before this point. Beyond a tunnel that is its mouth. */
+export function createTraffic({ road, seed = 1, level = 'normal', from = 40 }) {
   let random = mulberry32(seed ^ 0x3c6ef372); const cars = [], f = {}, g = {}, state = { cars, honk: null, nearMiss: null, level }; let nextId = 1, warm = false;
   const pick = () => { let r = random() * TYPES.reduce((s, t) => s + MODELS[t][4], 0); for (const t of TYPES) if ((r -= MODELS[t][4]) <= 0) return t; return TYPES[0]; };
   const clearAt = (s, dir) => cars.every(c => c.dir !== dir || Math.abs(c.s - s) > 32);
@@ -22,12 +23,12 @@ export function createTraffic({ road, seed = 1, level = 'normal' }) {
   }
   /** Fill or top up around arc length s, always out of the player's sight unless `anywhere`. */
   function populate(s, v, anywhere) {
-    const want = DENSITY[state.level] ?? 0; for (let tries = 0; cars.length < want && tries < 10; tries++) { const dir = random() < 0.42 ? 1 : -1, at = anywhere ? s + 90 + random() * (AHEAD - 120) : dir > 0 && random() < smoothstep(22, 10, v) ? s - BEHIND + 20 : s + AHEAD - random() * 90; if (at > 40 && clearAt(at, dir)) spawn(at, dir); }
+    const want = DENSITY[state.level] ?? 0; for (let tries = 0; cars.length < want && tries < 10; tries++) { const dir = random() < 0.42 ? 1 : -1, at = anywhere ? s + 90 + random() * (AHEAD - 120) : dir > 0 && random() < smoothstep(22, 10, v) ? s - BEHIND + 20 : s + AHEAD - random() * 90; if (at > from && clearAt(at, dir)) spawn(at, dir); }
   }
 
   /** player: { s, lateral, v (along the road), x, z, yaw }. */
   function update(dt, player, dark = 0, wet = 0) {
-    state.honk = state.nearMiss = null; for (let i = cars.length - 1; i >= 0; i--) { const c = cars[i], off = c.s - player.s; if (off > AHEAD + 60 || off < -BEHIND - 30) cars.splice(i, 1); }
+    state.honk = state.nearMiss = null; for (let i = cars.length - 1; i >= 0; i--) { const c = cars[i], off = c.s - player.s; if (off > AHEAD + 60 || off < -BEHIND - 30 || (from > 40 && c.s < from)) cars.splice(i, 1); }
     while (cars.length > (DENSITY[state.level] ?? 0)) cars.splice(cars.reduce((b, c, i) => Math.abs(c.s - player.s) > Math.abs(cars[b].s - player.s) ? i : b, 0), 1);
     populate(player.s, player.v, !warm); warm = true;
     for (const c of cars) {
