@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import '@fontsource-variable/overpass';
 import { createAudio } from './audio/audio.js';
 import { createInput } from './input.js';
-import { addOdometer, loadSettings, openingHour, readDrive, readOdometer, saveDrive, saveSettings } from './settings.js';
+import { addOdometer, loadSettings, newSeed, openingHour, readDrive, readOdometer, saveDrive, saveSettings } from './settings.js';
 import { Hud } from './ui/Hud.jsx';
 import { MainMenu } from './ui/MainMenu.jsx';
 import { PauseMenu } from './ui/PauseMenu.jsx';
@@ -31,7 +31,9 @@ export default function ZenDrive() {
     (async () => {
       if (!webgl()) throw new Error('This browser has 3D graphics (WebGL 2) turned off. Turn on hardware acceleration, or try another browser.');
       const { createEngine } = await import('./engine.js'); if (gone) return;
-      const made = await createEngine(canvas.current, { settings: live.current, hour: openingHour(live.current), earlier: readDrive(live.current), input, audio, onProgress: (p, text) => !gone && setLoad({ p, text }), onError: failed });
+      // No drive to go on with: another world every visit.
+      const earlier = readDrive(live.current); if (!earlier) { live.current.seed = newSeed(); saveSettings(live.current); }
+      const made = await createEngine(canvas.current, { settings: live.current, hour: openingHour(live.current), earlier, input, audio, onProgress: (p, text) => !gone && setLoad({ p, text }), onError: failed });
       if (!made) return; if (gone) { made.dispose(); return; } engine = made; game.current = made; saved = made.stats.trip; if (import.meta.env.DEV) window.__ZD = made;
       let padPause = 0;
       made.on((type, data) => {
@@ -62,7 +64,7 @@ export default function ZenDrive() {
   const drive = useCallback(async anew => {
     // iPhones forget the tilt permission between visits and only grant it from a tap, and this is one.
     if (live.current.tilt && !controls.current.tilt.on) controls.current.tilt.start().then(r => { if (r !== 'on') change({ tilt: false }); });
-    await sound.current?.unlock(); sound.current?.ignite(); if (anew) game.current?.begin(); else game.current?.setState('drive'); }, [change]);
+    await sound.current?.unlock(); sound.current?.ignite(); if (anew) { live.current.seed = newSeed(); saveSettings(live.current); game.current?.begin(); } else game.current?.setState('drive'); }, [change]);
   const home = useCallback(() => { game.current.toLastOverlook(); }, []);
   const measure = useCallback(async kind => {
     const g = game.current; if (!g || g.testing) return; dialog.current?.close(); setTest({ p: 0, words: 'Starting' }); let shown = 0;

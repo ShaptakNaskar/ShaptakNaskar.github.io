@@ -1,0 +1,71 @@
+// What stands beside the road, and where: a filling station here, a sawmill there. Each kind is a template (gfx/sites.js
+// builds it, with parts that vary); this file only decides place and ground. Something new comes at most every 850 m, a
+// kind does not come back for a good while, and everything follows from the seed.
+// Local measure: u metres inland from the road's centre (out to sea for a harbour), v metres along the road.
+import { lerp, mulberry32, smoothstep } from './noise.js';
+import { HALF_WIDTH } from './road.js';
+
+const GAP = [430, 830], FAR = 6000, BIG_FAR = 18000, POLE = 46; // the telegraph poles stand every 46 m: a forecourt fits between two
+/** half: half the frontage. deep: how far the level ground reaches from the road. No `half`: it stands on the hillside as it is. */
+export const KINDS = {
+  petrol: { in: ['cliffs', 'forest', 'town', 'pass'], big: true, half: 20, deep: 38 }, harbour: { in: ['town'], big: true, sea: true, half: 9, deep: 84 },
+  cinema: { in: ['cliffs'], big: true, half: 21, deep: 62 }, lodge: { in: ['pass'], big: true, half: 20, deep: 44 }, sawmill: { in: ['forest'], big: true, half: 21, deep: 52 },
+  farm: { in: ['cliffs'], half: 20, deep: 46 }, tank: { in: ['cliffs', 'forest', 'town'], half: 10, deep: 26 }, mast: { in: ['cliffs', 'forest', 'pass'], clear: [52, 9] }, chapel: { in: ['cliffs', 'town', 'pass'], half: 14, deep: 36 },
+  camp: { in: ['cliffs', 'forest'], half: 18, deep: 36 }, turbines: { in: ['cliffs', 'pass'], clear: [120, 7] }, ruin: { in: ['cliffs', 'pass'], half: 13, deep: 34 }, hut: { in: ['forest', 'pass'], half: 12, deep: 28 },
+  lift: { in: ['pass'], half: 13, deep: 34 }, lookout: { in: ['forest', 'pass'], half: 10, deep: 28 }, van: { in: ['cliffs', 'town'], half: 14, deep: 22 }, market: { in: ['town'], half: 17, deep: 34 }, boats: { in: ['town'], half: 16, deep: 34 },
+};
+const MARGIN = 27; // metres over which level ground meets the hill
+const NONE = [];
+
+export function createSites({ road, seed = 1 }) {
+  const { regions } = road, random = mulberry32(seed ^ 0x2545f491), list = [], seen = {}, blocks = new Map(), bare = regions.layout !== 'random'; let mark = 2400, last = [];
+
+  function choose(country, s) {
+    const fits = Object.keys(KINDS).filter(k => KINDS[k].in.includes(country)), ago = k => s - (seen[k] ?? -1e6); let free = fits.filter(k => ago(k) > (KINDS[k].big ? BIG_FAR : FAR) && !last.includes(k));
+    if (!free.length) free = [fits.filter(k => !KINDS[k].big).sort((a, b) => ago(b) - ago(a))[0]]; // a long stretch can run out of new ones: then the one longest unseen
+    const weight = free.map(k => (KINDS[k].big ? 2.6 : 1)); let r = random() * weight.reduce((a, b) => a + b, 0); for (let i = 0; i < free.length; i++) if ((r -= weight[i]) <= 0) return free[i]; return free[free.length - 1];
+  }
+  function grow() {
+    // The straightest, most level spot between two poles in the next stretch of road, though not always the very best one.
+    const spots = [], f = {}; for (let k = Math.ceil((mark + GAP[0] - POLE / 2) / POLE); (k + 0.5) * POLE <= mark + GAP[1]; k++) {
+      const s = (k + 0.5) * POLE, b = regions.bridgeNear(s); if (s > b.from - 90 && s < b.to + 90) continue; let rough = random() * 0.5; for (const d of [-24, 0, 24]) { road.at(s + d, f); rough += Math.abs(f.grade) * 9 + Math.abs(f.curvature) * 90; } spots.push([rough, s]); }
+    const b = regions.bridgeNear(mark + GAP[1]); if (!spots.length) { mark = Math.max(mark + 200, b.to - GAP[0] + 90); return; }
+    const s = spots.sort((a, c) => a[0] - c[0])[0][1], kind = choose(regions.name(s), s), K = KINDS[kind]; road.at(s, f); seen[kind] = s; last = [kind, ...last].slice(0, 2); mark = s;
+    const site = { kind, s, x: f.x, z: f.z, y: f.y, heading: f.heading, cos: Math.cos(f.heading), sin: Math.sin(f.heading), side: K.sea ? -1 : 1, half: K.half ?? 0, deep: K.deep ?? 0, seed: Math.floor(random() * 1e9), sea: !!K.sea, clear: K.clear ?? null }; list.push(site);
+  }
+  /** The sites that can touch the road slice around s. */
+  function near(s) {
+    if (bare) return NONE; const b = Math.floor(s / 256); let l = blocks.get(b); if (l) return l;
+    while (mark < b * 256 + 1600) grow(); l = list.filter(p => p.s > b * 256 - 230 && p.s < b * 256 + 486); if (!l.length) l = NONE; blocks.set(b, l); return l;
+  }
+  const local = (p, x, z, o) => { const dx = x - p.x, dz = z - p.z; o.u = (dx * p.cos - dz * p.sin) * p.side; o.v = dx * p.sin + dz * p.cos; return o; }, q = {};
+  /** World place of (u, v). */
+  const world = (p, u, v) => ({ x: p.x + p.cos * u * p.side + p.sin * v, z: p.z - p.sin * u * p.side + p.cos * v });
+  /** How much a point belongs to level ground, 0 to 1. */
+  function pad(p, x, z, margin = MARGIN) { if (!p.half || p.sea) return 0; local(p, x, z, q); if (q.u < 0) return 0; const out = Math.max(Math.abs(q.v) - p.half, q.u - p.deep, 0); return out >= margin ? 0 : 1 - smoothstep(0, margin, out); }
+  // The harbour is a platform over the beach: a ramp down, then the quay.
+  const QUAY = { from: 30, half: 24, ramp: 8, drop: 2.6 }, quay = p => p.y - QUAY.drop, slope = (p, u) => lerp(p.y - 0.05, quay(p), smoothstep(HALF_WIDTH + 1, QUAY.from, u));
+  /** The land at a harbour: graded down to the quay from the road, level beside its near end, then a bank into the water. It
+   *  eases into the coast on either side, wider to the sides than ahead, so nothing looks set down on a lawn. */
+  function shore(p, x, z, h) {
+    local(p, x, z, q); const { u } = q, a = Math.abs(q.v); if (u < HALF_WIDTH || u > p.deep + 40 || a > 104) return h; const beside = smoothstep(QUAY.half - 3, QUAY.half + 26, a);
+    const bank = smoothstep(QUAY.from + 5, QUAY.from + 40, u + 9 * beside), under = u > QUAY.from - 1 && a < QUAY.half + 1 ? 0.55 : 0, to = lerp(slope(p, u) - 0.16 - under, -9, bank); return lerp(h, u > QUAY.from + 40 ? Math.min(h, to) : to, (1 - smoothstep(QUAY.half + 12, 104, a)) * smoothstep(HALF_WIDTH, HALF_WIDTH + 5, u) * (1 - smoothstep(p.deep, p.deep + 40, u)));
+  }
+  /** The land, cut and filled for whatever stands here. */
+  function level(s, x, z, h) { for (const p of near(s)) { if (p.sea) { h = shore(p, x, z, h); continue; } const k = pad(p, x, z); if (k > 0) h = lerp(h, p.y - 0.12, k); } return h; }
+  /** Last of all, whatever would lie on a harbour's ramp or quay is taken away. */
+  function clear(s, x, z, h) { for (const p of near(s)) { if (!p.sea) continue; local(p, x, z, q); const w = q.u < QUAY.from ? QUAY.ramp : QUAY.half, a = Math.abs(q.v); if (q.u > HALF_WIDTH && q.u < p.deep && a < w + 9) h = Math.min(h, lerp(slope(p, q.u) - 0.3 * smoothstep(HALF_WIDTH, HALF_WIDTH + 4, q.u) - 0.06, Math.max(h, slope(p, q.u)), smoothstep(w + 0.5, w + 9, a))); } return h; }
+  /** Gravel you may drive on: 0 to 1. */
+  function paved(s, x, z) { let k = 0; for (const p of near(s)) { if (p.sea) { local(p, x, z, q); if (q.u > 0 && q.u < p.deep) k = Math.max(k, 1 - smoothstep(0, 5, Math.abs(q.v) - (q.u < QUAY.from - 6 ? QUAY.ramp + 2 : QUAY.half + 4))); } else k = Math.max(k, pad(p, x, z, 3)); } return k; }
+  /** Nothing grows or lies here. */
+  function reserved(s, x, z) { for (const p of near(s)) { if (p.clear) { local(p, x, z, q); if (Math.hypot(q.u - p.clear[0], q.v) < p.clear[1]) return true; } else if (p.sea) { local(p, x, z, q); if (q.u > 0 && q.u < p.deep + 30 && Math.abs(q.v) < 62) return true; } else if (pad(p, x, z, 5) > 0) return true; } return false; }
+  /** The frontage of a site on that side of the road (1 inland, -1 to sea), where posts, rails and houses stay away. */
+  function mouth(s, side, more = 2) { for (const p of near(s)) if (p.half && p.side === side && Math.abs(p.s - s) < p.half + more) return true; return false; }
+  function at(s, x, z, out) {
+    for (const p of near(s)) { if (!p.sea) continue; local(p, x, z, q); const a = Math.abs(q.v); if (q.u < HALF_WIDTH - 0.3 || q.u > p.deep || a > (q.u < QUAY.from ? QUAY.ramp : QUAY.half)) continue; out.height = slope(p, q.u); out.offroad = false; out.part = 'quay'; return out; }
+    return null;
+  }
+  /** Everything between two points of the road, for building. */
+  function between(s0, s1) { near(s0); return near(s1).concat(near(s0)).filter((p, i, a) => p.s >= s0 && p.s < s1 && a.indexOf(p) === i); }
+  return { near, level, clear, paved, reserved, mouth, at, between, world, local, QUAY, list };
+}

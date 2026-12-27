@@ -105,11 +105,18 @@ For every level: slices of road are built over about ten frames while driving, t
 
 ## The countries along the road
 
-`sim/regions.js`: cliffs, forest, town, bridge and pass come round every 21 km, five times the spacing of the overlooks so
-that none falls in the woods. The first 7 km are the original cliffs exactly. `roadHeight` lifts the road, `terrain.js`
-shapes the land by the same shares, `gfx/dress.js` builds houses, bridge and walls. Snow is a negative second value of
-the land's `aMask`. In the forest the detailed trees end much sooner, or it costs twice as much to draw as anywhere else.
-Slices of road are built, and later joined in sixes, a step per frame; keep each step short for slow processors.
+`createRegions(seed)` in `sim/regions.js` draws the order of cliffs, forest, town, bridge and pass from the seed, stretch by
+stretch, and hangs on the road as `road.regions`. The rules are written there (`NEXT`, `LENGTH`, `OVERDUE`, `FAIR_GAP`) and
+tested on 400 worlds, along with a guesser that must not be able to learn the order. The old fixed loop of 21 km is still
+there as `layout: 'classic'`; only the performance test drives it, so that reports stay comparable.
+
+`road.js` takes its height from the plan, `terrain.js` shapes the land by the same shares, `gfx/dress.js` builds houses,
+bridge and walls. Overlooks look for a spot with a view that is not in the woods, on a bridge or at a carnival. Carnivals
+stand 9 to 45 km apart, each in a low bay made for it; `terrain.pier` answers for the nearest one, and the next is built one
+small step a frame, half way between two. A new drive, or a visit with nothing to continue, picks a new seed.
+
+Snow is a negative second value of the land's `aMask`. Slices of road are built, and later joined in sixes, a step per
+frame; keep each step short for slow processors.
 
 ## Places, and things that happen
 
@@ -208,3 +215,15 @@ Settings has a two-minute test that drives all five landscapes by day and night 
 `game.midway` means the main menu is open in the middle of a drive: G (D-pad left, or Garage on a phone) when parked, or
 "Back to the last overlook" from the pause screen. Trip, distance and hour carry on; only New drive resets them.
 Places are never named on screen. `NAMES` in `sim/regions.js` is for the performance report.
+
+## Places beside the road
+
+`sim/sites.js` decides what stands where, from the seed: something new at most every 830 m, a kind not again for 6 km if the
+landscape has others left, a big one (filling station, harbour, drive-in, lodge, sawmill) not for 18 km. It also levels the
+ground (`level`, a wide bank into the hill), says what is gravel, and keeps trees, houses, posts and rails away. A site fits
+between two telegraph poles. `gfx/sites.js` holds a template per kind; each builds from its own seed in local measure and
+becomes part of the mesh of its slice of road, so it costs no draw commands. What moves (turbine blades, the film, fire,
+smoke) is instanced and animated in its shader.
+
+To add a kind: a line in `KINDS`, a function of the same name in `BUILD`. The tests then drive into it by themselves.
+`layout: 'bare'` gives the same world without places, to measure what they cost.

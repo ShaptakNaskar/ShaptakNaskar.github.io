@@ -1,5 +1,6 @@
 // The coupé: paint, glass, lamps, live instrument screen, moving parts.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { patch } from './shared.js';
 import { HEADLIGHTS, APPLY_LIGHTS, V_WORLD, V_WORLD_POST } from './ground.js';
 import { TACH } from '../sim/car.js';
@@ -88,8 +89,15 @@ export function createCarModel(assets) {
   const boss = new THREE.Group(); steerMount.add(boss);
   for (const [mat, g] of Object.entries(parts.steer)) { const a = g.attributes.position, inner = [], outer = [], ix = g.index; for (let i = 0; i < ix.count; i += 3) { const t = [ix.getX(i), ix.getX(i + 1), ix.getX(i + 2)]; (t.every(v => Math.hypot(a.getX(v), a.getZ(v)) < 0.076) ? inner : outer).push(...t); }
     for (const [list, home, tag] of [[inner, boss, 'boss'], [outer, steer, 'steer']]) if (list.length) { const part = g.clone(); part.setIndex(list); (parts[tag === 'boss' ? 'bossParts' : 'yokeParts'] ??= {})[mat] = part; add(home, part, mat, `${tag}-${mat}`).castShadow = false; } }
-  ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'].forEach((id, i) => { const hub = new THREE.Group(), spin = new THREE.Group(); hub.position.fromArray(mounts[id]); hub.add(spin); root.add(hub); hubs[id] = hub;
-    for (const [mat, g] of Object.entries(parts[i % 2 ? 'wheel_R' : 'wheel_L'])) add(spin, g, mat, `wheel-${mat}`); add(hub, parts[`caliper_${id}`].caliper, 'caliper', 'caliper'); wheels.push({ hub, spin, y: mounts[id][1], front: i < 2 }); });
+  // Four wheels of six materials would be 24 draw commands. Each material is one mesh instead, whose vertices follow the
+  // hub or the spinning wheel they belong to, the way a skin follows its bones.
+  const carriers = [], pieces = {}; ['WheelFrontL', 'WheelFrontR', 'WheelRearL', 'WheelRearR'].forEach((id, i) => { const hub = new THREE.Group(), spin = new THREE.Group(); hub.position.fromArray(mounts[id]); hub.add(spin); root.add(hub); hubs[id] = hub; carriers.push(spin, hub);
+    for (const [mat, g] of Object.entries(parts[i % 2 ? 'wheel_R' : 'wheel_L'])) (pieces[mat] ??= []).push([g, i * 2]); (pieces.caliper ??= []).push([parts[`caliper_${id}`].caliper, i * 2 + 1]); wheels.push({ hub, spin, y: mounts[id][1], front: i < 2 }); });
+  const frame = new THREE.Skeleton(carriers, carriers.map(() => new THREE.Matrix4())), asOne = [];
+  for (const [mat, list] of Object.entries(pieces)) {
+    const g = mergeGeometries(list.map(([from, n]) => { const c = from.clone(), k = c.attributes.position.count, at = new Uint16Array(k * 4), w = new Float32Array(k * 4); for (let i = 0; i < k; i++) { at[i * 4] = n; w[i * 4] = 1; } c.setAttribute('skinIndex', new THREE.BufferAttribute(at, 4)); c.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4)); return c; }));
+    const m = new THREE.SkinnedMesh(g, M[mat] ?? M.black); m.name = mat === 'caliper' ? 'caliper' : `wheel-${mat}`; m.bind(frame, new THREE.Matrix4()); m.frustumCulled = false; m.receiveShadow = true; m.castShadow = mat === 'tyreside' || mat === 'rimface'; root.add(m); asOne.push(g); // tyre wall and rim make the whole shadow of a wheel
+  }
 
   const contact = makeContact(2.75, 5.3); root.add(contact);
 
@@ -109,7 +117,7 @@ export function createCarModel(assets) {
     M.glass.side = THREE.DoubleSide; M.glass.visible = true;
     for (const c of body.children) if (c.name === 'body-glass') c.visible = !view.cockpit;
   }
-  function dispose() { Object.values(parts).forEach(o => Object.values(o).forEach(g => g.dispose())); new Set(Object.values(M)).forEach(x => x.dispose()); dash.texture.dispose(); contact.geometry.dispose(); contact.material.map.dispose(); contact.material.dispose(); }
+  function dispose() { asOne.forEach(g => g.dispose()); frame.dispose(); Object.values(parts).forEach(o => Object.values(o).forEach(g => g.dispose())); new Set(Object.values(M)).forEach(x => x.dispose()); dash.texture.dispose(); contact.geometry.dispose(); contact.material.map.dispose(); contact.material.dispose(); }
   void cabin;
   return { root, body, lamp, setPaint, update, dispose, hubs };
 }

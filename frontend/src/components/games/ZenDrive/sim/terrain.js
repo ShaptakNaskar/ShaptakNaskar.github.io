@@ -3,12 +3,13 @@
 import { clamp, createNoise, hash2, lerp, smoothstep } from './noise.js';
 import { HALF_WIDTH } from './road.js';
 import { createPier } from './places.js';
-import { bridgeNear, regionsAt } from './regions.js';
+import { createSites } from './sites.js';
 
 export const SEA_LEVEL = 0;
 const STACK_CELL = 120;
 
 export function createTerrain(road, seed = 1) {
+  const { regions } = road, regionsAt = regions.at, bridgeNear = regions.bridgeNear;
   const { noise, fbm, ridged } = createNoise(seed + 1234);
   const { fbm: fbm2 } = createNoise(seed + 991);
   const stackFrame = {}, zFrame = {}, nearFrame = {}, pull = {};
@@ -24,7 +25,9 @@ export function createTerrain(road, seed = 1) {
   function scout(near) {
     // This can be triggered from inside height(), so its scratch values must survive.
     const shared = [zFrame, nearFrame, pull, stackFrame], kept = shared.map(o => ({ ...o })); let best = near, top = -1e9; scouting = true;
-    for (let s = near - 560; s <= near + 560; s += 140) { const o = outlook(s), score = o.layers * 0.55 + Math.min(o.breaks, 5) * 0.35 - Math.abs(o.sea - 0.62) * 3.2 - o.blocked * 5 - o.drop * 0.012 + Math.min(o.height, 45) * 0.018 - o.bend * 160; if (score > top) { top = score; best = s; } }
+    // Never in the woods, on a bridge or at the carnival's turn-off; if that leaves nothing close by, look further.
+    const no = s => { const P = pier.near(s); return regions.shut(s) || (!!P && Math.abs(P.s - s) < 330) || sites.near(s).some(p => p.sea && Math.abs(p.s - s) < 150); }; let spots = []; for (const far of [560, 980, 1540]) { for (let s = near - far; s <= near + far; s += 140) if (!no(s)) spots.push(s); if (spots.length) break; }
+    for (const s of spots) { const o = outlook(s), score = o.layers * 0.55 + Math.min(o.breaks, 5) * 0.35 - Math.abs(o.sea - 0.62) * 3.2 - o.blocked * 5 - o.drop * 0.012 + Math.min(o.height, 45) * 0.018 - o.bend * 160; if (score > top) { top = score; best = s; } }
     scouting = false; shared.forEach((o, i) => Object.assign(o, kept[i])); return best;
   }
 
@@ -45,11 +48,11 @@ export function createTerrain(road, seed = 1) {
     return best;
   }
 
-  const land = {}, shape = {}, walls = {};
+  const land = {}, shape = {}, walls = {}, sites = createSites({ road, seed });
   /** Where a low wall runs along the sea side of the road: metres from the centre line, or 0 for none. In the town it has
    *  openings, wide enough to drive down to the beach. */
   function wallAt(s) {
-    const w = regionsAt(s, walls); if (w.town >= 0.5) return pulloff(s) > 0 || pulloff(s + 4) > 0 || pulloff(s - 4) > 0 || s % 260 < 16 ? 0 : 14.5;
+    const w = regionsAt(s, walls); if (sites.mouth(s, -1, 1)) return 0; if (w.town >= 0.5) return pulloff(s) > 0 || pulloff(s + 4) > 0 || pulloff(s - 4) > 0 || s % 260 < 16 ? 0 : 14.5;
     return w.pass >= 0.25 && !hasRail(s) && pulloff(s) <= 0.01 ? HALF_WIDTH + 1.55 : 0;
   }
   /** 0 to 1: how far out over the inlet the bridge is at s. */
@@ -67,14 +70,18 @@ export function createTerrain(road, seed = 1) {
     return Math.max(18 + 38 * n * n + 6 * noise(z / 70, 9.1) + 60 * cove, 17 + pullAmount * 17);
   }
 
-  const pier = createPier({ road, shoreline, noise }), stand = {};
+  /** Every carnival there is, built when someone comes near. Asked about a point or a stretch of road, it answers for the
+   *  nearest one, or says there is nothing there. */
+  const stand = {}, piers = new Map(), nearest = s => { const f = regions.fairNear(s); if (!piers.has(f)) piers.set(f, createPier({ road, shoreline, noise, site: f })); return piers.get(f); };
+  const blocks = new Map(), near = s => { const b = Math.floor(s / 256); let P = blocks.get(b); if (P === undefined) { const f = regions.fairNear(b * 256); P = Math.max(f.from - s, s - f.to, 0) < 1900 ? nearest(b * 256) : null; blocks.set(b, P); } return P; }, by = z => near(road.sAtZ(z)); // a causeway runs out square to the road, so it can lie far along it
+  const pier = { nearest, near, at: (x, z, out) => by(z)?.at(x, z, out) ?? null, carve: (x, z, h) => by(z)?.carve(x, z, h) ?? h, reserved: (x, z) => by(z)?.reserved(x, z) ?? false, waters: (x, z) => by(z)?.waters(x, z) ?? false, railing: (x, z, a, out) => by(z)?.railing(x, z, a, out) ?? null, solids: (x, z, a, out) => by(z)?.solids(x, z, a, out) ?? out, mouth: s => near(s)?.mouth(s) ?? false };
 
   /** A lighthouse stands on its own rock offshore every 6.4 km or so. */
   function lighthouse(n) {
     let l = lights.get(n);
     if (!l) {
-      if (n === 0) { l = { ...pier.centre, s: pier.s, y: 11.5, isle: true }; lights.set(n, l); return l; } // this one has the island
-      const at = START_S + 760 + n * 6400, f = road.at(at, {}), off = Math.max(215, shoreline(f.z, 0) + 150) + 60 * hash2(n, 9, seed);
+      const at = START_S + 760 + n * 6400, F = regions.fairNear(at), P = Math.abs((F.from + F.to) / 2 - at) < 5000 ? pier.nearest(at) : null; if (P && at - P.s < 3200 && P.s - at <= 3200) { l = { ...P.centre, s: P.s, y: 11.5, isle: true }; lights.set(n, l); return l; } // this one has an island, and a carnival before it
+      const f = road.at(at, {}), off = Math.max(215, shoreline(f.z, 0) + 150) + 60 * hash2(n, 9, seed);
       l = { x: f.x - Math.cos(f.heading) * off, z: f.z + Math.sin(f.heading) * off, s: at, y: 15 }; lights.set(n, l);
     }
     return l;
@@ -132,13 +139,15 @@ export function createTerrain(road, seed = 1) {
   }
 
   /** Ground height. `lod` skips the exact road projection for distant columns. */
-  function height(x, z, info) { return pier.carve(x, z, coast(x, z, info)); }
+  function height(x, z, info) { const s = road.sAtZ(z); return sites.clear(s, x, z, pier.carve(x, z, coast(x, z, info))); }
   /** The same, but standing on whatever has been built there: for cameras. */
-  function top(x, z) { const h = height(x, z), p = pier.at(x, z, stand); return p ? Math.max(h, p.height) : h; }
+  function top(x, z) { const h = height(x, z), p = pier.at(x, z, stand) ?? sites.at(road.sAtZ(z), x, z, stand); return p ? Math.max(h, p.height) : h; }
   /** The inlet under the bridge, and the river valley it comes down. */
   function coast(x, z, info) {
-    const h = shore(x, z, info), s = road.sAtZ(z), b = span(s); if (b <= 0) return h; road.at(s, zFrame); const u = -(zFrame.x - x) * Math.cos(zFrame.heading);
-    return Math.min(h, lerp(h, -9 + 1.5 * noise(x / 40, z / 40), b * (1 - smoothstep(420, 1100, u))));
+    const h = shore(x, z, info), s = road.sAtZ(z), g = bridgeNear(s); if (s <= g.from || s >= g.to) return h; road.at(s, zFrame);
+    // Its sides lean back further the further inland, so it runs up into the hills as a valley, not as a trench.
+    const u = -(zFrame.x - x) * Math.cos(zFrame.heading), lean = 75 + 0.8 * Math.max(0, u - 30), b = smoothstep(g.from, g.from + lean, s) * (1 - smoothstep(g.to - lean, g.to, s));
+    return Math.min(h, lerp(h, -9 + 1.5 * noise(x / 40, z / 40), b * (1 - smoothstep(160, 900, u))));
   }
   function shore(x, z, info) {
     const s = road.sAtZ(z);
@@ -147,12 +156,12 @@ export function createTerrain(road, seed = 1) {
     const q = (zFrame.x - x) * Math.cos(zFrame.heading);
     if (Math.abs(q) > 75) {
       if (info) { info.lateral = q; info.pull = 0; info.s = s; }
-      return natural(x, z, zFrame, q, p);
+      return sites.level(s, x, z, natural(x, z, zFrame, q, p));
     }
     road.project(x, z, nearFrame);
     const d = nearFrame.lateral, flatSea = HALF_WIDTH + 1.5 + pulloff(nearFrame.s) * 13, flatLand = HALF_WIDTH + 2.1;
     if (info) { info.lateral = d; info.s = nearFrame.s; info.pull = pulloff(nearFrame.s); }
-    const land = natural(x, z, zFrame, q, p);
+    const land = sites.level(s, x, z, natural(x, z, zFrame, q, p));
     const edge = d > 0 ? flatSea : flatLand;
     const t = smoothstep(edge, edge + (d > 0 ? 13 : 20), Math.abs(d));
     // Verge falls away slightly so rain and grass both have somewhere to go.
@@ -168,6 +177,7 @@ export function createTerrain(road, seed = 1) {
     out.gravel = 0; out.part = null;
     if (d > HALF_WIDTH - 0.2 && pier.at(x, z, stand)) { // onto the ramp: a seam no wheel can feel
       const k = smoothstep(HALF_WIDTH - 0.2, HALF_WIDTH + 1.4, a); out.height = lerp(pull.y + pull.bank * Math.min(d, HALF_WIDTH), stand.height, k); out.offroad = stand.offroad; out.part = stand.part; return out; }
+    if (d > HALF_WIDTH - 0.2 && sites.at(pull.s, x, z, stand)) { out.height = lerp(pull.y + pull.bank * Math.min(d, HALF_WIDTH), stand.height, smoothstep(HALF_WIDTH - 0.2, HALF_WIDTH + 1.4, a)); out.offroad = false; out.part = 'quay'; return out; }
     if (a <= HALF_WIDTH) { out.height = pull.y + pull.bank * d; out.offroad = false; return out; }
     const paved = pull.y + pull.bank * clamp(d, -HALF_WIDTH, HALF_WIDTH);
     const p = pulloff(pull.s);
@@ -175,6 +185,7 @@ export function createTerrain(road, seed = 1) {
     out.height = lerp(paved, ground, smoothstep(HALF_WIDTH, HALF_WIDTH + 0.7, a));
     out.offroad = a > HALF_WIDTH + 0.5 && !(d > 0 && d < HALF_WIDTH + 13 && p > 0.5);
     out.gravel = d > 0 && d < HALF_WIDTH + 13 && p > 0.5 ? 1 : 0;
+    if (d < 0 && a < 80 && sites.paved(pull.s, x, z) > 0.5) { out.offroad = false; out.gravel = 1; } // a forecourt
     return out;
   }
 
@@ -187,7 +198,7 @@ export function createTerrain(road, seed = 1) {
   const railCache = new Map();
   /** Guard rail wherever the sea-side verge ends in a drop. 16 m sections. */
   function hasRail(s) {
-    if (pier.mouth(s) || onBridge(s) || onBridge(s + 16) || onBridge(s - 16)) return false;
+    if (pier.mouth(s) || sites.mouth(s, -1) || onBridge(s) || onBridge(s + 16) || onBridge(s - 16)) return false;
     const i = Math.floor(s / 16);
     let r = railCache.get(i);
     if (r === undefined) {
@@ -197,7 +208,7 @@ export function createTerrain(road, seed = 1) {
     return r;
   }
 
-  return { pier, top, wallAt, span, onBridge, outlook, hasRail, lighthouse, height, surface, pulloff, viewpoint, shoreline, dropOnSeaSide, noise, fbm };
+  return { pier, sites, top, wallAt, span, onBridge, outlook, hasRail, lighthouse, height, surface, pulloff, viewpoint, shoreline, dropOnSeaSide, noise, fbm };
 }
 
 export const START_S = 2400;

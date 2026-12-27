@@ -32,5 +32,5 @@ export function createFireworks({ centre, emit }) {
     let live = 0; shells.forEach((s, i) => { if (!s.live) return; s.t += dt; at.value[i].w = s.t; if (s.t >= 0 && !s.burst) { s.burst = true; flash = Math.min(1, flash + (s.big ? 0.9 : 0.5)); tint.setRGB(...s.c).lerp(new THREE.Color(1, 0.9, 0.75), 0.45); emit('burst', { x: s.x, y: s.y, z: s.z, big: s.big }); } if (s.t > 3.8) { s.live = false; form.value[i].z = 0; } else live++; });
     group.visible = live > 0; shared.uShift.value.set(-origin.x, -origin.z); return flash * clamp(1.6 - far / 1100, 0.08, 1);
   }
-  return { group, update, launch, tint, begin() { show = 40; wait = 0; }, get showing() { return show > 0; }, dispose() { g.dispose(); up.material.dispose(); down.material.dispose(); } };
+  return { group, update, launch, tint, move(to) { centre = to; }, begin() { show = 40; wait = 0; }, get showing() { return show > 0; }, dispose() { g.dispose(); up.material.dispose(); down.material.dispose(); } };
 }

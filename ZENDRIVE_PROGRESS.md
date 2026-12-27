@@ -40,6 +40,15 @@ overlook we passed".
 - STEP 1 (done and live 2026-12-27). No place names anywhere (pop-up, Continue, test labels: plain words). At an overlook: change car, paint, weather
   and time on the spot, trip kept. "Back to overlook" goes to the last one passed (the first if none), trip, distance and
   time carry on; only New drive resets.
+- STEP 2a (done and live 2026-12-27): random order, several carnivals, a new world per
+  drive. 1,000 worlds x 100 km break no rule; a guesser knowing the last three beats one knowing only the current by 3 points
+  (100 % on the old loop). 
+- STEP 2b (done and live 2026-12-27): harbour, drive-in, lodge, sawmill, filling
+  station, and thirteen small kinds; never more than 830 m between two. The player on the first harbour: "smoothen the
+  cliffs and ground, so it looks natural": done, for all of them. Cost at 6x slowdown, three rounds in two worlds: usual frame Lite +3 and +6 %, Low +1 and -4 %, Medium +3 and -1 %;
+  slowest 5 % within 4 % everywhere. Medium's peak was really 262 draws (an earlier 245 missed the worst spots); now 221 at
+  most: far overlook furniture and needless car shadows are skipped, and the Halcyon's four wheels are one mesh per
+  material. Tools: `peak.mjs`, `cost3.mjs`. Left over from item 0: chance moments.
 - STEP 2. Seeded random order of biomes with rules: never the same twice in a row, varied lengths, only joins that make
   sense, none missing for too long. POIs are templates with variable parts, placed at random in biomes that suit them; the
   carnival is one of them and not always first. New: harbour, drive-in cinema, mountain lodge, sawmill, petrol station.

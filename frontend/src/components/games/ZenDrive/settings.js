@@ -30,6 +30,9 @@ export function loadSettings() {
 }
 export function saveSettings(s) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* private mode */ } }
 
+/** A world of its own. */
+export const newSeed = () => 1 + Math.floor(Math.random() * 999999998);
+
 const DRIVE = 'zendrive_drive';
 /** The last overlook passed and the trip as it stood there, so the drive can be taken up again: kept only for the same road. */
 export function readDrive(s) {

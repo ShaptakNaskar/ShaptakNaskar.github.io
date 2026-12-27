@@ -5,8 +5,8 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { origin, ORIGIN_STEP } from './shared.js';
 import { clamp, hash2, lerp, mulberry32, smoothstep } from '../sim/noise.js';
 import { HALF_WIDTH } from '../sim/road.js';
-import { regionsAt } from '../sim/regions.js';
 import { createDressMaterial, createPool, dress } from './dress.js';
+import { createLive } from './sites.js';
 import { RAIL_OFFSET } from '../sim/car.js';
 
 export const CHUNK = 64;
@@ -45,12 +45,13 @@ function boulder(seed) {
 
 const RAIL_PROFILE = [[0, 0.44], [0.055, 0.47], [0.055, 0.53], [0, 0.575], [0, 0.605], [0.055, 0.65], [0.055, 0.71], [0, 0.74]];
 
-const REACH = { eyes: 320, railEyes: 520, posts: 520, chevron: 640, chevronFlip: 640, railPosts: 260, rocks: 700, poles: 1000, wires: 700, rail: 1300, dressFine: 620, pools: 420 };
+const REACH = { eyes: 320, railEyes: 520, posts: 520, chevron: 640, chevronFlip: 640, railPosts: 260, rocks: 700, poles: 1000, wires: 700, rail: 1300, dressFine: 620, pools: 420, fire: 700, smoke: 1100 };
 
 export function createWorld({ road, terrain, materials, seed, vegetation }) {
+  const regionsAt = road.regions.at;
   const root = new THREE.Group(); root.name = 'world';
   const solids = new Map(), chunks = new Map(), geo = propGeometries(), boulders = [boulder(3), boulder(8)], pool = {};
-  const dressed = createDressMaterial(), pool0 = createPool(), country = {};
+  const dressed = createDressMaterial(), pool0 = createPool(), alive = createLive(), country = {};
   const wireMat = new THREE.LineBasicMaterial({ color: 0x0b0b0c, transparent: true, opacity: 0.55 });
   const RN = ROWS + 3, CN = COLUMNS.length, H = new Float32Array(RN * CN), PX = new Float32Array(RN * CN), LAT = new Float32Array(RN * CN), PULL = new Float32Array(RN * CN), info = {}, f = {}, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
 
@@ -71,7 +72,7 @@ export function createWorld({ road, terrain, materials, seed, vegetation }) {
       const z = z0 + (r - 1) * ROW; road.at(road.sAtZ(z), f); const cx = f.x, sec = 1 / Math.cos(f.heading);
       for (let c = 0; c < CN; c++) { const o = COLUMNS[c], x = cx + o * lerp(sec, 1, smoothstep(12, 90, Math.abs(o))), k = r * CN + c; PX[k] = x; H[k] = terrain.height(x, z, info); LAT[k] = info.lateral; PULL[k] = info.pull; }
     }
-    yield; regionsAt(road.sAtZ(z0 + CHUNK / 2), country); const n = (ROWS + 1) * CN, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), mask = new Float32Array(n * 3);
+    yield; const sMid = road.sAtZ(z0 + CHUNK / 2), yard = terrain.sites.near(sMid).length > 0; regionsAt(sMid, country); const n = (ROWS + 1) * CN, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), mask = new Float32Array(n * 3);
     for (let r = 0; r <= ROWS; r++) for (let c = 0; c < CN; c++) {
       const k = (r + 1) * CN + c, i = r * CN + c, z = z0 + r * ROW, cl = c ? k - 1 : k, cr = c < CN - 1 ? k + 1 : k, up = k + CN, dn = k - CN;
       pos[i * 3] = PX[k] - ox; pos[i * 3 + 1] = H[k]; pos[i * 3 + 2] = z - oz;
@@ -79,6 +80,7 @@ export function createWorld({ road, terrain, materials, seed, vegetation }) {
       nor[i * 3] = -gx / l; nor[i * 3 + 1] = 1 / l; nor[i * 3 + 2] = -gz / l;
       const d = LAT[k], a = Math.abs(d);
       mask[i * 3] = Math.max(1 - smoothstep(HALF_WIDTH + 0.4, HALF_WIDTH + 2.6, a), PULL[k] * (d > 0 ? 1 - smoothstep(HALF_WIDTH + 12, HALF_WIDTH + 16, d) : 0));
+      if (yard) mask[i * 3] = Math.max(mask[i * 3], terrain.sites.paved(sMid, PX[k], z) * 0.92);
       mask[i * 3 + 1] = d > 0 ? smoothstep(4, 40, d) * 0.45 : 0.2 * smoothstep(120, 500, H[k]); mask[i * 3 + 2] = d < 0 || country.forest ? vegetation.forest(PX[k], z, a, H[k]) : 0; if (country.forest) mask[i * 3 + 1] *= 1 - country.forest; if (country.pass) mask[i * 3 + 1] = lerp(mask[i * 3 + 1], -1, country.pass * smoothstep(96, 150, H[k])); if (country.town) mask[i * 3] = Math.max(mask[i * 3], country.town * smoothstep(75, 45, a) * (d < 0 ? 0.55 : 0));
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('aMask', new THREE.BufferAttribute(mask, 3)); g.setIndex(landIndex); g.computeBoundingSphere();
@@ -111,8 +113,8 @@ export function createWorld({ road, terrain, materials, seed, vegetation }) {
     const every = (step, fn) => { for (let i = Math.ceil(s0 / step); i * step < s1; i++) fn(i * step, i); };
 
     const eyes = []; every(12, s => { eyes.push(at(s + 8, 0)); }); group.add(instanced('eyes', geo.eye, materials.props, eyes, ox, oz));
-    const posts = []; every(48, s => { if (terrain.onBridge(s)) return; posts.push(at(s, -HALF_WIDTH - 1.15)); if (!terrain.hasRail(s) && !terrain.pier.mouth(s) && terrain.pulloff(s) < 0.01) posts.push(at(s, HALF_WIDTH + 1.15)); }); const pm = instanced('posts', geo.post, materials.props, posts, ox, oz, true); if (pm) group.add(pm);
-    const signs = []; every(20, s => { road.at(s, f); const k = f.curvature; if (Math.abs(k) > 1 / 135) { const side = k > 0 ? 1 : -1; const p = at(s, side * (HALF_WIDTH + 1.9)); if (terrain.pulloff(s) < 0.01) signs.push([p[0], p[1], p[2], p[3] + side * -0.18, side > 0 ? [-1, 1, 1] : 1]); } });
+    const posts = []; every(48, s => { if (terrain.onBridge(s)) return; if (!terrain.sites.mouth(s, 1)) posts.push(at(s, -HALF_WIDTH - 1.15)); if (!terrain.hasRail(s) && !terrain.pier.mouth(s) && terrain.pulloff(s) < 0.01) posts.push(at(s, HALF_WIDTH + 1.15)); }); const pm = instanced('posts', geo.post, materials.props, posts, ox, oz, true); if (pm) group.add(pm);
+    const signs = []; every(20, s => { road.at(s, f); const k = f.curvature; if (Math.abs(k) > 1 / 135) { const side = k > 0 ? 1 : -1; const p = at(s, side * (HALF_WIDTH + 1.9)); if (terrain.pulloff(s) < 0.01 && !terrain.sites.mouth(s, side > 0 ? -1 : 1)) signs.push([p[0], p[1], p[2], p[3] + side * -0.18, side > 0 ? [-1, 1, 1] : 1]); } });
     // Mirroring flips winding, so left- and right-hand signs are separate geometry.
     const flip = signs.filter(a => Array.isArray(a[4])), keep = signs.filter(a => !Array.isArray(a[4]));
     for (const [list, name] of [[flip, 'chevronFlip'], [keep, 'chevron']]) { const s = instanced(name, geo[name], materials.props, list.map(a => a.slice(0, 4)), ox, oz, true); if (s) group.add(s); }
@@ -149,7 +151,7 @@ export function createWorld({ road, terrain, materials, seed, vegetation }) {
   function buildRocks(ci, group, ox, oz) {
     const r = mulberry32(ci * 7919 + seed), lists = [[], []], z0 = ci * CHUNK;
     for (let i = 0; i < 46; i++) {
-      const z = z0 + r() * CHUNK, sea = r() < 0.72; road.at(road.sAtZ(z), f); const o = sea ? -(20 + r() * 150) : 9 + r() ** 2 * 190, x = f.x + o, h = terrain.height(x, z, info), size = r(); if (terrain.pier.reserved(x, z)) continue;
+      const z = z0 + r() * CHUNK, sea = r() < 0.72; road.at(road.sAtZ(z), f); const o = sea ? -(20 + r() * 150) : 9 + r() ** 2 * 190, x = f.x + o, h = terrain.height(x, z, info), size = r(); if (terrain.pier.reserved(x, z) || terrain.sites.reserved(info.s, x, z)) continue;
       const s = sea ? 0.35 + 2.6 * size ** 3 : 0.25 + 1.7 * size ** 4;
       if (Math.abs(info.lateral) < HALF_WIDTH + 3.5 + s || (info.pull > 0 && info.lateral > 0 && info.lateral < 22)) continue;
       const slope = Math.abs(terrain.height(x + 1.5, z) - h) / 1.5; if (sea ? h > 9 || h < -1.6 : slope < 0.25 && r() > 0.22) continue;
@@ -168,7 +170,8 @@ export function createWorld({ road, terrain, materials, seed, vegetation }) {
   function* build(ci) {
     const z = ci * CHUNK; road.at(road.sAtZ(z), f);
     const ox = Math.round(f.x / 64) * 64, oz = z, group = new THREE.Group(); group.userData = { ox, oz };
-    solids.set(ci, []); yield* buildLand(ci, group, ox, oz); yield; buildRoad(ci, group, ox, oz); yield; const built = yield* dress({ road, terrain, seed, s0: road.sAtZ(z), s1: road.sAtZ(z + CHUNK), ox, oz, solids: solids.get(ci) }); if (built) for (const [name, g] of [['dress', built.main], ['dressFine', built.fine]]) if (g) { const m = new THREE.Mesh(g, dressed); m.name = name; m.castShadow = m.receiveShadow = true; group.add(m); } if (built?.pools.length) { const m = new THREE.InstancedMesh(pool0.geometry, pool0.material, built.pools.length); built.pools.forEach((p, i) => m.setMatrixAt(i, m4.makeTranslation(...p))); m.name = 'pools'; m.renderOrder = 3; m.computeBoundingSphere(); group.add(m); } yield; buildRocks(ci, group, ox, oz); yield; const trees = vegetation.plant(ci);
+    solids.set(ci, []); yield* buildLand(ci, group, ox, oz); yield; buildRoad(ci, group, ox, oz); yield; const built = yield* dress({ road, terrain, seed, s0: road.sAtZ(z), s1: road.sAtZ(z + CHUNK), ox, oz, solids: solids.get(ci) }); if (built) for (const [name, g] of [['dress', built.main], ['dressFine', built.fine]]) if (g) { const m = new THREE.Mesh(g, dressed); m.name = name; m.castShadow = m.receiveShadow = true; group.add(m); } if (built?.pools.length) { const m = new THREE.InstancedMesh(pool0.geometry, pool0.material, built.pools.length); built.pools.forEach((p, i) => m.setMatrixAt(i, m4.makeTranslation(...p))); m.name = 'pools'; m.renderOrder = 3; m.computeBoundingSphere(); group.add(m); }
+    if (built?.live.length) for (const [kind, o] of Object.entries(alive.kinds)) { const l = built.live.filter(a => a[0] === kind); if (!l.length) continue; const m = instanced(kind, o.geometry, o.material, l.map(a => a.slice(1)), 0, 0, o.shadow); m.receiveShadow = false; if (o.material.transparent) m.renderOrder = 965; group.add(m); } yield; buildRocks(ci, group, ox, oz); yield; const trees = vegetation.plant(ci);
     group.position.set(ox - origin.x, 0, oz - origin.z); group.updateMatrixWorld(true);
     group.traverse(o => { if (o !== group) o.matrixAutoUpdate = false; });
     root.add(group); const chunk = { ci, group, trees, block: null }; chunks.set(ci, chunk);
@@ -212,9 +215,10 @@ export function createWorld({ road, terrain, materials, seed, vegetation }) {
     let a = here, b = here; while (chunks.has(a - 1)) a--; while (chunks.has(b + 1)) b++; const key = `${a}|${b}|${origin.x}|${origin.z}`; if (key === ends) return; ends = key; const p = wings.attributes.position;
     [[a * CHUNK, -1], [(b + 1) * CHUNK, 1]].forEach(([z, dir], w) => { road.at(road.sAtZ(z), f); const x = f.x + 40000, y = f.x - 40000; [[x, z], [y, z], [x, z + dir * 40000], [y, z + dir * 40000]].forEach(([px, pz], i) => p.setXYZ(w * 4 + i, px - origin.x, 0, pz - origin.z)); }); p.needsUpdate = true;
   }
-  /** Keep the world built around z; at most `budget` new slices per call. */
+  /** Keep the world built around z; at most `budget` new slices per call. It starts on a whole block, or the slices behind the
+   *  car could never be joined. */
   function update(carZ, { ahead = 3200, behind = 640, budget = 1 } = {}) {
-    const lo = Math.floor((carZ - behind) / CHUNK), hi = Math.floor((carZ + ahead) / CHUNK), here = Math.floor(carZ / CHUNK); let built = 0;
+    const lo = Math.floor((carZ - behind) / CHUNK / BLOCK) * BLOCK, hi = Math.floor((carZ + ahead) / CHUNK), here = Math.floor(carZ / CHUNK); let built = 0;
     for (const ci of chunks.keys()) if (ci < lo - 2 || ci > hi + 2) { drop(ci); break; }
     const next = () => { for (let r = 0; r <= hi - here + 1; r++) for (const ci of r ? [here + r, here - r] : [here]) if (ci >= Math.max(0, lo) && ci <= hi && !chunks.has(ci)) return ci; return null; }; let done = false;
     if (budget > 1) { if (job) { finish(); built++; } while (built < budget) { const ci = next(); if (ci === null) break; job = { steps: build(ci) }; finish(); built++; } done = built > 0; if (!built) for (const ci of chunks.keys()) { const j = join(Math.floor(ci / BLOCK)); while (!j.next().done); } }
@@ -230,7 +234,7 @@ export function createWorld({ road, terrain, materials, seed, vegetation }) {
     for (const c of [...chunks.values(), ...blocks.values()]) { c.group.position.set(c.group.userData.ox - nx, 0, c.group.userData.oz - nz); c.group.updateMatrixWorld(true); }
     stretch(lastHere); return true;
   }
-  function dispose() { for (const ci of [...chunks.keys()]) drop(ci); wings.dispose(); Object.values(geo).forEach(g => g.dispose()); boulders.forEach(g => g.dispose()); wireMat.dispose(); dressed.dispose(); pool0.geometry.dispose(); pool0.material.dispose(); }
+  function dispose() { for (const ci of [...chunks.keys()]) drop(ci); wings.dispose(); Object.values(geo).forEach(g => g.dispose()); boulders.forEach(g => g.dispose()); wireMat.dispose(); dressed.dispose(); pool0.geometry.dispose(); pool0.material.dispose(); alive.dispose(); }
   function near(x, z, reach, out) { const c = Math.floor(z / CHUNK); for (let i = c - 1; i <= c + 1; i++) for (const o of solids.get(i) ?? []) if (Math.abs(o.x - x) < reach && Math.abs(o.z - z) < reach) out.push(o); return out; }
   return { root, chunks, blocks, near, update, rebase, dispose };
 }

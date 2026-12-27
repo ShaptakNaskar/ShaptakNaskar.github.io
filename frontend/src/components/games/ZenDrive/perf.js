@@ -27,7 +27,7 @@ export function createRecorder() {
 const wait = (game, count, each) => new Promise((done, fail) => { let n = 0; const off = game.on((type, data) => { if (type === 'state' && data.to !== 'drive') { off(); fail(new Error('stopped')); } else if (type === 'frame') { each?.(); if (++n >= count) { off(); done(); } } }); });
 const lasting = async (game, ms, each) => { const end = performance.now() + ms; while (performance.now() < end) await wait(game, 1, each); };
 
-/** Every run uses these, whatever the player has chosen, so two phones, or one phone on two days, can be compared. */
+/** The test always drives the old loop of 21 km (`classic` in sim/regions.js), where every landscape has its place. Every run uses these, whatever the player has chosen, so two phones, or one phone on two days, can be compared. */
 export const BENCH = { quality: 'medium', adaptive: false, motionBlur: 1, brightness: 1, cameraMotion: 1, vehicle: 'halcyon', paint: 'signal', traffic: 'normal', weather: 'clear', hour: 15, timeFlow: 0, seed: 21, curves: 'normal', hud: true, dash: 'road', transmission: 'automatic' };
 const PLACES = { cliffs: 3600, forest: 7900, town: 10000, bridge: 12700, pass: 17800 }; // well inside each, with room to drive
 const START = 5200, SPEED = 25, FAST = 64; // 90 and 230 km/h. From START the road turns through 175 degrees in 900 m, down to a 134 m radius
@@ -65,9 +65,9 @@ export async function runTest(game, hooks, say, kind = 'quick') {
   let watcher = null; try { if (globalThis.PressureObserver) { watcher = new PressureObserver(r => { const v = r.at(-1).state; if (device.at(-1)?.[1] !== v) device.push([Math.round((performance.now() - began) / 1000), v]); }); await watcher.observe('cpu', { sampleInterval: 2000 }); } } catch { watcher = null; } // Chrome only, and only some machines
   let awake = null; try { awake = await navigator.wakeLock?.request('screen'); } catch { awake = null; } // or a phone locks itself half way
   let power = ''; try { const b = await navigator.getBattery?.(); if (b) power = `, battery ${Math.round(b.level * 100)}%${b.charging ? ' charging' : ''}`; } catch { /* not told */ }
-  const world = mine.seed !== BENCH.seed || mine.curves !== BENCH.curves;
+
   try {
-    say(0, 'Setting everything to the same start'); game.testing = true; game.cruise = 0; Object.assign(settings, BENCH, { vehicle: mine.vehicle, paint: mine.paint }); if (mine.vehicle !== BENCH.vehicle) await game.setVehicle(BENCH.vehicle); game.setPaint(BENCH.paint); if (world) game.rebuild(BENCH.seed, BENCH.curves);
+    say(0, 'Setting everything to the same start'); game.testing = true; game.cruise = 0; Object.assign(settings, BENCH, { vehicle: mine.vehicle, paint: mine.paint }); if (mine.vehicle !== BENCH.vehicle) await game.setVehicle(BENCH.vehicle); game.setPaint(BENCH.paint); game.rebuild(BENCH.seed, BENCH.curves, 'classic');
     game.setTraffic(BENCH.traffic); detail('medium'); game.setState('drive'); game.camera = 0; game.rig.to('chase', 0); game.autopilot = carry(SPEED); const table = [], probes = [];
     if (kind === 'heat') {
       const LAPS = 8, LAP = 27000; say(0.01, 'Warming up'); place(15, 'clear', 0); game.autopilot = stand; await lasting(game, 2000); await settleChip(4000, 9000); const times = game.repeat;
@@ -111,6 +111,6 @@ export async function runTest(game, hooks, say, kind = 'quick') {
       `your own settings: ${change.join(', ') || 'the same'}; resolution scale ${before.scale.toFixed(2)}`, played.length ? `played (fps/worst/scale per 10 s): ${played.filter((_, i) => i % 10 === 0).map(x => `${x.fps}/${x.worst}/${x.scale}`).join(' ')}` : 'played: not yet', `stutters while playing: ${before.dips.map(d => `${d.t}s ${d.ms}ms ${d.by}`).join('; ') || 'none'}`].join('\n');
     return { lines, text, runs, probes };
   } finally { // everything the player had, exactly as it was
-    awake?.release?.().catch(() => {}); watcher?.disconnect?.(); game.repeat = 0; game.autopilot = null; renderer.shadowMap.autoUpdate = true; Object.assign(settings, mine); if (game.vehicle !== mine.vehicle) { settings.vehicle = game.vehicle; await game.setVehicle(mine.vehicle); } Object.assign(settings, mine); game.setPaint(mine.paint); if (world) game.rebuild(mine.seed, mine.curves); game.setTraffic(mine.traffic); game.applySettings(); game.dynamicScale = before.scale; resize(); game.setWeather(mine.weather, true); game.setHour(before.hour, true); game.camera = before.camera; game.goTo(before.s, before.lateral); Object.assign(game.stats, before.trip); game.testing = game.governed = game.still = game.bare = false; game.recorder.dips.splice(0, Infinity, ...before.dips); restore?.(); if (game.state === 'drive') game.setState('pause');
+    awake?.release?.().catch(() => {}); watcher?.disconnect?.(); game.repeat = 0; game.autopilot = null; renderer.shadowMap.autoUpdate = true; Object.assign(settings, mine); if (game.vehicle !== mine.vehicle) { settings.vehicle = game.vehicle; await game.setVehicle(mine.vehicle); } Object.assign(settings, mine); game.setPaint(mine.paint); game.rebuild(mine.seed, mine.curves); game.setTraffic(mine.traffic); game.applySettings(); game.dynamicScale = before.scale; resize(); game.setWeather(mine.weather, true); game.setHour(before.hour, true); game.camera = before.camera; game.goTo(before.s, before.lateral); Object.assign(game.stats, before.trip); game.testing = game.governed = game.still = game.bare = false; game.recorder.dips.splice(0, Infinity, ...before.dips); restore?.(); if (game.state === 'drive') game.setState('pause');
   }
 }

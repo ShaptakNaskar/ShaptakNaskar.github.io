@@ -5,11 +5,10 @@ import { clamp, lerp, smoothstep } from './noise.js';
 import { HALF_WIDTH } from './road.js';
 
 const DECK = 6.5, FAIR = { long: 112, wide: 42 }, LANE = 5.2, CAUSEWAY = 330, ISLAND = 98, RING = 52, MOUTH = 15;
-export const SITE_RANGE = [3400, 5000];
 
-export function createPier({ road, shoreline, noise }) {
+export function createPier({ road, shoreline, noise, site }) {
   // Low, straight, with the cliff close: the ramp is shortest there.
-  let s = SITE_RANGE[0], top = -1e9; for (let t = SITE_RANGE[0]; t <= SITE_RANGE[1]; t += 50) { const f = road.at(t, {}), score = -f.y - shoreline(f.z, 0) * 0.15 - Math.abs(f.curvature) * 2500; if (score > top) { top = score; s = t; } }
+  let s = site.from, top = -1e9; for (let t = site.from; t <= site.to; t += 50) { const f = road.at(t, {}), score = -f.y - shoreline(f.z, 0) * 0.15 - Math.abs(f.curvature) * 2500; if (score > top) { top = score; s = t; } }
   const f = road.at(s, {}), ch = Math.cos(f.heading), sh = Math.sin(f.heading), edge = shoreline(f.z, 0) + 3, y0 = f.y + f.bank * HALF_WIDTH, yEdge = y0 - 0.02 * (edge - HALF_WIDTH), fair = edge + 1.5 * (yEdge - DECK) / 0.13, back = fair + FAIR.long, isle = back + CAUSEWAY + RING, q = {};
   const local = (x, z, o = q) => { const dx = x - f.x, dz = z - f.z; o.u = -dx * ch + dz * sh; o.v = dx * sh + dz * ch; return o; }, world = (u, v, o = {}) => { o.x = f.x - ch * u + sh * v; o.z = f.z + sh * u + ch * v; return o; };
   const centre = world(isle, 0);

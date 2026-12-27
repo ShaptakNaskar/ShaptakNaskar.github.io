@@ -5,7 +5,7 @@
 // Axes: heading 0 faces +z. "Right" of the road is (-cos h, sin h), and the
 // sea is always on the right.
 import { clamp, createNoise, mulberry32 } from './noise.js';
-import { roadHeight } from './regions.js';
+import { createRegions } from './regions.js';
 
 export const STEP = 2;
 export const HALF_WIDTH = 4.7; // paved half width, metres
@@ -19,14 +19,15 @@ export const CURVES = {
   windy: { bend: 0.95, radius: [58, 170], turn: 0.85 },
 };
 
-export function createRoad({ seed = 1, curves = 'normal' } = {}) {
+export function createRoad({ seed = 1, curves = 'normal', layout = 'random' } = {}) {
+  const regions = createRegions(seed, layout); // what country lies where along it
   const style = CURVES[curves] ?? CURVES.normal;
   const random = mulberry32(seed ^ 0x5f3759df);
   const { noise } = createNoise(seed + 77);
   const X = [], Z = [], Y = [], H = [], K = [], B = []; // B: running average of x, the smooth coast baseline
   let x = 0, z = 0, heading = 0, curvature = 0, target = 0, remaining = 160, baseline = 0, cursor = 0;
 
-  const height = s => roadHeight(s, 33 + 19 * noise(s / 820, 3.3) + 6.5 * noise(s / 310, 8.1), noise);
+  const height = s => regions.height(s, 33 + 19 * noise(s / 820, 3.3) + 6.5 * noise(s / 310, 8.1), noise);
 
   function nextSegment() {
     if (target === 0 && random() < style.bend) {
@@ -106,5 +107,5 @@ export function createRoad({ seed = 1, curves = 'normal' } = {}) {
   }
 
   extend(512);
-  return { at, project, sAtZ, seed, get length() { return (X.length - 1) * STEP; } };
+  return { at, project, sAtZ, seed, regions, get length() { return (X.length - 1) * STEP; } };
 }
