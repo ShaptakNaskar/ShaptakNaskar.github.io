@@ -8,17 +8,18 @@ import { HALF_WIDTH } from './road.js';
 const GAP = [430, 830], FAR = 6000, BIG_FAR = 18000, POLE = 46; // the telegraph poles stand every 46 m: a forecourt fits between two
 /** half: half the frontage. deep: how far the level ground reaches from the road. No `half`: it stands on the hillside as it is. */
 export const KINDS = {
-  petrol: { in: ['cliffs', 'forest', 'town', 'pass'], big: true, half: 20, deep: 38 }, harbour: { in: ['town'], big: true, sea: true, half: 9, deep: 84 },
+  petrol: { in: ['cliffs', 'forest', 'town', 'pass', 'fields'], big: true, half: 20, deep: 38 }, harbour: { in: ['town'], big: true, sea: true, half: 9, deep: 84 },
   cinema: { in: ['cliffs'], big: true, half: 21, deep: 62 }, lodge: { in: ['pass'], big: true, half: 20, deep: 44 }, sawmill: { in: ['forest'], big: true, half: 21, deep: 52 },
-  farm: { in: ['cliffs'], half: 20, deep: 46 }, tank: { in: ['cliffs', 'forest', 'town'], half: 10, deep: 26 }, mast: { in: ['cliffs', 'forest', 'pass'], clear: [52, 9] }, chapel: { in: ['cliffs', 'town', 'pass'], half: 14, deep: 36 },
-  camp: { in: ['cliffs', 'forest'], half: 18, deep: 36 }, turbines: { in: ['cliffs', 'pass'], clear: [120, 7] }, ruin: { in: ['cliffs', 'pass'], half: 13, deep: 34 }, hut: { in: ['forest', 'pass'], half: 12, deep: 28 },
+  farm: { in: ['cliffs', 'fields'], half: 20, deep: 46 }, tank: { in: ['cliffs', 'forest', 'town'], half: 10, deep: 26 }, mast: { in: ['cliffs', 'forest', 'pass'], clear: [52, 9] }, chapel: { in: ['cliffs', 'town', 'pass'], half: 14, deep: 36 },
+  camp: { in: ['cliffs', 'forest'], half: 18, deep: 36 }, turbines: { in: ['cliffs', 'pass', 'fields'], clear: [120, 7] }, ruin: { in: ['cliffs', 'pass'], half: 13, deep: 34 }, hut: { in: ['forest', 'pass'], half: 12, deep: 28 },
   lift: { in: ['pass'], half: 13, deep: 34 }, lookout: { in: ['forest', 'pass'], half: 10, deep: 28 }, van: { in: ['cliffs', 'town'], half: 14, deep: 22 }, market: { in: ['town'], half: 17, deep: 34 }, boats: { in: ['town'], half: 16, deep: 34 },
+  windmill: { in: ['fields'], half: 15, deep: 40 }, barn: { in: ['fields'], half: 20, deep: 46 }, stable: { in: ['fields'], half: 21, deep: 44 }, stand: { in: ['fields'], half: 11, deep: 24 }, glasshouse: { in: ['fields'], half: 20, deep: 48 }, oast: { in: ['fields'], half: 17, deep: 42 },
 };
 const MARGIN = 27; // metres over which level ground meets the hill
 const NONE = [];
 
-export function createSites({ road, seed = 1 }) {
-  const { regions } = road, random = mulberry32(seed ^ 0x2545f491), list = [], seen = {}, blocks = new Map(), bare = regions.layout !== 'random'; let mark = 2400, last = [];
+export function createSites({ road, seed = 1, fields }) {
+  const { regions } = road, random = mulberry32(seed ^ 0x2545f491), list = [], seen = {}, blocks = new Map(), bare = !['random', 'forks'].includes(regions.layout); let mark = 2400, last = [];
 
   function choose(country, s) {
     const fits = Object.keys(KINDS).filter(k => KINDS[k].in.includes(country)), ago = k => s - (seen[k] ?? -1e6); let free = fits.filter(k => ago(k) > (KINDS[k].big ? BIG_FAR : FAR) && !last.includes(k));
@@ -28,7 +29,7 @@ export function createSites({ road, seed = 1 }) {
   function grow() {
     // The straightest, most level spot between two poles in the next stretch of road, though not always the very best one.
     const spots = [], f = {}; for (let k = Math.ceil((mark + GAP[0] - POLE / 2) / POLE); (k + 0.5) * POLE <= mark + GAP[1]; k++) {
-      const s = (k + 0.5) * POLE, b = regions.bridgeNear(s); if ((s > b.from - 90 && s < b.to + 90) || regions.inFork(s, 330, 1420)) continue; let rough = random() * 0.5; for (const d of [-24, 0, 24]) { road.at(s + d, f); rough += Math.abs(f.grade) * 9 + Math.abs(f.curvature) * 90; } spots.push([rough, s]); }
+      const s = (k + 0.5) * POLE, b = regions.bridgeNear(s); const wide = b.kind === 'viaduct' ? 215 : 90; if ((s > b.from - wide && s < b.to + wide) || regions.inFork(s, 330, 1420) || (regions.at(s, f).fields > 0 && fields?.village(s, 75))) continue; let rough = random() * 0.5; for (const d of [-24, 0, 24]) { road.at(s + d, f); rough += Math.abs(f.grade) * 9 + Math.abs(f.curvature) * 90; } spots.push([rough, s]); }
     const b = regions.bridgeNear(mark + GAP[1]); if (!spots.length) { const k = regions.forkNear(mark + GAP[1]); mark = Math.max(mark + 200, mark + GAP[1] > b.from - 90 && mark < b.to ? b.to - GAP[0] + 90 : 0, k && mark + GAP[1] > k.s - 330 && mark < k.s + 1420 ? k.s + 1420 - GAP[0] : 0); return; }
     const s = spots.sort((a, c) => a[0] - c[0])[0][1], kind = choose(regions.name(s), s), K = KINDS[kind]; road.at(s, f); seen[kind] = s; last = [kind, ...last].slice(0, 2); mark = s;
     const site = { kind, s, x: f.x, z: f.z, y: f.y, heading: f.heading, cos: Math.cos(f.heading), sin: Math.sin(f.heading), side: K.sea ? -1 : 1, half: K.half ?? 0, deep: K.deep ?? 0, seed: Math.floor(random() * 1e9), sea: !!K.sea, clear: K.clear ?? null }; list.push(site);

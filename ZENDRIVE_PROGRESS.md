@@ -69,7 +69,37 @@ overlook we passed".
   irregular distances. Sign readable 4 s ahead at 230 km/h. Doing nothing or cruise stays safely on the staying road.
   Traffic copes. Say first how two roads exist at once (today: one road, sea always on one side) and what it costs; if a true
   fork cannot meet the budgets, show the measured limit and the nearest thing. Never fake it quietly.
-- STEP 4. Night City, reached by fork, with the six-lane highway and the tunnel. Only once forks work.
+- STEP 4. Night City: SHELVED by the player on 2026-12-27, together with the forks ("Shelve the fork and night city. keep the
+  cliffs [...] MAKE THIS MORE VARIED"). All of it is on the local branch `night-city`. Known fault there: at the edge
+  of the skyway a car rolls up to 82 degrees, its outer wheels feel the ground far below (the player's "crumpled car" picture). Forks and tunnels still work in code, under
+  `layout: 'forks'`; ordinary worlds have none.
+- PAUSED 2026-12-27 by the player, with 5.1 to 5.3 live. NEXT: 5.4, the other 25 surprises and, more important for the 61 %
+  repeats, many more kinds of roadside places (what returns most: chapel, mast, turbines, tank, camp, farm). Open questions to the
+  player: is one surprise every three minutes right, which feel weak, do the sounds work? Then the robot over 1,000 worlds and the
+  friends' 30-minute test. Night City waits on the local branch `night-city`, which is on this computer only.
+- STEP 5. A COAST THAT HARDLY REPEATS. Asked for: repeats under 7 % in 50 km (was 70 %), countryside with villages, a bridge after
+  a good stretch (6 kinds), 40 surprises (was 0; a train that races you, birds, balloon launch, broken-down car, sheep...), plain
+  cliffs under 25 % (was 48 %), nothing new for 900 m at most. Another colour or size is still a repeat. The player drives each step.
+  Proof at the end: robot over 1,000 worlds x 100 km; every surprise forced 20 times at 100 and 230 km/h; three friends, 30 minutes.
+  - 5.1 (done and live 2026-12-27): countryside 4 to 7.6 km at a time, 13 crops, hedges, walls,
+    animals; villages from 7 centres, 7 churches, 8 centrepieces, 5 walls, 4 roofs, none twice in a world; six new country places.
+    Now: repeats 63 % (middle of 60 worlds), plain cliffs 15 %, longest empty stretch 0.9 km in the middle world, 1.6 km in the worst.
+    A frame costs no more than the cliffs. What still repeats: chapel, turbines, mast, camp, bridge.
+  - 5.2 (done and live 2026-12-27): six kinds of bridge, dealt like cards: hanging, stone
+    arch, steel truss, causeway through the sea, covered wooden, viaduct with a railway and its two tunnels (no train yet: 5.3).
+    About 14 km of road between two. Sea now also inland of a bridge (it was bare seabed, on the live site too). The truss's
+    steel throws no shadow: its bars made the road flash (47 %, now 15 %). Repeats 61 % (middle of 60 worlds, worst 65 %).
+    Longest empty stretch 0.8 km in the middle world, 1.2 km in the worst. Quick way in: `?bridge=arch`, then Drive.
+  - 5.3 (done and live 2026-12-27): 15 surprises: the train that races you over every
+    viaduct, birds, balloon launch, broken-down car, sheep, deer, crop duster, whale, dolphins, wedding, ship in the fog, shooting
+    stars, lanterns, air display, kites. About one every three minutes (7 to 12 in 30 minutes), quiet gaps of 0 to 9 minutes.
+    Forced 20 times each at 100 and 230 km/h, 600 runs a round: first 67 failures, then 26, then 14, at last none (logs
+    `workshop/surprises-*.txt`). The robot was made stricter twice on the way: first hills, then cliff edges and walls hide
+    things. With traffic the animals at first hardly crossed at all; now at 100 km/h all deer and half the flock do; sheep in
+    busy traffic at 230 mostly wait. Nothing is on the tarmac nearer than the slowest vehicle needs to stop, plus a second.
+    Sounds were never checked by ear.
+  - 5.4 the rest, and new kinds of places until the repeats are down.
+  Tools: workshop `variety.mjs`, `farm.mjs`, `vdrive.mjs`, `fcost.mjs`.
 - MUST NOT CHANGE: tarmac handling bit-identical, no camera shake, 240 draws on Medium, phones and Lite within 10 % of
   2026-12-27's frame time, 8 MB extra download at most and only when needed, free licences only.
 - PROOF: 1,000 seeds x 100 km without a rule broken or a gap over 900 m; a predictor knowing the last three biomes beats the

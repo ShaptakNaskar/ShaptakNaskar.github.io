@@ -38,7 +38,7 @@ export default function ZenDrive() {
       let padPause = 0;
       made.on((type, data) => {
         if (type === 'state') { setScreen(data.to); input.flush(); if (data.from === 'drive') commit(); if (data.to === 'menu' || data.from === 'menu') saved = made.stats.trip; }
-        else if (type === 'impact') audio.impact(data); else if (type === 'launch' || type === 'burst') { const s = made.places.state; audio.shell(type, Math.hypot(data.x - s.x, data.z - s.z, data.y), data.big); } else if (type === 'landing') audio.landing(data); else if (type === 'splash') audio.splash(); else if (type === 'thunder') audio.thunder(data); else if (type === 'honk') audio.horn(data.car, made); else if (type === 'near') audio.whoosh(); else if (type === 'sighted') audio.chime(); else if (type === 'cruise') audio.tick();
+        else if (type === 'impact') audio.impact(data); else if (type === 'launch' || type === 'burst') { const s = made.places.state; audio.shell(type, Math.hypot(data.x - s.x, data.z - s.z, data.y), data.big); } else if (type === 'landing') audio.landing(data); else if (type === 'splash') audio.splash(); else if (type === 'thunder') audio.thunder(data); else if (type === 'honk') audio.horn(data.car, made); else if (type === 'near') audio.whoosh(); else if (type === 'moment') audio.moment(data, made); else if (type === 'sighted') audio.chime(); else if (type === 'cruise') audio.tick();
         else if (type === 'frame') {
           if (input.take('song') && live.current.tunes === 'songs') audio.nextSong(); // on every screen, before anything clears the keys
           if (input.take('meter')) { const m = ['off', 'fps', 'full'], v = { ...live.current, meter: m[(m.indexOf(live.current.meter) + 1) % 3] }; live.current.meter = v.meter; setSettings(v); saveSettings(v); }
@@ -64,7 +64,7 @@ export default function ZenDrive() {
   const drive = useCallback(async anew => {
     // iPhones forget the tilt permission between visits and only grant it from a tap, and this is one.
     if (live.current.tilt && !controls.current.tilt.on) controls.current.tilt.start().then(r => { if (r !== 'on') change({ tilt: false }); });
-    await sound.current?.unlock(); sound.current?.ignite(); if (anew) { live.current.seed = newSeed(); saveSettings(live.current); game.current?.begin(); } else game.current?.setState('drive'); }, [change]);
+    await sound.current?.unlock(); sound.current?.ignite(); const query = import.meta.env.DEV ? new URLSearchParams(location.search) : null, bridge = query?.get('bridge'), surprise = query?.get('surprise'); if (anew) { live.current.seed = newSeed(); saveSettings(live.current); } if (['hanging', 'arch', 'truss', 'causeway', 'covered', 'viaduct'].includes(bridge)) game.current?.toBridge(bridge); else if (surprise) game.current?.toSurprise(surprise); else if (anew) game.current?.begin(); else game.current?.setState('drive'); }, [change]);
   const home = useCallback(() => { game.current.toLastOverlook(); }, []);
   const measure = useCallback(async kind => {
     const g = game.current; if (!g || g.testing) return; dialog.current?.close(); setTest({ p: 0, words: 'Starting' }); let shown = 0;

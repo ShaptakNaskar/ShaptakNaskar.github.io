@@ -19,7 +19,7 @@ export function createVegetation({ road, terrain, assets, seed }) {
   /** Forest density 0..1, shared by tree placement and distant ground tint. */
   const land = {};
   function forest(x, z, distance, height) {
-    const w = regionsAt(road.sAtZ(z), land), thick = 1 - 0.92 * w.town * smoothstep(420, 200, distance) - 0.6 * w.pass; if (w.forest) return Math.max(wood(x, z, distance, height), w.forest * 0.95 * smoothstep(6, 11, distance)); return wood(x, z, distance, height) * thick * (w.pass ? 1 - w.pass * smoothstep(105, 165, height) : 1);
+    const w = regionsAt(road.sAtZ(z), land), thick = 1 - 0.92 * w.town * smoothstep(420, 200, distance) - 0.6 * w.pass; if (w.fields > 0.5) return distance > 700 ? wood(x, z, distance, height) * 0.5 : 0; if (w.forest) return Math.max(wood(x, z, distance, height), w.forest * 0.95 * smoothstep(6, 11, distance)); return wood(x, z, distance, height) * thick * (w.pass ? 1 - w.pass * smoothstep(105, 165, height) : 1);
   }
   function wood(x, z, distance, height) {
     const n = noise(x / 210 + 9, z / 210) * 0.65 + noise(x / 62, z / 62 + 4) * 0.4;
@@ -29,7 +29,7 @@ export function createVegetation({ road, terrain, assets, seed }) {
   function plant(ci) {
     const r = mulberry32(ci * 104729 + seed), z0 = ci * CHUNK, out = [], here0 = regionsAt(road.sAtZ(z0 + CHUNK / 2), {});
     const put = (x, z, sp, scale, lean = 0) => {
-      const h = terrain.height(x, z, info), a = Math.min(Math.abs(info.lateral), info.spur ?? 99); if (h < 4 || (info.lateral > 0 && info.lateral < 26 && road.regions.inFork(info.s, 770, 70)) || terrain.pier.reserved(x, z) || terrain.sites.reserved(info.s, x, z) || (here0.town > 0.3 && a < 72 && info.lateral < 0) || a < HALF_WIDTH + (sp === 3 ? 2.2 : 5) || (info.pull > 0 && info.lateral > 0 && info.lateral < 70)) return; // nothing grows between a viewer and the sea
+      const h = terrain.height(x, z, info), a = Math.min(Math.abs(info.lateral), info.spur ?? 99); if (h < 4 || (info.lateral > 0 && info.lateral < 26 && road.regions.inFork(info.s, 770, 70)) || terrain.railway(info.s, info.lateral) || terrain.pier.reserved(x, z) || terrain.sites.reserved(info.s, x, z) || (here0.town > 0.3 && a < 72 && info.lateral < 0) || a < HALF_WIDTH + (sp === 3 ? 2.2 : 5) || (info.pull > 0 && info.lateral > 0 && info.lateral < 70)) return; // nothing grows between a viewer and the sea
      
       if (info.lateral < 0 && a > HALF_WIDTH + 5.7 && a < HALF_WIDTH + 8.7 && sp !== 3) return; // under the wires
       const sx = (terrain.height(x + 2, z) - h) / 2, sz = (terrain.height(x, z + 2) - h) / 2, slope = Math.hypot(sx, sz); if (slope > (sp === 3 ? 1 : 0.72)) return;
@@ -39,10 +39,18 @@ export function createVegetation({ road, terrain, assets, seed }) {
       const z = z0 + r() * CHUNK; road.at(road.sAtZ(z), f); const o = 9 + r() ** 1.3 * 215, x = f.x + o, d = forest(x, z, o, f.y), k = r();
       if (k < d * 0.62) put(x, z, r() < 0.68 ? 0 : r() < 0.5 ? 2 : 1, 0.62 + 0.62 * r()); else if (k > 0.86) put(x, z, 3, 0.6 + 0.9 * r());
     }
+    if (here0.fields > 0.2) { // fields: orchards in rows, small woods, lone trees along the edges, and the trees of a village
+      const F = terrain.fields, sA = road.sAtZ(z0), sB = road.sAtZ(z0 + CHUNK), at = (s, d, sp, size) => { road.at(s, f); put(f.x - Math.cos(f.heading) * d, f.z + Math.sin(f.heading) * d, sp, size); }, free = (s, d) => F.inside(s) > 0.5 && !(Math.abs(d) < F.deep && F.village(s, 10)) && !(d > 0 && terrain.bay(s) > 0.02);
+      for (const side of [-1, 1]) { for (let s = Math.ceil(sA / 7.5) * 7.5; s < sB; s += 7.5) for (let d = 14; d < 165; d += 7.5) { const p = F.plot(s, side * d); if (p?.crop === 'orchard' && free(s, side * d) && s > p.from + 4 && s < p.to - 4 && d > p.near + 4 && d < p.far - 4) at(s, side * d, 2, 0.36 + 0.07 * r()); }
+        for (let i = 0; i < 70; i++) { const s = sA + r() * (sB - sA), d = side * (76 + r() ** 1.4 * 620), p = F.plot(s, d), k = r(); if (!p || !free(s, d)) continue; if (p.crop === 'copse') at(s, d, k < 0.75 ? 2 : 0, 0.7 + 0.5 * r()); else if (k < 0.3 && Math.min(Math.abs(d) - p.near, p.far - Math.abs(d), s - p.from, p.to - s) < 6) at(s, d, 2, 0.75 + 0.45 * r()); }
+        for (let i = 0; i < 34; i++) { const s = sA + r() * (sB - sA), p = F.plot(s, side * 9.8); if (p?.front === 'hedge' && free(s, side * 9.4) && !terrain.sites.mouth(s, side < 0 ? 1 : -1, 6)) at(s, side * (9.4 + 0.5 * (r() - 0.5)), 3, 0.55 + 0.5 * r()); if (p?.end === 'hedge' && r() < 0.5 && p.from >= sA && p.from < sB && free(p.from, side * 40)) at(p.from + r() - 0.5, side * (11 + 58 * r()), 3, 0.6 + 0.5 * r()); } // what makes a hedge ragged
+        for (let i = 0; i < 3; i++) { const s = sA + r() * (sB - sA), p = F.plot(s, side * 40); if (p && r() < 0.55 && free(p.from, side * 40) && p.from >= sA && p.from < sB) at(p.from, side * (12 + 60 * r()), 2, 0.7 + 0.4 * r()); } }
+      const v = F.village(sA, 90) ?? F.village(sB, 90); if (v) for (const [s, d, sp, size] of F.layout(v).trees) if (s >= sA && s < sB) at(s, d, sp, size);
+    }
     const here = regionsAt(road.sAtZ(z0 + CHUNK / 2), {}); if (here.forest > 0.1) for (let i = 0; i < 120 * here.forest; i++) { // the forest: close on both sides, tall, with undergrowth
       const z = z0 + r() * CHUNK; road.at(road.sAtZ(z), f); const side = r() < 0.5 ? -1 : 1, o = 6.2 + r() ** 1.7 * 120, k = r(); put(f.x + side * o, z, k < 0.72 ? 0 : k < 0.80 ? 2 : 3, k < 0.80 ? 0.95 + 0.65 * r() : 0.7 + 0.8 * r()); }
     for (let i = 0; i < 26; i++) { // sea side: wind-bent cypress and scrub on the cliff top
-      const z = z0 + r() * CHUNK; road.at(road.sAtZ(z), f); const o = 9 + r() * 85, x = f.x - o; if (terrain.height(x, z) < 11 || here.pass > 0.5) continue;
+      const z = z0 + r() * CHUNK; road.at(road.sAtZ(z), f); const o = 9 + r() * 85, x = f.x - o; if (terrain.height(x, z) < 11 || here.pass > 0.5 || here.fields > 0.4) continue;
       const grove = smoothstep(0.05, 0.45, noise(x / 95 + 70, z / 95)); if (r() < grove * 0.5) put(x, z, 1, 0.55 + 0.5 * r(), 0.24 + 0.22 * r()); else if (r() < 0.45) put(x, z, 3, 0.5 + 0.7 * r(), 0.2);
     }
     for (let i = 0; i < 165; i++) { // far band: forested hillsides, impostors only
@@ -116,7 +124,7 @@ export function createVegetation({ road, terrain, assets, seed }) {
   const tiles = new Map(); let grassDensity = 1, treeReach = 1, setReach = 1; const band = () => bands.forEach((b, i) => { const n = NEAR[i] * treeReach, m = CAP.mid[i] ? MID[i] * treeReach : 0; b.value.set(n * START, n, m * START, m); }); band();
   const GR = GRASS_TILE / 4, GS = 1.3, GC = 22, gh = new Float32Array(2 * (GR + 1) * GC), gl = new Float32Array(gh.length), gp = new Float32Array(gh.length), cx = new Float32Array(GR + 1), sec = new Float32Array(GR + 1);
   function buildTile(ti) {
-    const r = mulberry32(ti * 7477 + seed), z0 = ti * GRASS_TILE, ox = Math.round((road.at(road.sAtZ(z0), f), f.x)), A = [], B = [], want = Math.round(2700 * grassDensity), sHere = road.sAtZ(z0), snowy = regionsAt(sHere, {}).pass, built = terrain.sites.near(sHere).length > 0;
+    const r = mulberry32(ti * 7477 + seed), z0 = ti * GRASS_TILE, ox = Math.round((road.at(road.sAtZ(z0), f), f.x)), A = [], B = [], want = Math.round(2700 * grassDensity), sHere = road.sAtZ(z0), snowy = regionsAt(sHere, {}).pass, farm = regionsAt(sHere, {}).fields > 0.4, homes = farm && terrain.fields.village(sHere + GRASS_TILE / 2, 12), built = terrain.sites.near(sHere).length > 0;
     // Heights come from a coarse grid with the land mesh's own 4 m rows, so
     // tufts sit on the mesh and a tile costs a few hundred samples, not thousands.
     for (let k = 0; k < 2; k++) for (let row = 0; row <= GR; row++) { const z = z0 + row * 4; road.at(road.sAtZ(z), f); cx[row] = f.x; sec[row] = 1 / Math.cos(f.heading);
@@ -128,6 +136,7 @@ export function createVegetation({ road, terrain, assets, seed }) {
       const lush = noise(x / 19 + 3, z / 19) * 0.5 + 0.5, edge = smoothstep(HALF_WIDTH + 0.5, HALF_WIDTH + 2.4, a); if (r() > 0.25 + 0.75 * edge * (0.45 + 0.75 * lush)) continue;
       if (Math.abs(gh[j + 1] - gh[j]) / GS > 0.85) continue; if (snowy && r() < snowy * smoothstep(96, 138, h)) continue;
       const dry = clamp(0.32 + (0.5 - lush) * 0.9 + (side > 0 ? 0.24 : 0) + (r() - 0.5) * 0.5, 0, 1), tall = r() > 0.93 ? 1.7 : 1;
+      if (farm) { if (homes && a > 6.4 && r() < 0.8) continue; const p = a > 9.2 && !homes ? terrain.fields.plot(sHere + v * 4, side * a) : null; if (p && !['pasture', 'hay', 'poppies', 'orchard'].includes(p.crop) && !(side > 0 && terrain.bay(sHere) > 0.3)) continue; }
       if (built && terrain.sites.paved(sHere, x, z) > 0.05) continue;
       A.push(x - ox, h - 0.03, z - z0, r() * 6.283); B.push((0.26 + 0.42 * lush * edge + 0.10 * r()) * tall, tall > 1 ? 1.15 : 0.85 + 0.3 * r(), tall > 1 ? Math.max(dry, 0.75) : dry, r());
     }

@@ -7,6 +7,7 @@ import { APPLY_LIGHTS, HEADLIGHTS, V_WORLD, V_WORLD_POST } from './ground.js';
 import { hash2, mulberry32 } from '../sim/noise.js';
 import { HALF_WIDTH } from '../sim/road.js';
 import { buildSite } from './sites.js';
+import { bridgework } from './bridges.js';
 
 const tint = (g, c) => { if (g.index) g = g.toNonIndexed(); g.deleteAttribute('uv'); const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set(c, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
 const WALLS = [[0.62, 0.58, 0.48], [0.60, 0.42, 0.36], [0.34, 0.47, 0.52], [0.60, 0.52, 0.28], [0.66, 0.65, 0.62], [0.40, 0.50, 0.38], [0.55, 0.36, 0.42]], ROOFS = [[0.30, 0.11, 0.07], [0.12, 0.13, 0.15], [0.26, 0.15, 0.10]], WHITE = [0.68, 0.67, 0.63], IRON = [0.08, 0.085, 0.09], OXIDE = [0.42, 0.09, 0.05], STONE = [0.27, 0.26, 0.24], WOOD = [0.26, 0.19, 0.12];
@@ -28,7 +29,7 @@ export function createPool() {
 /** Everything built in the slice of road from s0 to s1, or null. Heights in the world; x and z less (ox, oz). */
 export function* dress({ road, terrain, seed, s0, s1, ox, oz, solids }) {
   const { at: regionsAt, bridgeNear } = road.regions;
-  const here = terrain.sites.between(s0, s1), live = [], parts = [], fine = [], pools = [], f = {}, add = g => parts.push(g), mid = regionsAt((s0 + s1) / 2, {}); if (!(mid.town > 0.05 || mid.pass > 0.05 || here.length || terrain.onBridge(s0) || terrain.onBridge(s1) || terrain.span((s0 + s1) / 2) > 0)) return null;
+  const here = terrain.sites.between(s0, s1), live = [], parts = [], fine = [], pools = [], f = {}, add = g => parts.push(g), mid = regionsAt((s0 + s1) / 2, {}); if (!(mid.town > 0.05 || mid.pass > 0.05 || here.length || terrain.onBridge(s0) || terrain.onBridge(s1) || terrain.span((s0 + s1) / 2) > 0 || terrain.railway(s0, -19) || terrain.railway(s1, -19))) return null;
   /** Put a shape built around (0, 0, 0), with +z along the road and +x inland, at (s, lateral). */
   const place = (g, s, d, y, turn = 0) => { road.at(s, f); add(g.rotateY(f.heading + turn).translate(f.x - Math.cos(f.heading) * d - ox, y, f.z + Math.sin(f.heading) * d - oz)); }, spot = (s, d) => { road.at(s, f); return [f.x - Math.cos(f.heading) * d, f.z + Math.sin(f.heading) * d]; }, ground = (s, d) => terrain.height(...spot(s, d));
   const pane = (h, w, x, y, z, turn, c) => tint(new THREE.PlaneGeometry(w, h).rotateY(turn).translate(x, y, z), c), box = (w, h, d, x, y, z, c) => tint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c), every = (step, fn) => { for (let i = Math.ceil(s0 / step); i * step < s1; i++) fn(i * step, i); };
@@ -50,9 +51,9 @@ export function* dress({ road, terrain, seed, s0, s1, ox, oz, solids }) {
     fine.push(...parts.splice(before));
   }
 
-  yield;
+  yield; let airy = null;
   // --- The bridge: girder, parapets, two towers and the cables between them ----------------------------------------------
-  const B = bridgeNear((s0 + s1) / 2), len = B.to - B.from; if (s1 > B.from - 10 && s0 < B.to + 10) {
+  const B = bridgeNear((s0 + s1) / 2), len = B.to - B.from; if (B.kind && B.kind !== 'hanging') { if (s1 > B.from - 190 && s0 < B.to + 190) { const g = yield* bridgework({ road, terrain, seed, s0, s1, ox, oz, B, solids }); if (g.solid) parts.push(g.solid); airy = g.open; } } else if (s1 > B.from - 10 && s0 < B.to + 10) {
     const towers = [B.from + len * TOWER, B.to - len * TOWER], cable = s => { const m = Math.min(1, Math.max(0, (s - B.from) / len)), a = TOWER, b = 1 - TOWER; return m < a ? 1.2 + (TOP - 1.2) * (m / a) ** 1.6 : m > b ? 1.2 + (TOP - 1.2) * ((1 - m) / a) ** 1.6 : TOP - SAG * (1 - ((m - 0.5) / (0.5 - a)) ** 2); }, a0 = Math.max(s0, B.from), a1 = Math.min(s1, B.to);
     for (let s = Math.floor(a0 / 4) * 4; s < a1; s += 4) { if (s < B.from) continue; const n = s + 4.02; for (const d of [-1, 1]) { const e = d * (HALF_WIDTH + 0.32); beam(on(s, e, -0.05), on(n, e, -0.05), 0.42, 1.5, OXIDE); beam(on(s, e, 1.12), on(n, e, 1.12), 0.12, 0.12, OXIDE); beam(on(s, e, 0.55), on(s, e, 1.12), 0.09, 0.09, OXIDE); beam(on(s, d * 3.6, -1.7), on(n, d * 3.6, -1.7), 0.5, 2.2, [0.30, 0.065, 0.04]); beam(on(s, e, cable(s)), on(n, e, cable(n)), 0.34, 0.34, OXIDE); if (s % 12 === 0 && cable(s) > 2) beam(on(s, e, 0.4), on(s, e, cable(s)), 0.07, 0.07, IRON); } beam(on(s, -HALF_WIDTH, -0.72), on(s, HALF_WIDTH, -0.72), 0.5, 0.9, [0.30, 0.065, 0.04]); beam(on(s, 0, -0.34), on(n, 0, -0.34), HALF_WIDTH * 2 + 0.7, 0.34, STONE); }
     for (const t of towers) if (t >= s0 && t < s1) { road.at(t, f); const y = f.y, g = []; for (const d of [-1, 1]) { g.push(box(2.0, TOP + y + 11, 2.6, d * (HALF_WIDTH + 1.9), (TOP - y - 9) / 2, 0, OXIDE), box(5, 9, 6.5, d * (HALF_WIDTH + 1.9), -y - 1.5, 0, STONE)); } for (const h of [-3.6, 15, 28, TOP - 1]) g.push(box(HALF_WIDTH * 2 + 5, h > TOP - 2 ? 3 : 1.7, 1.7, 0, h, 0, OXIDE)); for (const h of [15, 28]) for (const d of [-1, 1]) g.push(tint(new THREE.BoxGeometry(0.6, 15.5, 0.6).rotateZ(d * 0.72).translate(0, h + 6.4, 0), OXIDE)); g.push(box(0.5, 0.5, 0.5, HALF_WIDTH + 1.9, TOP + 1.4, 0, [0.5, 0.05, 2]), box(0.5, 0.5, 0.5, -HALF_WIDTH - 1.9, TOP + 1.4, 0, [0.5, 0.05, 2])); place(mergeGeometries(g), t, 0, y); }
@@ -68,5 +69,5 @@ export function* dress({ road, terrain, seed, s0, s1, ox, oz, solids }) {
     yield; const h = (x, z) => { const w = terrain.sites.world(p, x * p.side, z); return terrain.height(w.x, w.z) - p.y; }, b = yield* buildSite(p, terrain.sites, h, regionsAt(p.s, {}).pass > 0.5 && p.y > 105), set = g => g.rotateY(p.heading).translate(p.x - ox, p.y - 0.1, p.z - oz), at = (x, z) => [p.x + p.cos * x + p.sin * z, p.z - p.sin * x + p.cos * z];
     if (b.main) parts.push(set(b.main)); if (b.fine) fine.push(set(b.fine)); for (const [x, z, r] of b.solids) { const [X, Z] = at(x, z); solids.push({ x: X, z: Z, r }); } for (const [x, y, z] of b.lamps) { const [X, Z] = at(x, z); pools.push([X - ox, p.y + y + 0.12, Z - oz]); } for (const [kind, x, y, z, turn, k] of b.live) { const [X, Z] = at(x, z); live.push([kind, X - ox, p.y - 0.1 + y, Z - oz, p.heading + turn, k]); }
   }
-  yield; const one = list => { if (!list.length) return null; const g = mergeGeometries(list.map(p => { if (p.index) p = p.toNonIndexed(); return p; })); list.forEach(p => p.dispose()); g.computeBoundingSphere(); return g; }; return { main: one(parts), fine: one(fine), pools, live };
+  yield; const one = list => { if (!list.length) return null; const g = mergeGeometries(list.map(p => { if (p.index) p = p.toNonIndexed(); return p; })); list.forEach(p => p.dispose()); g.computeBoundingSphere(); return g; }; return { main: one(parts), fine: one(fine), airy, pools, live };
 }

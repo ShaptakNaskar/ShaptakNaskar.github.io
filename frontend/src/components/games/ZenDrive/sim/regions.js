@@ -4,22 +4,24 @@
 // The rules: no country follows itself; only neighbours that make sense meet; a bridge needs open coast or a town at its
 // ends; none is missing for too long; and somewhere among the cliffs, now and then, a low bay with a carnival in it.
 //
-// Every 6 to 10 km the road forks, always on calm cliffs. One way goes on as it was. The other goes through a tunnel and
+// Forks are shelved: only a world laid out as 'forks' has them. There, every 6 to 10 km the road forks, always on calm cliffs. One way goes on as it was. The other goes through a tunnel and
 // comes out in another country. `turns` says what was chosen at each fork so far (1: the tunnel); after a tunnel the
 // plan is drawn afresh, so a seed and its turns are a whole world.
 import { lerp, mulberry32, smoothstep } from './noise.js';
+import { BRIDGES, dealer } from './bridges.js';
 
 const FIRST = 2400; // the first overlook
-export const COUNTRIES = ['cliffs', 'forest', 'town', 'bridge', 'pass'];
+export const COUNTRIES = ['cliffs', 'forest', 'town', 'bridge', 'pass', 'fields'];
 /** Plain words, for the performance report only: the game itself never names a place. */
-export const NAMES = { cliffs: 'Cliffs', forest: 'Forest', town: 'Town', bridge: 'Bridge', pass: 'Mountain pass' };
+export const NAMES = { cliffs: 'Cliffs', forest: 'Forest', town: 'Town', bridge: 'Bridge', pass: 'Mountain pass', fields: 'Countryside' };
 /** Which may follow which. No beach below a snowy pass, and no woods at a bridge: an overlook needs a view between them. */
-export const NEXT = { cliffs: ['forest', 'town', 'bridge', 'pass'], forest: ['cliffs', 'town', 'pass'], town: ['cliffs', 'forest', 'bridge'], bridge: ['cliffs', 'town'], pass: ['cliffs', 'forest'] };
-export const LENGTH = { cliffs: [1100, 2600], forest: [1500, 2600], town: [1700, 3000], bridge: [820, 1060], pass: [5600, 6600], fair: [2600, 2750] };
-export const OVERDUE = 10, FAIR_GAP = [10000, 16000, 26000]; // stretches a country may be missing before it is sent for. Metres since the last carnival: may come, comes with the next cliffs, and cliffs are sent for
+export const NEXT = { cliffs: ['forest', 'town', 'bridge', 'pass', 'fields'], forest: ['cliffs', 'town', 'pass', 'fields'], town: ['cliffs', 'forest', 'bridge', 'fields'], bridge: ['cliffs', 'town', 'fields'], pass: ['cliffs', 'forest', 'fields'], fields: ['cliffs', 'forest', 'town', 'bridge', 'pass'] };
+const OLD = { cliffs: ['forest', 'town', 'bridge', 'pass'], forest: ['cliffs', 'town', 'pass'], town: ['cliffs', 'forest', 'bridge'], bridge: ['cliffs', 'town'], pass: ['cliffs', 'forest'] }; // with forks: before there was a countryside
+export const LENGTH = { cliffs: [1100, 2600], forest: [1500, 2600], town: [1700, 3000], bridge: [820, 1060], pass: [5600, 6600], fields: [4000, 7600], fair: [2600, 2750] };
+export const OVERDUE = 10, FAIR_GAP = [10000, 16000, 26000], FAIR_WAIT = [15000, 27000]; // stretches a country may be missing before it is sent for. Metres since the last carnival: may come, comes with the next cliffs, and cliffs are sent for
 export const FORK = { gap: [6000, 10000], calm: 770, portal: 330, straight: 570, half: 150, exit: 1010, tail: 1500 }; // metres from the split: where the road calms down before it, the tunnel begins, its straight begins (and half the length of that), it ends, and the last of the stretch
-const EDGE = { forest: 260, town: 260, bridge: 60, pass: 700 }; // metres over which each arrives and leaves
-const LEVEL = { forest: (s, n) => 41 + 9 * n(s / 420, 21.7), town: (s, n) => 8.6 + 1.1 * n(s / 260, 5.2), bridge: () => 27, pass: (s, n) => 158 + 9 * n(s / 520, 13.1), fair: (s, n) => 17 + 2 * n(s / 300, 31.3), fork: (s, n) => 27 + 7 * n(s / 2400, 44.1) }; // a fork is level: a crest there would lift a fast car off the road just as it has to turn
+const EDGE = { forest: 260, town: 260, bridge: 60, pass: 700, fields: 320 }; // metres over which each arrives and leaves
+const LEVEL = { forest: (s, n) => 41 + 9 * n(s / 420, 21.7), town: (s, n) => 8.6 + 1.1 * n(s / 260, 5.2), bridge: (s, n, p) => BRIDGES[p.kind ?? 'hanging'].level, fields: (s, n) => 25 + 6 * n(s / 560, 33.8) + 2.6 * n(s / 210, 12.6), pass: (s, n) => 158 + 9 * n(s / 520, 13.1), fair: (s, n) => 17 + 2 * n(s / 300, 31.3), fork: (s, n) => 27 + 7 * n(s / 2400, 44.1) }; // a fork is level: a crest there would lift a fast car off the road just as it has to turn
 
 /** The one loop of 21 km the game had until 2026-12-27. The performance test still drives it, so reports can be compared. */
 function classic(i) {
@@ -28,28 +30,29 @@ function classic(i) {
 }
 
 export function createRegions(seed = 1, layout = 'random', turns = []) {
-  let random = mulberry32(seed ^ 0x3c6ef372); const forks = [], list = [], missing = { cliffs: 1, forest: 1, town: 1, bridge: 1, pass: 1 }; let fairless = 6000 + random() * 14000, cursor = 0, lastFork = FIRST - random() * 1800, reach = FORK.gap[1] - 800 - 50; // reach: how far from one fork a stretch may end, so that the next still fits
+  const forked = layout === 'forks', next = forked ? OLD : NEXT, deal = forked ? () => 'hanging' : dealer(seed), countries = Object.keys(next), wait = forked ? FAIR_GAP : FAIR_WAIT;
+  let random = mulberry32(seed ^ 0x3c6ef372); const forks = [], list = [], missing = { cliffs: 1, forest: 1, town: 1, bridge: 1, pass: 1, fields: 1 }; let fairless = 6000 + random() * 14000, cursor = 0, lastFork = FIRST - random() * 1800, reach = FORK.gap[1] - 800 - 50; // reach: how far from one fork a stretch may end, so that the next still fits
   const pick = ([a, b]) => Math.round(a + (b - a) * random());
 
   function choose(now) {
-    const since = list[list.length - 1].to - lastFork, ways = NEXT[now].filter(c => (c === 'cliffs' ? true : since + 500 + LENGTH[c][1] <= reach)), late = COUNTRIES.filter(c => c !== now && missing[c] >= OVERDUE).sort((a, b) => missing[b] - missing[a])[0];
-    if (late) { const way = ways.includes(late) ? late : ways.filter(c => NEXT[c].includes(late))[0]; if (way) return way; } // straight there, or by the one step that leads to it
-    if (now !== 'cliffs' && since + 500 <= 4830 && (fairless > FAIR_GAP[1] || (fairless > FAIR_GAP[0] && random() < 0.5))) return 'cliffs';
+    const since = forked ? list[list.length - 1].to - lastFork : -1e9, ways = next[now].filter(c => (c === 'cliffs' ? true : since + 500 + LENGTH[c][1] <= reach)), late = countries.filter(c => c !== now && missing[c] >= OVERDUE).sort((a, b) => missing[b] - missing[a])[0];
+    if (late) { const way = ways.includes(late) ? late : ways.filter(c => next[c].includes(late))[0]; if (way) return way; } // straight there, or by the one step that leads to it
+    if (now !== 'cliffs' && since + 500 <= 4830 && (fairless > wait[1] || (fairless > wait[0] && random() < 0.5))) return 'cliffs';
     // No favour for whatever has been away longest: that alone let a guesser who knew the last three stretches win too often.
-    const weight = ways.map(c => (c === 'pass' ? 1.1 : c === 'cliffs' ? 0.85 : 1)); if (fairless > FAIR_GAP[0] && ways.length > 1) ways.forEach((c, i) => { if (c === 'pass') weight[i] = 0; }); // too long: it leaves no room for a carnival's bay before the next fork
+    const weight = ways.map(c => (forked ? { pass: 1.1, cliffs: 0.85 } : { pass: 0.62, cliffs: 1.7, bridge: 2.1, fields: 0.85 })[c] ?? 1); if (fairless > wait[0] && ways.length > 1) ways.forEach((c, i) => { if (forked && c === 'pass') weight[i] = 0; }); // too long: it leaves no room for a carnival's bay before the next fork
     let r = random() * weight.reduce((a, b) => a + b, 0);
     for (let i = 0; i < ways.length; i++) if ((r -= weight[i]) <= 0) return ways[i]; return ways[ways.length - 1];
   }
   function grow() {
     const i = list.length, last = list[i - 1]; if (layout === 'classic') { list.push(classic(i)); return; }
     if (!last) { const type = random() < 0.62 ? 'cliffs' : 'town', to = FIRST + pick([1200, 2800]); missing[type] = 0; list.push(type === 'town' ? { type, from: -20000, to, rise: [-20000, -19000], fall: [to - 250, to + 850] } : { type, from: -20000, to }); return; }
-    const type = choose(last.type), gap = last.fork?.taken && type === 'bridge' ? 620 : type === 'cliffs' || last.type === 'cliffs' ? 0 : last.type === 'bridge' ? 500 : type === 'bridge' ? 300 : 200, from = last.to + gap;
-    for (const c of COUNTRIES) missing[c]++; missing[type] = 0; const since = from - lastFork, parts = type === 'cliffs' && since > 4830, fair = type === 'cliffs' && !parts && (fairless > FAIR_GAP[1] || (fairless > FAIR_GAP[0] && random() < 0.5)), off = parts ? Math.max(FORK.gap[0] - since, 800) + random() * Math.min(500, reach - Math.max(since, FORK.gap[0] - 800)) : 0, tail = parts ? random() * 300 : 0, taken = parts && turns[forks.length] === 1, to = parts ? Math.round(from + off + (taken ? FORK.exit - 420 : FORK.tail + tail)) : from + pick(LENGTH[fair ? 'fair' : type]); fairless = fair ? 0 : fairless + to - last.to;
-    const slope = { forest: [[from - 350, from + 350], [to - 750, to + 50]], town: [[last.type === 'bridge' ? last.to - 100 : from - 800, from + 300], [to - 250, to + 850]], bridge: [[from - 500, from + 150], [to - 100, to + 650]], pass: [last.fork?.taken ? [from + 450, from + 3000] : [from - 400, from + 2200], [to - 2300, to + 300]], cliffs: fair ? [[from, from + 1000], [to - 1000, to]] : [] }[type];
+    const type = choose(last.type), gap = last.fork?.taken && type === 'bridge' ? 620 : type === 'cliffs' || last.type === 'cliffs' ? 0 : last.type === 'bridge' ? 500 : type === 'bridge' ? 300 : 200, from = last.to + gap, kind = type === 'bridge' ? deal() : undefined, K = BRIDGES[kind];
+    for (const c of countries) missing[c]++; missing[type] = 0; const since = forked ? from - lastFork : 0, parts = type === 'cliffs' && since > 4830, fair = type === 'cliffs' && !parts && (fairless > wait[1] || (fairless > wait[0] && random() < 0.5)), off = parts ? Math.max(FORK.gap[0] - since, 800) + random() * Math.min(500, reach - Math.max(since, FORK.gap[0] - 800)) : 0, tail = parts ? random() * 300 : 0, taken = parts && turns[forks.length] === 1, to = parts ? Math.round(from + off + (taken ? FORK.exit - 420 : FORK.tail + tail)) : from + pick(K?.length ?? LENGTH[fair ? 'fair' : type]); fairless = fair ? 0 : fairless + to - last.to;
+    const slope = { forest: [[from - 350, from + 350], [to - 750, to + 50]], fields: [[from - 350, from + 350], [to - 500, to + 300]], town: [[last.type === 'bridge' ? last.to - 100 : from - 800, from + 300], [to - 250, to + 850]], bridge: !K || kind === 'hanging' ? [[from - 500, from + 150], [to - 100, to + 650]] : [[from - K.ease, from + 25], [to - 25, to + K.ease + 60]], pass: [last.fork?.taken ? [from + 450, from + 3000] : [from - 400, from + 2200], [to - 2300, to + 300]], cliffs: fair ? [[from, from + 1000], [to - 1000, to]] : [] }[type];
     const fork = parts ? { n: forks.length, s: Math.round((from + off) / 2) * 2, side: random() < 0.5 ? 1 : -1, taken } : null; if (fork) { forks.push(fork); lastFork = fork.s; if (taken) random = mulberry32((seed ^ 0x51ed270b) + 7919 * (fork.n + 1) + turns.slice(0, fork.n).reduce((a, t, i) => a + t * 104729 * (i + 1), 0)); }
     if (last.fork?.taken && slope[0] && type !== 'pass') slope[0] = slope[0].map((v, i) => Math.max(v, last.fork.s + [600, 1000][i])); // nothing before the split may know where the tunnel leads
     if (fork) { slope[0] = [fork.s - 790, fork.s - 170]; slope[1] = [fork.s + 1050, fork.s + 1690]; }
-    list.push({ type, fair, fork, from, to, rise: slope[0], fall: slope[1] });
+    list.push({ type, kind, n: list.length, fair, fork, from, to, rise: slope[0], fall: slope[1] });
   }
   /** The stretch at s; a gap between two belongs to the one before it. */
   function index(s) {
@@ -58,7 +61,7 @@ export function createRegions(seed = 1, layout = 'random', turns = []) {
   }
   /** How much of each country there is at arc length s, each 0 to 1. What is left over is cliffs. */
   function at(s, out = {}) {
-    const i = index(s); out.forest = out.town = out.bridge = out.pass = 0;
+    const i = index(s); out.forest = out.town = out.bridge = out.pass = out.fields = 0;
     for (let j = i > 0 ? i - 1 : 0; j <= i + 1; j++) { const p = list[j], k = EDGE[p.type]; if (k && s > p.from && s < p.to) out[p.type] = Math.max(out[p.type], smoothstep(p.from, p.from + k, s) * (1 - smoothstep(p.to - k, p.to, s))); }
     return out;
   }
@@ -71,7 +74,7 @@ export function createRegions(seed = 1, layout = 'random', turns = []) {
   /** Height of the road, given what it would be on the plain cliffs. */
   function height(s, cliffs, noise) {
     const i = index(s); let h = cliffs;
-    for (let j = Math.max(0, i - 2); j <= i + 2; j++) { const p = list[j]; if (p?.rise && s > p.rise[0] && s < p.fall[1]) h = lerp(h, LEVEL[p.fork ? 'fork' : p.fair ? 'fair' : p.type](s, noise), smoothstep(p.rise[0], p.rise[1], s) * (1 - smoothstep(p.fall[0], p.fall[1], s))); }
+    for (let j = Math.max(0, i - 2); j <= i + 2; j++) { const p = list[j]; if (p?.rise && s > p.rise[0] && s < p.fall[1]) h = lerp(h, LEVEL[p.fork ? 'fork' : p.fair ? 'fair' : p.type](s, noise, p), smoothstep(p.rise[0], p.rise[1], s) * (1 - smoothstep(p.fall[0], p.fall[1], s))); }
     return h;
   }
   const NONE = { from: -1e9, to: -1e9 };
@@ -88,6 +91,6 @@ export function createRegions(seed = 1, layout = 'random', turns = []) {
   function inFork(s, before, after) { const k = forkNear(s); return !!k && s > k.s - before && s < k.s + after; }
   /** Arc length of the middle of the nth stretch of a kind. */
   function find(type, n = 0) { for (let i = 0; ; i++) { while (list.length <= i) grow(); if (list[i].type === type && list[i].to > FIRST && n-- === 0) return (Math.max(list[i].from, 0) + list[i].to) / 2; } }
-  return { layout, turns, forks, forkNear, inFork, parting, at, name, height, bridgeNear, fairNear, shut, find, index, list };
+  return { layout, turns: forked ? turns : [], forks, forkNear, inFork, parting, at, name, height, bridgeNear, fairNear, shut, find, index, list };
 }
 const CLASSIC_FAIR = { from: 3400, to: 5000 };

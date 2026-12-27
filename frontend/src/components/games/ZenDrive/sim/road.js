@@ -60,6 +60,7 @@ export function createRoad({ seed = 1, curves = 'normal', layout = 'random', tur
     while (X.length < count) {
       const s = X.length * STEP;
       X.push(x); Z.push(z); Y.push(height(s)); H.push(heading); K.push(curvature); B.push(baseline); { const k = regions.forkNear(s), d = k ? s - k.s : -1; F.push(k?.taken && d >= 0 && d < FORK.exit + 60 ? smoothstep(FORK.exit + 5, FORK.exit + 60, d) : 1); }
+      if (layout === 'random') { const b = regions.bridgeNear(s); if (s > b.from - 70 && s < b.to + 30) target = clamp(target, -1 / 750, 1 / 750); } // nobody builds a bridge round a bend
       // Clothoid easing: curvature may only change this fast, like a real alignment.
       if (!calm(s)) { if (through >= 0 && target !== 0 && remaining === 40) target = 0; const rate = STEP * Math.max(Math.abs(target), Math.abs(curvature), 0.002) / 38;
       curvature += clamp(target - curvature, -rate, rate); }
@@ -122,5 +123,5 @@ export function createRoad({ seed = 1, curves = 'normal', layout = 'random', tur
   extend(512);
   /** The fork whose tunnel covers s, or null. */
   function tunnel(s) { const k = regions.forkNear(s); return k?.taken && s >= k.s + FORK.portal && s <= k.s + FORK.exit ? k : null; }
-  return { at, project, sAtZ, seed, regions, tunnel, options: { seed, curves, layout, turns }, get length() { return (X.length - 1) * STEP; } };
+  return { at, project, sAtZ, seed, regions, tunnel, options: { seed, curves, layout, turns: regions.turns }, get length() { return (X.length - 1) * STEP; } };
 }

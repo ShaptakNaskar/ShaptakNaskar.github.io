@@ -12,7 +12,7 @@ export const DENSITY = { none: 0, light: 9, normal: 17, busy: 28 };
 const TYPES = Object.keys(MODELS), AHEAD = 900, BEHIND = 260;
 
 /** Between `from` and `to` along the road; `quiet`: nobody new comes by themselves; `share`: of the usual number. */
-export function createTraffic({ road, seed = 1, level = 'normal', from = 40, to = Infinity }) {
+export function createTraffic({ road, village = null, seed = 1, level = 'normal', from = 40, to = Infinity }) {
   let random = mulberry32(seed ^ 0x3c6ef372); const cars = [], f = {}, g = {}, state = { cars, honk: null, nearMiss: null, level, from, to, quiet: false, share: 1, merging: null }; let nextId = 1 + seed % 997 * 1000, warm = false;
   const pick = () => { let r = random() * TYPES.reduce((s, t) => s + MODELS[t][4], 0); for (const t of TYPES) if ((r -= MODELS[t][4]) <= 0) return t; return TYPES[0]; };
   const clearAt = (s, dir) => cars.every(c => c.dir !== dir || Math.abs(c.s - s) > 32);
@@ -34,7 +34,7 @@ export function createTraffic({ road, seed = 1, level = 'normal', from = 40, to 
     populate(player.s, player.v, !warm); warm = true;
     for (const c of cars) {
       // Speed for the bend ahead, then for whoever is in the way.
-      road.at(c.s, f); road.at(c.s + c.dir * (12 + c.v * 1.4), g); const bend = Math.max(Math.abs(f.curvature), Math.abs(g.curvature)); let want = Math.min(c.cruise * (1 - 0.16 * wet - 0.06 * dark), Math.sqrt(3.6 * (1 - 0.3 * wet) / Math.max(bend, 1e-4))), gap = 1e9, lead = 0;
+      road.at(c.s, f); road.at(c.s + c.dir * (12 + c.v * 1.4), g); const bend = Math.max(Math.abs(f.curvature), Math.abs(g.curvature)); let want = Math.min(c.cruise * (1 - 0.16 * wet - 0.06 * dark), Math.sqrt(3.6 * (1 - 0.3 * wet) / Math.max(bend, 1e-4))), gap = 1e9, lead = 0; if (village?.(c.s, 25)) want = Math.min(want, 13.5); // people live here
       for (const o of cars) if (o !== c && o.dir === c.dir) { const from = (o.s - c.s) * c.dir, ahead = from - (o.length + c.length) / 2; if (from > 0 && ahead < gap) { gap = ahead; lead = o.v; } }
       for (const o of state.merging?.(c) ?? []) { const from = (o.s - c.s) * c.dir, ahead = from - (o.length + c.length) / 2 - 1; if (from > 0 && ahead < gap) { gap = ahead; lead = o.v; } } // about to be in this lane
       const inLane = Math.abs(player.lateral - c.d) < c.half + 1.25, pAhead = (player.s - c.s) * c.dir - (4.4 + c.length) / 2; if (inLane && pAhead > -1 && pAhead < gap && pAhead < 160) { gap = pAhead; lead = player.v * c.dir; }

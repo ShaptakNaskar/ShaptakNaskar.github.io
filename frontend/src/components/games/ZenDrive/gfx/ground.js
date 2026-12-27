@@ -38,8 +38,8 @@ export function createGroundMaterials(assets) {
   // --- Land -------------------------------------------------------------------
   const land = patch(new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }), 'zd-land', {
     uniforms, dull: true,
-    vPars: `${V_WORLD} attribute vec3 aMask; varying vec3 vMask,vWn;`, vPost: `${V_WORLD_POST} vMask=aMask; vWn=normal;`,
-    fPars: `${HEADLIGHTS}${LAYERED} varying vec3 vMask,vWn; vec3 gN; float gR; float gAO;`,
+    vPars: `${V_WORLD} attribute vec3 aMask;attribute vec4 aField;varying vec4 vField;varying vec3 vMask,vWn;`, vPost: `${V_WORLD_POST} vMask=aMask;vField=aField; vWn=normal;`,
+    fPars: `${HEADLIGHTS}${LAYERED} varying vec3 vMask,vWn;varying vec4 vField; vec3 gN; float gR; float gAO;`,
     fMap: /* glsl */`
      vec3 wn=normalize(vWn);vec2 p=vWp.xz;float dist=distance(cameraPosition,vWp);
      vec4 n1=texture2D(uNoise,p/256.),n2=texture2D(uNoise,p/64.+.37),n0=texture2D(uNoise,p/1024.);
@@ -55,6 +55,9 @@ export function createGroundMaterials(assets) {
      if(wS>.01){Mat a=take(p/4.,3.,dx/4.,dy/4.);a.a*=mix(vec3(1.05,1.,.92),vec3(.92,.92,.95),vMask.x);add(m,a,wS);}
      // Grass is coloured by the meadow, not the photo: the texture only supplies detail.
      if(wG+wD>.01){float lum=dot(m.a,vec3(.3,.6,.1))/max(wG+wD,.01);vec3 meadow=mix(vec3(.062,.088,.024),vec3(.165,.135,.056),dry)*(.62+.75*n1.g);m.a+=(wG+wD)*(mix(m.a/max(wG+wD,.01),meadow*(.45+lum*4.2),.78)-m.a/max(wG+wD,.01));}
+     // Fields: the crop's own colour, with furrows that run along the road, and the texture for detail.
+     if(vField.a>.02){float w=smoothstep(.02,.42,vField.a)*(wG+wD),fur=smoothstep(.55,1.,vField.a/max(smoothstep(.02,.42,vField.a),.01));vec3 crop=vField.rgb*vField.rgb;float lum=dot(m.a,vec3(.3,.6,.1))/max(wG+wD,.01);
+      float line=sin(p.x*3.2214)*.5+.5;line=mix(line,.5,smoothstep(25.,120.,dist));crop*=mix(1.,.45+1.1*line,fur*.8)*(.74+.52*n1.g)*(.86+.28*n2.r);m.a=mix(m.a,(wG+wD)*crop*(.55+lum*3.4),w);}
      vec3 bend=vec3(0.);
      if(wR>.01){bool zx=abs(wn.x)>abs(wn.z);vec2 q=zx?vWp.zy:vWp.xy;vec2 rx=dFdx(q),ry=dFdy(q);Mat a=take(q/8.,2.,rx/8.,ry/8.);Mat b=take(q/64.+.3,2.,rx/64.,ry/64.);a.a=mix(a.a,b.a,.45)*1.05;a.n=normalize(a.n+vec3(b.n.xy*.8,0.));
        float strata=texture2D(uNoise,vec2(vWp.y*.021+n1.r*.12,p.x*.0007+p.y*.0007)).r;a.a*=mix(vec3(.72,.70,.70),vec3(1.16,1.08,.96),strata);
@@ -62,7 +65,7 @@ export function createGroundMaterials(assets) {
      // Colour drifts at every scale so no tile is ever recognisable.
      vec3 tint=mix(vec3(.62,.74,.52),vec3(1.02,.98,.66),n1.g);tint*=.78+.44*n0.r;tint*=.84+.32*n2.r;m.a*=mix(mix(vec3(1.),tint,.45),vec3(.62+.28*n1.r),wS+wR*.6);
      float wood=vMask.z*(1.-rock)*smoothstep(240.,700.,dist);m.a=mix(m.a,vec3(.028,.040,.018)*(.7+.6*n2.g),wood*.8);
-     {float snow=smoothstep(.02,.65,-vMask.y+(n2.r-.5)*.5+(n1.b-.5)*.35)*smoothstep(.46,.22,slope);m.a=mix(m.a,vec3(.62,.66,.72)*(.90+.14*n2.g),snow);m.r=mix(m.r,.62,snow);m.n=mix(m.n,vec3(0.,0.,1.),snow*.75);}
+     {float snow=smoothstep(.02,.65,-vMask.y+(n2.r-.5)*.5+(n1.b-.5)*.35)*smoothstep(.46,.22,slope);snow*=smoothstep(-.01,-.12,vMask.y);m.a=mix(m.a,vec3(.62,.66,.72)*(.90+.14*n2.g),snow);m.r=mix(m.r,.62,snow);m.n=mix(m.n,vec3(0.,0.,1.),snow*.75);}
      // Spray line: rock and sand go dark and glossy at the water.
      float swash=.55+.45*sin(uTime*.55+n1.r*9.);float wetS=smoothstep(1.7+swash*.7,.5,vWp.y+(n2.g-.5)*1.1);float wet=max(wetS,uWet*.75);m.a*=mix(1.,.46,wet);
      diffuseColor.rgb=m.a;gR=mix(m.r,.22,wet*.85);gAO=1.;

@@ -11,7 +11,7 @@ const WHITE = [0.68, 0.67, 0.63], CREAM = [0.66, 0.60, 0.46], IRON = [0.08, 0.08
 const LAMP = [0.5, 0.05, 2], pane = v => [0.5, v, 2]; // as in dress.js: blue above 1.5 is glass, green says when its light is on
 const PI = Math.PI;
 
-function kit(seed) {
+export function kit(seed) {
   const r = mulberry32(seed), main = [], fine = [], lamps = [], solids = [], live = [], k = {
     r, main, fine, lamps, solids, live, list: main,
     one: a => a[Math.floor(r() * a.length)], worn: c => { const v = 0.78 + 0.44 * r(); return c.map(x => x * v); }, range: (a, b) => a + (b - a) * r(),
@@ -138,6 +138,33 @@ const BUILD = {
     k.box(6, 4, 13, 31, 0, 0, k.one([BLUE, RUST, CREAM])); k.roof(6.8, 2, 13.8, 31, 4, 0, SLATE); k.block(31, 0, 6, 13); k.box(0.14, 3, 4, 27.94, 0, 2, WOOD); k.glass(1.4, 1, 27.93, 2.3, -3.6, -PI / 2, 0.3); k.light(12, 14, 5);
   },
 };
+Object.assign(BUILD, {
+  windmill(k) {
+    const x = 27, c = k.one([WHITE, STONE, RUST, CREAM]), h = k.range(9, 12); k.tube(3.4, 2.3, h, x, 0, 0, c, 12); k.put(new THREE.SphereGeometry(2.45, 12, 6, 0, PI * 2, 0, PI / 2).translate(x, h, 0), k.one([SLATE, RED, WOOD])); k.solid(x, 0, 3.5); k.live.push(['sails', x - 3, h + 0.6, 0, -PI / 2, k.range(0.9, 1.15)]); k.rod([x, h + 0.6, 0], [x - 3.1, h + 0.6, 0], 0.4, IRON);
+    k.box(0.12, 2, 1.1, x - 3.3, 0, 0, WOOD); for (const y of [4, 6.8]) k.glass(0.8, 1, x - 3.1 + y * 0.09, y, 0, -PI / 2, k.r()); k.tube(3.9, 3.9, 0.2, x, 3, 0, WOOD, 14); k.box(6, 3, 5, x + 7, 0, 7, c); k.roof(6.8, 2.2, 5.8, x + 7, 3, 7, SLATE); k.block(x + 7, 7, 6, 5); k.small(() => { for (let i = 0; i < 6; i++) k.box(0.9, 0.5, 0.5, x - 5, i % 2 * 0.5, -5 + i * 0.4, CREAM); }); k.fence(11, -13, 11, -4); k.fence(11, 4, 11, 13);
+  },
+  barn(k) {
+    const x = 31, c = k.one([RED, RUST, SLATE, GREEN]), w = 11, l = 20; k.box(w, 5.4, l, x, -0.4, 0, c); k.roof(w + 1.2, 4.2, l + 1.4, x, 5, 0, k.one([SLATE, STEEL, RUST])); k.block(x, 0, w, l); for (const z of [-5, 5]) { k.box(0.14, 4, 4, x - w / 2 - 0.04, 0, z, WOOD); k.rod([x - w / 2 - 0.16, 0.2, z - 1.9], [x - w / 2 - 0.16, 3.8, z + 1.9], 0.18, WHITE); k.rod([x - w / 2 - 0.16, 3.8, z - 1.9], [x - w / 2 - 0.16, 0.2, z + 1.9], 0.18, WHITE); } k.glass(1.5, 1.3, x - w / 2 - 0.05, 6, 0, -PI / 2, 0.3);
+    const n = 1 + Math.floor(k.r() * 2.6); for (let i = 0; i < n; i++) { const z = 14 + i * 5.4, h = 9 + 3 * k.r(); k.tube(2.4, 2.4, h, x + 2, 0, z, STEEL, 14); k.put(new THREE.SphereGeometry(2.4, 14, 6, 0, PI * 2, 0, PI / 2).scale(1, 0.55, 1).translate(x + 2, h, z), STEEL); k.solid(x + 2, z, 2.5); }
+    for (let i = 0; i < 9; i++) k.lying(0.75, 1.3, 17 + (i % 3) * 1.6, 0.72 + (i > 5 ? 1.3 : 0), -13 + Math.floor(i % 6 / 3) * 1.5, HAY, PI / 2, 10); k.box(1.7, 1.2, 3, 18, 0.7, 6, k.one([RED, GREEN, BLUE])); k.box(1.4, 1.3, 1.3, 18, 1.9, 5.2, [0.02, 0.03, 0.03]); for (const a of [-1, 1]) { k.put(new THREE.CylinderGeometry(0.85, 0.85, 0.4, 14).rotateZ(PI / 2).translate(18 + a, 0.85, 4.9), TYRE); k.put(new THREE.CylinderGeometry(0.45, 0.45, 0.3, 12).rotateZ(PI / 2).translate(18 + a * 0.85, 0.45, 7.2), TYRE); } k.solid(18, 6, 1.6);
+  },
+  stable(k) {
+    const x = 34, c = k.one([WOOD, WHITE, RUST]); k.box(5, 3, 24, x, 0, 0, c); k.roof(6.4, 1.8, 25, x - 0.3, 3, 0, SLATE); k.block(x, 0, 5, 24); for (let i = 0; i < 6; i++) { const z = -10 + i * 4; k.box(0.1, 1.2, 1.5, x - 2.55, 0, z, k.one([GREEN, BLUE, RED])); k.box(0.12, 1, 1.4, x - 2.54, 1.25, z, IRON); if (k.r() < 0.6) { k.box(0.8, 0.35, 0.3, x - 3, 1.7, z, k.one([WOOD, RUST, STONE])); k.box(0.4, 0.8, 0.28, x - 2.7, 1.3, z, WOOD); } }
+    k.fence(11, -20, 11, 20, WHITE); k.fence(11, -20, 28, -20, WHITE); k.fence(11, 20, 28, 20, WHITE); k.fence(28, -20, 28, -14, WHITE); k.fence(28, 14, 28, 20, WHITE); for (let i = 0; i < 4; i++) beast(k, 'horse', 15 + 9 * k.r(), -15 + i * 9 + 4 * k.r(), k.r() * 6); for (const z of [-6, 2, 9]) for (const e of [-1, 1]) k.box(0.2, 1.1, 0.2, 19, 0, z + e * 1.6, RED); for (const z of [-6, 2, 9]) k.box(0.12, 0.12, 3.2, 19, 0.9, z, WHITE);
+  },
+  stand(k) {
+    const x = 13, c = k.one([RED, GREEN, GOLD, TEAL]); k.box(2, 0.9, 5, x, 0, 0, PALE); for (const z of [-2.6, 2.6]) for (const a of [-1, 1.3]) k.box(0.12, 2.5, 0.12, x + a, 0, z, WOOD); for (let i = 0; i < 7; i++) k.box(3, 0.08, 0.78, x + 0.1, 2.5, -2.4 + i * 0.8, i % 2 ? WHITE : c); k.wall(x, -2, x, 2, 1); for (let i = 0; i < 5; i++) for (let j = 0; j < 4; j++) k.put(new THREE.IcosahedronGeometry(0.17, 0).translate(x - 0.6 + j * 0.36, 1.02, -2 + i), [RED, GOLD, GREEN, [0.5, 0.2, 0.03], [0.3, 0.04, 0.2]][i]);
+    k.box(0.1, 1.5, 0.1, x - 5, 0, 7, WOOD); k.box(0.12, 1.1, 1.8, x - 5, 1.4, 7, c); const n = 3 + Math.floor(k.r() * 8); for (let i = 0; i < n; i++) k.put(new THREE.IcosahedronGeometry(0.4, 1).scale(1, 0.75, 1).translate(x + 3 + k.r() * 3, 0.28, -4 + k.r() * 8), [0.55, 0.22, 0.03]); k.car(x + 1, -8, 0.3); if (k.r() < 0.6) k.car(x - 0.6, 8.6, 0.1);
+  },
+  glasshouse(k) { for (let i = 0; i < 3; i++) { const z = -13 + i * 13, x = 32; for (const e of [-1, 1]) k.glass(22, 2.4, x, 1.2, z + e * 4.5, e > 0 ? 0 : PI, 0.62 + 0.3 * k.r()); k.glass(9, 2.4, x - 11, 1.2, z, -PI / 2, 0.7); for (const e of [-1, 1]) k.put(new THREE.PlaneGeometry(22, 5).rotateX(-PI / 2 + e * 0.46).translate(x, 3.5, z + e * 2.24), pane(k.r() < 0.4 ? 0.3 : 0.8)); for (let j = 0; j <= 8; j++) { const a = x - 11 + j * 2.75; for (const e of [-1, 1]) { k.box(0.1, 2.4, 0.1, a, 0, z + e * 4.5, WHITE); k.rod([a, 2.4, z + e * 4.5], [a, 4.65, z], 0.09, WHITE); } } k.block(x, z, 22, 9); } k.box(3, 2.6, 4, 15, 0, 14, CREAM); k.roof(3.6, 1.2, 4.6, 15, 2.6, 14, SLATE); k.solid(15, 14, 2.2); for (let i = 0; i < 24; i++) k.box(1, 0.35, 1, 13 + (i % 4) * 1.3, 0, -14 + Math.floor(i / 4) * 1.4, k.one([RED, GOLD, GREEN, [0.4, 0.1, 0.35]])); },
+  oast(k) { const x = 29, n = 1 + Math.floor(k.r() * 3); k.box(8, 5, 15, x + 3, 0, 0, RUST); k.roof(9, 3.4, 16, x + 3, 5, 0, k.one([SLATE, RED])); k.block(x + 3, 0, 8, 15); for (let i = 0; i < n; i++) { const z = (i - (n - 1) / 2) * 6.4; k.tube(2.8, 2.8, 5.6, x - 4, 0, z, RUST, 14); k.tube(3, 0.7, 5.2, x - 4, 5.6, z, k.one([RED, SLATE]), 14); k.put(new THREE.ConeGeometry(0.85, 1.8, 10, 1).rotateZ(0.5).translate(x - 4.2, 11.2, z), WHITE); k.solid(x - 4, z, 2.9); } for (let i = 0; i < 4; i++) k.glass(1.1, 1.2, x - 1.03, 3.4, -5.5 + i * 3.6, -PI / 2, k.r()); k.car(15, 9, 1.2); k.fence(11, -16, 11, -5); },
+});
+/** Sheep, cow or horse: a few plain shapes, right from twenty metres. */
+export function beast(k, kind, x, z, turn) {
+  const c = kind === 'sheep' ? [0.62, 0.59, 0.50] : k.one(kind === 'cow' ? [[0.30, 0.14, 0.06], [0.55, 0.52, 0.47], [0.05, 0.045, 0.04]] : [[0.22, 0.10, 0.05], [0.08, 0.05, 0.035], [0.42, 0.38, 0.33]]), s = { sheep: 0.62, cow: 1.15, horse: 1.3 }[kind], y0 = k.h ? k.h(x, z) : 0, dark = kind === 'sheep' ? [0.06, 0.05, 0.045] : c, g = (geo, q) => k.put(geo.rotateY(turn).translate(x, y0, z), q), low = k.r() < 0.6;
+  g(new THREE.IcosahedronGeometry(1, 1).scale(0.36 * s, 0.38 * s, 0.82 * s).translate(0, 0.98 * s, 0), c); if (low) { g(new THREE.BoxGeometry(0.2 * s, 0.24 * s, 0.75 * s).rotateX(0.9).translate(0, 0.72 * s, 0.98 * s), dark); g(new THREE.BoxGeometry(0.2 * s, 0.24 * s, 0.44 * s).rotateX(1.2).translate(0, 0.30 * s, 1.22 * s), dark); } else { g(new THREE.BoxGeometry(0.22 * s, 0.66 * s, 0.26 * s).rotateX(0.6).translate(0, 1.38 * s, 0.88 * s), dark); g(new THREE.BoxGeometry(0.2 * s, 0.24 * s, 0.48 * s).translate(0, 1.62 * s, 1.18 * s), dark); }
+  for (const a of [-1, 1]) for (const b of [-0.5, 0.5]) g(new THREE.BoxGeometry(0.11 * s, 0.76 * s, 0.11 * s).translate(a * 0.2 * s, 0.38 * s, b * s), dark);
+}
 export const SITE_KINDS = Object.keys(BUILD);
 
 /** Build one site, a step at a time. `h(x, z)`: the ground there, above the forecourt. */
@@ -151,9 +178,11 @@ export function createLive() {
   const add = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }, uniforms = { uTime: U.uTime, uNight: U.uNight, uNoise: U.uNoise }, V = 'varying vec2 vQ;varying float vP;uniform float uTime;';
   const upright = 'vec3 c=(modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xyz;vec3 to=cameraPosition-c;to.y=0.;to=normalize(to+vec3(1e-4,0.,0.));float k=length(instanceMatrix[1].xyz);vec3 w=c+(vec3(to.z,0.,-to.x)*position.x+vec3(0.,position.y,0.))*k;vP=fract(c.x*.013+c.z*.017);';
   const blades = mergeGeometries([0, 1, 2].map(i => { const g = new THREE.BoxGeometry(1.5, 21, 0.25, 1, 4, 1), a = g.attributes.position; for (let q = 0; q < a.count; q++) { const t = (a.getY(q) + 10.5) / 21; a.setX(q, a.getX(q) * (1 - 0.72 * t) + 0.3 * (1 - t)); } return tint(g.translate(0, 10.8, 0).rotateZ(i * PI * 2 / 3), WHITE); })); blades.computeVertexNormals();
+  const sails = mergeGeometries([0, 1, 2, 3].flatMap(i => [new THREE.BoxGeometry(0.22, 7.6, 0.16).translate(0, 3.8, 0), new THREE.BoxGeometry(1.5, 5.8, 0.07).translate(0.85, 4.5, 0)].map((g, j) => tint(g.rotateZ(i * PI / 2), j ? CREAM : WOOD))));
   const plane = (w, h, y) => new THREE.PlaneGeometry(w, h).translate(0, y, 0);
   const kinds = {
     rotor: { geometry: blades, shadow: true, material: patch(new THREE.MeshLambertMaterial({ vertexColors: true }), 'zd-rotor', { vPars: 'uniform float uTime;', vMain: '{float a=uTime*.9+instanceMatrix[3].z*.7;float c=cos(a),s=sin(a);transformed.xy=vec2(transformed.x*c-transformed.y*s,transformed.x*s+transformed.y*c);}' }) },
+    sails: { geometry: sails, shadow: true, material: patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'zd-sails', { vPars: 'uniform float uTime;', vMain: '{float a=uTime*.55+instanceMatrix[3].z*.7;float c=cos(a),s=sin(a);transformed.xy=vec2(transformed.x*c-transformed.y*s,transformed.x*s+transformed.y*c);}' }) },
     // An old road film: hills, a dashed line, a sun that sets and rises, scratches on the print.
     screen: { geometry: plane(22, 9.6, 0), material: new THREE.ShaderMaterial({ uniforms, vertexShader: `${V}void main(){vQ=uv;vP=0.;gl_Position=projectionMatrix*viewMatrix*modelMatrix*instanceMatrix*vec4(position,1.);}`, fragmentShader: `uniform float uTime,uNight;uniform sampler2D uNoise;varying vec2 vQ;varying float vP;void main(){vec2 p=(vQ-.5)*vec2(2.29,1.);float t=mod(uTime,24.);vec3 c;
       if(t<4.){float r=length(p);float a=fract(atan(p.x,p.y)/6.2832+.5);c=vec3(.62)*(a<fract(t)?.6:1.);c=mix(c,vec3(.05),smoothstep(.012,.006,abs(r-.36))+smoothstep(.012,.006,abs(r-.30))+smoothstep(.006,.002,abs(p.x))+smoothstep(.006,.002,abs(p.y)));}

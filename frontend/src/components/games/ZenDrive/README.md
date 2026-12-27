@@ -253,3 +253,25 @@ and join (left forks), stopping for a gap; after 3 s someone lets them in. When 
 the tunnel with them and becomes the traffic of the new country. `game.nearby` lists every car around the player on either road.
 
 The echo in `audio/audio.js` follows `game.deep` and is only connected near a tunnel, since it costs processor time even in silence.
+
+## The countryside
+
+`sim/fields.js` knows what is where: `plot(s, d)` is the field at a spot (its crop, bounds and borders), `villages` the villages,
+`layout(v)` everything in one of them. `gfx/farmland.js` builds hedges, crops and animals near the road, `gfx/village.js` the
+buildings, and `gfx/world.js` paints the crops onto the ground (`aField`: colour, and in alpha how much of it is field and
+furrow). A new crop goes into `CROPS`, a new building into `BUILD`. Forks are shelved: only `layout: 'forks'` has them.
+
+## Bridges
+
+`sim/bridges.js` holds the six kinds (length, height) and deals them out; a stretch of type `bridge` in the plan has its `kind`.
+`gfx/bridges.js` builds all but the hanging one, which is in `gfx/dress.js`. Steelwork over the road goes into the `open` mesh,
+which throws no shadow. The viaduct's railway lies `TRACK.d` metres beside the road, from tunnel to tunnel. With the dev server,
+`/games/zendrive?bridge=viaduct` starts a drive just before one (or `hanging`, `arch`, `truss`, `causeway`, `covered`).
+
+## Surprises
+
+`sim/moments.js` decides when and where one happens and moves everything in it (`parts`); `gfx/moments.js` draws the parts, and
+`audio/audio.js` (`surprises`, `moment`) makes the sounds. A new one needs an entry in `MOMENTS` (how often, where it fits), a
+builder in `build`, and a shape in `SHAPES` for any new part. The rules at the top of the file are checked by the tests. While
+animals cross, `moments.block()` stops the traffic. With the dev server, `/games/zendrive?surprise=whale` starts a drive where
+that one comes (any key of `MOMENTS`).
