@@ -15,6 +15,7 @@ import { createRain } from './gfx/rain.js';
 import { createTrafficModel } from './gfx/trafficModel.js';
 import { createWeather } from './sim/weather.js';
 import { createTraffic } from './sim/traffic.js';
+import { createTurning } from './sim/turning.js';
 import { loadGarageModel } from './gfx/garageModel.js';
 import { createRecorder, runTest } from './perf.js';
 import { loadBikeModel } from './gfx/bikeModel.js';
@@ -62,8 +63,8 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
   if (disposed) return null;
 
   const atmosphere = createAtmosphere(renderer), post = createPost(renderer), materials = createGroundMaterials(assets); scene.add(atmosphere.dome); cleanup.push(() => atmosphere.dispose(), () => post.dispose(), () => materials.dispose());
-  const probe = {}, rain = createRain(), weather = createWeather({ mode: settings.weather, seed: settings.seed }), contact = (m, spec) => { const hit = game.testing ? 0 : traffic?.collide(m, spec.halfWidth, spec.reach, spec.mass) ?? 0; contact.side = traffic?.hitSide ?? 1; return hit; }; scene.add(rain.mesh); cleanup.push(() => rain.dispose());
-  let traffic = null, trafficModel = null, overlooks = null, overlookModel = null; let obstacles = [], sinking = 0, blinking = null, road, terrain, vegetation, world, landmarks, places, fireworks, car;
+  const probe = {}, rain = createRain(), weather = createWeather({ mode: settings.weather, seed: settings.seed }), contact = (m, spec) => { if (game.testing) return 0; let hit = 0; contact.side = 1; for (const t of [passage?.shaft ? null : traffic, turning]) { const h = t?.collide(m, spec.halfWidth, spec.reach, spec.mass) ?? 0; if (h > hit) { hit = h; contact.side = t.hitSide; } } return hit; }; scene.add(rain.mesh); cleanup.push(() => rain.dispose());
+  let traffic = null, turning = null, trafficModel = null, overlooks = null, overlookModel = null; let obstacles = [], sinking = 0, blinking = null, road, terrain, vegetation, world, landmarks, places, fireworks, car;
   // The garage: the Halcyon is always here, everything else loads on first visit.
   const garage = new Map([['halcyon', Promise.resolve(oneShadow(createCarModel(assets)))]]), fetchModel = id => { if (!garage.has(id)) garage.set(id, (VEHICLES[id].bike ? loadBikeModel : loadGarageModel)(id, VEHICLES[id]).then(oneShadow).catch(e => { garage.delete(id); throw e; })); return garage.get(id); }; cleanup.push(() => garage.forEach(p => p.then(m => m.dispose(), () => {})));
   let vehicle = settings.vehicle, model = await fetchModel(vehicle).catch(() => { vehicle = 'halcyon'; return fetchModel(vehicle); }), leaving = null, arriving = 1, swap = 0; scene.add(model.root); model.setPaint(settings.paint, true); if (disposed) return null;
@@ -100,14 +101,14 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
   // steady picture allows: there is little to draw in there.
   let husk = null, passage = null; const PATIENCE = 90; // seconds in a tunnel before something must be wrong
   const newPassage = () => createPassage({
-    leave(shaft) { fairJob = null; tube.shaft(shaft); scene.remove(...drawn(current())); if (overlookModel) overlookModel.group.visible = false; traffic.clear(); husk = current(); game.path = shaft.road; emit('tunnel', true); },
+    leave(shaft) { fairJob = null; tube.shaft(shaft); scene.remove(...drawn(current())); if (overlookModel) overlookModel.group.visible = false; traffic.clear(); turning?.use(shaft.road); husk = current(); game.path = shaft.road; emit('tunnel', true); },
     loader(turns, want) {
       const { fork } = passage.shaft, exit = { s: fork.s + (want > 0 ? FORK.exit : FORK.portal), through: want > 0 }, steps = (function* () { const old = husk; if (old && !old.gone) { yield* old.world.clear(); old.vegetation.clear(); old.gone = true; yield; } return yield* raise(road.options.seed, road.options.curves, road.options.layout, turns, exit); })(); let made = null, done = false, steps_ = 0;
       return { get stage() { return made; }, ready: () => done && !rig.lookBack, work(until) { while (!done && performance.now() < until) { const at = steps.next(); steps_++; if (at.value === NEXT) break; made = at.value ?? made; done = at.done; } game.loading = { steps: steps_, done }; }, cancel() { if (made) { if (made.cellar) { scene.remove(made.cellar); made.cellar.traverse(o => o.geometry?.dispose()); } raze(made); } made = null; } };
     },
     arrive(made, dz, shaft) {
       origin.z += dz; origin.phase = ((origin.phase + dz) % ORIGIN_STEP + ORIGIN_STEP) % ORIGIN_STEP; const back = passage.want < 0; settleIn(made); made.world.settle(); vegetation.rebase(); landmarks.rebase(); places.rebase(); if (overlookModel) overlookModel.group.visible = true;
-      const way = back ? terrain.spur(shaft.fork.s + 10).road : road; if (back) tube.entry(way, shaft.fork); else tube.exit(way, shaft.fork, -dz); game.last = overlooks.passed(shaft.fork.s + (back ? 0 : FORK.exit)); game.path = null; game.seen = { time: passage.time, dz }; const old = husk; husk = null; setTimeout(() => { if (!disposed && old) raze(old); }, 1500); emit('tunnel', false);
+      const way = back ? terrain.spur(shaft.fork.s + 10).road : road; if (back) tube.entry(way, shaft.fork); else tube.exit(way, shaft.fork, -dz); game.last = overlooks.passed(shaft.fork.s + (back ? 0 : FORK.exit)); game.path = null; turning?.use(way, dz); if (!back && turning) { traffic = game.traffic = turning; turning.quiet = false; turning.share = 1; turning.from = shaft.fork.s + FORK.straight; turning = null; } game.seen = { time: passage.time, dz }; const old = husk; husk = null; setTimeout(() => { if (!disposed && old) raze(old); }, 1500); emit('tunnel', false);
     },
   });
   /** The road the car is on: the main one, the one that parts from it, or the shaft. */
@@ -117,7 +118,7 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
   function depthIn(near = -2, far = 26) { const q = car.surface; if (passage?.shaft) return 1; if (!q.tunnel) return 0; const k = road.tunnel(q.s) ?? terrain.spur(q.s)?.fork; return k ? smoothstep(near, far, Math.min(q.s - k.s - FORK.portal, FORK.exit - q.s + k.s)) : 0; }
 
   function buildWorld(seed, curves, layout, turns = []) {
-    fairJob = null; if (passage?.shaft) { passage.job?.cancel?.(); if (overlookModel) overlookModel.group.visible = true; } if (husk) { raze(husk); husk = null; } else if (world) raze(current()); tube.clear(); origin.phase = 0; game.path = null; passage = game.passage = newPassage();
+    fairJob = null; if (passage?.shaft) { passage.job?.cancel?.(); if (overlookModel) overlookModel.group.visible = true; } if (husk) { raze(husk); husk = null; } else if (world) raze(current()); tube.clear(); turning = null; origin.phase = 0; game.path = null; passage = game.passage = newPassage();
     const steps = raise(seed, curves, layout, turns); let at = steps.next(); while (!at.done) at = steps.next(); settleIn(at.value);
     const distance = car?.motion.distance ?? 0; car = createCar({ road, terrain, hasRail: terrain.hasRail, solids: () => obstacles, contact, vehicle }); car.motion.distance = distance; car.transmission = settings.transmission; game.car = car;
   }
@@ -159,7 +160,7 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
     const driving = game.state === 'drive', live = game.state !== 'pause' && game.state !== 'photo', controls = driving ? input.state : idleInput;
     if (live && game.timeFlow > 0 && driving) { game.hour = (game.hour + dt * game.timeFlow / 60) % 24; }
     // Weather first: light, road and tyres all follow it.
-    if (live) weather.update(dt); car.wetness = weather.wet; U.uWet.value = weather.wet; U.uRain.value = weather.rain; U.uGust.value = weather.wind; U.uFlash.value = weather.flash * (settings.cameraMotion < 0.3 ? 0.35 : 1); U.uBolt.value.set(weather.boltAt, weather.boltSeed); scene.environmentIntensity = 1 + U.uFlash.value * lerp(0.6, 2.4, U.uNight.value); if (weather.thunder && live) emit('thunder', weather.thunder);
+    if (live) weather.update(dt); car.wetness = weather.wet * (1 - (game.deep ?? 0)); U.uWet.value = weather.wet; U.uRain.value = weather.rain; U.uGust.value = weather.wind; U.uFlash.value = weather.flash * (settings.cameraMotion < 0.3 ? 0.35 : 1); U.uBolt.value.set(weather.boltAt, weather.boltSeed); scene.environmentIntensity = 1 + U.uFlash.value * lerp(0.6, 2.4, U.uNight.value); if (weather.thunder && live) emit('thunder', weather.thunder);
     if (live) {
       let c = game.autopilot ? game.autopilot() : controls;
       if (driving && game.cruise) { if (c.brake > 0.05 || c.handbrake) { game.cruise = 0; emit('cruise', 0); } else if (c.throttle < 0.05) c = { ...c, throttle: clamp((game.cruise - car.motion.speed) * 0.6 + 0.22, 0, 1) }; }
@@ -172,7 +173,13 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
       if (car.pose.y < -0.5 && !sinking) { sinking = 0.001; emit('splash'); }
       if (sinking) { sinking += dt; post.fade = sinking < 0.55 ? 1 - sinking / 0.55 : Math.min(1, (sinking - 0.55) / 0.7); if (sinking >= 0.55 && car.pose.y < 0) game.resetCar(); if (sinking > 1.25) { sinking = 0; post.fade = 1; } }
       if (driving) { const d = car.motion.distance - before; game.stats.trip += d; game.stats.time += dt; game.stats.top = Math.max(game.stats.top, car.motion.speed); }
-      if (!passage.shaft && !(road.tunnel(car.surface.s ?? 0)) && (!game.still || !traffic.cars.length)) { const on = car.surface, q = on.side ? road.project(car.motion.x, car.motion.z, {}) : on, sh = Math.sin(q.heading), ch = Math.cos(q.heading); traffic.update(dt, { s: q.s, lateral: q.lateral, v: car.motion.vx * sh + car.motion.vz * ch }, U.uNight.value, weather.wet); if (traffic.honk) emit('honk', traffic.honk); if (traffic.nearMiss && driving) { emit('near', traffic.nearMiss); input.rumble(0.12, 120, 0.4); } }
+      if (!game.still || !traffic.cars.length) {
+        const on = car.surface, dusk = Math.max(U.uNight.value, game.deep ?? 0), along = q => car.motion.vx * Math.sin(q.heading) + car.motion.vz * Math.cos(q.heading), k = passage.shaft ? null : road.regions.forkNear(on.s ?? 0), beside = k && !k.taken && Math.abs(on.s - k.s) < 1100, shaftOn = !!passage.shaft;
+        if (beside && turning?.fork !== k) turning = createTurning({ fork: k, road: terrain.spur(k.s + 10).road, seed: road.seed, level: settings.traffic }); else if (!beside && !shaftOn) { turning = null; traffic.merging = null; }
+        const main = on.side ? road.project(car.motion.x, car.motion.z, {}) : on, side = on.side || shaftOn;
+        if (!shaftOn) traffic.update(dt, { s: main.s, lateral: main.lateral, v: along(main) }, dusk, weather.wet); if (turning) { turning.level = settings.traffic; turning.turn(dt, shaftOn ? null : traffic, { s: on.s, lateral: on.lateral, v: along(on) }, !side, dusk, weather.wet); }
+        game.nearby = turning && !shaftOn ? [...traffic.cars, ...turning.cars] : (turning ?? traffic).cars; for (const t of [shaftOn ? null : traffic, turning]) { if (!t) continue; if (t.honk) emit('honk', t.honk); if (t.nearMiss && driving) { emit('near', t.nearMiss); input.rumble(0.12, 120, 0.4); } }
+      }
       if (driving && !game.testing && !passage.shaft && !car.surface.tunnel) { const n = overlooks.passed(car.surface.s ?? 0); if (n !== game.last) { const past = Math.max(n, game.last); mark(past); game.last = n; } }
       if (car.landing > 0.9) { input.rumble(clamp(car.landing / 6, 0.2, 0.9), 150); emit('landing', car.landing); }
       if (car.impact > 0.6) { rig.shake = Math.min(1, rig.shake + car.impact * 0.09); input.rumble(clamp(car.impact / 9, 0.2, 1), 180); emit('impact', car.impact); }
@@ -214,7 +221,7 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
     rig.update(dt, car, view);
     // No view through a tunnel's walls: whatever shot it is, the camera stays inside with the car.
     if (deep > 0 && rig.mode !== 'cockpit' && rig.mode !== 'bonnet') { const c = camera.position, on = pathNow(), s = on.sAtZ(c.z + origin.z), k = passage.shaft?.fork ?? road.tunnel(car.surface.s) ?? terrain.spur(car.surface.s)?.fork; if (away || (k && s > k.s + FORK.portal + 0.5 && s < k.s + FORK.exit - 0.5)) { const f = on.at(s, probe), lat = clamp((f.x - c.x - origin.x) * Math.cos(f.heading), 0.7 - SHAFT.half, SHAFT.half - 0.7), top = f.y + lerp(4.7, 3.5, Math.abs(lat) / SHAFT.half); const x = f.x - Math.cos(f.heading) * lat - origin.x; if (Math.abs(x - c.x) > 1e-4 || c.y > top || c.y < f.y + 0.3) { c.x = x; c.y = clamp(c.y, f.y + 0.3, top); camera.updateMatrixWorld(); } } }
-    if (rebased) { post.cut(); rain.cut(); rebased = false; } rain.update(dt, camera, weather.rain * (1 - smoothstep(0, 0.4, deep)), weather.wind, rig.mode === 'cockpit' ? Math.max(2.1, car.spec.length * 0.42) : 0.8); trafficModel?.update(traffic.cars, camera, Math.max(dark, weather.rain > 0.12 || weather.fog > 7 ? 0.75 : 0), U, U.uTime.value, shadowCam);
+    if (rebased) { post.cut(); rain.cut(); rebased = false; } rain.update(dt, camera, weather.rain * (1 - smoothstep(0, 0.4, deep)), weather.wind, rig.mode === 'cockpit' ? Math.max(2.1, car.spec.length * 0.42) : 0.8); trafficModel?.update(game.nearby ?? traffic.cars, camera, Math.max(dark, deep, weather.rain > 0.12 || weather.fog > 7 ? 0.75 : 0), U, U.uTime.value, shadowCam);
     { const glass = rig.mode === 'cockpit' || rig.mode === 'bonnet' ? 1 : game.state === 'photo' ? 0 : 0.42; post.drops = rig.mode === 'viewer' ? 0 : damp(post.drops, smoothstep(0.05, 0.9, weather.rain) * glass, 1.4, dt); post.slide = damp(post.slide, -smoothstep(8, 40, m.speed) * 1.6 + 0.10, 2, dt); post.fog = rig.mode === 'viewer' ? Math.min(weather.fog, 1 + (weather.fog - 1) * 0.12) : weather.fog; post.fog = lerp(post.fog, 0, deep); post.inside = rig.mode === 'cockpit' || rig.mode === 'bonnet'; post.floor = post.floor ? damp(post.floor, view.y, 1.2, dt) : view.y; }
     // Key light: a single crisp shadow map centred ahead of the camera.
     camera.getWorldDirection(forward); const reach = driving ? quality.reach : 30, ahead = driving ? quality.reach * 0.62 : 6; snap.set(camera.position.x + forward.x * ahead, view.y, camera.position.z + forward.z * ahead); const texel = reach * 2 / quality.shadow; key.position.copy(U.uKeyDir.value).multiplyScalar(200).add(snap); key.target.position.copy(snap); key.updateMatrixWorld(); key.target.updateMatrixWorld();
@@ -263,8 +270,8 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
     /** Change car at the overlook. Resolves when the new one is rolling in. */
     async setVehicle(id) { const ticket = ++swap; if (id === vehicle || !VEHICLES[id]) return true; let next; try { next = await fetchModel(id); if (disposed || ticket !== swap || (game.state !== 'menu' && !game.testing)) return false; next.setPaint(settings.paint, true); scene.add(next.root); await renderer.compileAsync?.(next.root, camera, scene); if (disposed || ticket !== swap || (game.state !== 'menu' && !game.testing)) { if (next !== model) scene.remove(next.root); return false; } } catch (e) { console.warn('That car could not be loaded', e); return false; } if (leaving) scene.remove(leaving.model.root); leaving = { model, t: 0 }; model = next; arriving = 0; vehicle = settings.vehicle = id; car.setVehicle(id); emit('vehicle', id); return true; },
     toggleCruise() { game.cruise = game.cruise ? 0 : car.motion.speed > 5 ? car.motion.speed : 0; emit('cruise', game.cruise); },
-    setWeather(mode, now) { settings.weather = mode; weather.set(mode, now); }, setTraffic(level) { settings.traffic = level; traffic.level = level; },
-    resetCar() { effects.clear(); const s = car.surface.s; if (!passage.shaft) traffic.makeRoom(s); car.place(s, 1.95, 0, pathNow()); rig.reset(car.motion.yaw); post.cut(); emit('reset'); },
+    setWeather(mode, now) { settings.weather = mode; weather.set(mode, now); }, setTraffic(level) { settings.traffic = level; traffic.level = level; if (turning) turning.level = level; },
+    resetCar() { effects.clear(); const s = car.surface.s; (car.surface.side || passage.shaft ? turning : traffic)?.makeRoom(s); car.place(s, 1.95, 0, pathNow()); rig.reset(car.motion.yaw); post.cut(); emit('reset'); },
     /** Pull up at an overlook in the middle of a drive: the main menu, right there, with the trip still running. */
     /** The same world with other turns taken. */
     toTurns(turns, s) { const o = road.options; buildWorld(o.seed, o.curves, o.layout, turns); if (s !== undefined) game.goTo(s); },
@@ -275,7 +282,7 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
     /** From nothing: a new trip, at the hour the menu shows. In the middle of an old one that means another world, from the seed in the settings. */
     begin() { if (!game.midway) { game.setState('drive'); return true; } return blink(() => { const now = game.hour; traffic.clear(); game.rebuild(settings.seed, settings.curves); game.setHour(now); game.setState('drive'); }); },
     home() { traffic.clear(); parkAt(START_S); while (world.update(car.motion.z, { ...span(), budget: 4 })); vegetation.rebase(); game.stats = { trip: 0, top: 0, time: 0 }; mark(0); game.setHour(settings.hour); post.cut(); game.setState('menu'); },
-    goTo(s, lateral = 1.95) { if (passage.shaft) game.toTurns(road.options.turns); tube.clear(); nextFair(s, true); if (game.testing) traffic.restart(); else traffic.clear(); rain.cut(); car.place(s, lateral); rig.reset(car.motion.yaw); world.rebase(car.motion.x, car.motion.z); vegetation.rebase(); landmarks.rebase(); places.rebase(); while (world.update(car.motion.z, { ...span(), budget: 4 })); vegetation.update(car.motion.x, car.motion.z, 0, 1, true); post.cut(); },
+    goTo(s, lateral = 1.95) { if (passage.shaft) game.toTurns(road.options.turns); tube.clear(); turning = null; traffic.merging = null; nextFair(s, true); if (game.testing) traffic.restart(); else traffic.clear(); rain.cut(); car.place(s, lateral); rig.reset(car.motion.yaw); world.rebase(car.motion.x, car.motion.z); vegetation.rebase(); landmarks.rebase(); places.rebase(); while (world.update(car.motion.z, { ...span(), budget: 4 })); vegetation.update(car.motion.x, car.motion.z, 0, 1, true); post.cut(); },
     applySettings() { overlookModel?.setUnits(settings.units === 'mph'); Object.assign(quality, tier(settings.quality)); if (LITE.on !== quality.lite) { LITE.on = quality.lite; scene.traverse(o => { for (const m of [o.material].flat()) if (m) m.needsUpdate = true; }); } governor.reset(); rig.motionScale = settings.cameraMotion; car.transmission = settings.transmission; key.shadow.mapSize.set(quality.shadow, quality.shadow); key.shadow.map?.dispose(); key.shadow.map = null; vegetation.setQuality(quality); trafficShadows(); game.dynamicScale = 1; game.timeFlow = settings.timeFlow; resize(); },
     rebuild(seed, curves, layout, turns) { buildWorld(seed, curves, layout, turns); parkAt(START_S); if (!game.testing) { game.midway = false; game.stats = { trip: 0, top: 0, time: 0 }; mark(0); } // another road, another trip
       world.rebase(car.motion.x, car.motion.z); while (world.update(car.motion.z, { ...span(), budget: 4 })); vegetation.rebase(); landmarks.rebase(); places.rebase(); post.cut(); },

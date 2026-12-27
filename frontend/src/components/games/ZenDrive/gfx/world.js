@@ -9,6 +9,7 @@ import { FORK } from '../sim/regions.js';
 import { createDressMaterial, createPool, dress } from './dress.js';
 import { createLive, tint } from './sites.js';
 import { portalFace } from './tube.js';
+import { gantry, roadsideSign } from './signs.js';
 import { RAIL_OFFSET } from '../sim/car.js';
 
 export const CHUNK = 64;
@@ -124,10 +125,10 @@ export function createWorld({ road, terrain, materials, seed, vegetation, first 
   function buildFork(s0, s1, ox, oz) {
     const out = [], set = (list, x, y, z, turn) => list.forEach(g => out.push(g.rotateY(turn).translate(x - ox, y, z - oz))), box = (w, h, d, x, y, z, c) => tint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c);
     for (const p of terrain.portals(s0, s1)) { const at = p.road.at(p.s, {}); set(portalFace(tint), at.x, at.y, at.z, at.heading + (p.way > 0 ? 0 : Math.PI)); }
-    const k = road.regions.forkNear(s0); if (!k || k.taken) return out; const INK = [0.03, 0.03, 0.03], BOARD = [0.60, 0.42, 0.05], PALE = [0.72, 0.72, 0.68], POST = [0.30, 0.31, 0.32];
-    const arrow = (x, y, lean) => { const g = []; g.push(box(0.26, 1.15, 0.05, 0, -0.1, 0, INK)); for (const e of [-1, 1]) g.push(tint(new THREE.BoxGeometry(0.24, 0.85, 0.05).rotateZ(e * 0.72).translate(e * 0.24, 0.42, 0), INK)); return g.map(q => q.rotateZ(lean).translate(x, y, -0.09)); }, arch = (x, y) => [tint(new THREE.TorusGeometry(0.42, 0.13, 4, 12, Math.PI).translate(x, y, -0.09), INK), box(0.13, 0.5, 0.05, x - 0.42, y - 0.24, -0.09, INK), box(0.13, 0.5, 0.05, x + 0.42, y - 0.24, -0.09, INK)];
-    for (const d of [-300, -90]) { const s = k.s + d; if (s < s0 || s >= s1) continue; const f1 = road.at(s, {}), lat = HALF_WIDTH + 3.4, x = f1.x - Math.cos(f1.heading) * lat, z = f1.z + Math.sin(f1.heading) * lat, y = terrain.height(x, z), t = k.side; // seen from the road, +x of the board is to the left
-      set([box(5, 2.5, 0.1, 0, 3.4, 0, BOARD), box(5.2, 2.7, 0.06, 0, 3.4, 0.06, PALE), box(0.05, 2.1, 0.12, 0, 3.4, 0, INK), box(0.16, 5, 0.16, -1.9, 1.6, 0.14, POST), box(0.16, 5, 0.16, 1.9, 1.6, 0.14, POST), ...arrow(-t * 1.25, 3.4, 0), ...arrow(t * 0.75, 3.35, -t * 0.6), ...arch(t * 1.85, 3.45)], x, y, z, f1.heading); }
+    const k = road.regions.forkNear(s0); if (!k || k.taken) return out; const INK = [0.03, 0.03, 0.03], BOARD = [0.60, 0.42, 0.05], POST = [0.30, 0.31, 0.32];
+    // What the main road comes to next is still this country; behind the tunnel it is whatever that road's own plan says.
+    const ways = () => [{ country: road.regions.name(k.s + 1300), side: 0, through: false }, { country: terrain.spur(k.s + 10).road.regions.name(k.s + FORK.exit + 420), side: -k.side, through: true }];
+    for (const d of [-420, -100]) { const s = k.s + d; if (s < s0 || s >= s1) continue; const f1 = road.at(s, {}), over = d > -200, lat = over ? 0 : HALF_WIDTH + 4.6, x = f1.x - Math.cos(f1.heading) * lat, z = f1.z + Math.sin(f1.heading) * lat; set(over ? gantry(ways(), HALF_WIDTH) : roadsideSign(ways()), x, over ? f1.y : terrain.height(x, z), z, f1.heading); if (over) for (const e of [-1, 1]) solids.get(Math.floor(z / CHUNK))?.push({ x: x + Math.cos(f1.heading) * e * (HALF_WIDTH + 2.4), z: z - Math.sin(f1.heading) * e * (HALF_WIDTH + 2.4), r: 0.3 }); }
     { const p = terrain.spur(k.s + 60), s = k.s + 142; if (p && s >= s0 && s < s1) { const a = road.at(s, {}), b = p.road.at(p.road.sAtZ(a.z), {}), x = (a.x + b.x) / 2, z = a.z, y = terrain.height(x, z); set([box(2.2, 1.6, 0.1, 0, 1.7, 0, BOARD), box(0.14, 2, 0.14, -0.8, 0.4, 0.12, POST), box(0.14, 2, 0.14, 0.8, 0.4, 0.12, POST), ...[-1, 1].flatMap(e => [tint(new THREE.BoxGeometry(0.2, 0.9, 0.05).rotateZ(e * 0.8).translate(e * 0.55, 1.95, -0.09), INK), tint(new THREE.BoxGeometry(0.2, 0.9, 0.05).rotateZ(-e * 0.8).translate(e * 0.55, 1.45, -0.09), INK)])], x, y, z, a.heading); } }
     return out;
   }

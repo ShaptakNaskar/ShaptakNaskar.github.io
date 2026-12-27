@@ -59,6 +59,12 @@ overlook we passed".
   0 failures. 68 trips with a slow loader: the picture changes no more at the exchange than between ordinary frames. 4,569
   worlds after a turn: none hangs. Still plain: sign, no tunnel sound, no traffic on the side road, forks only on cliffs.
   Friends' blind test still to do. Tools: workshop `forkbot.mjs`, `swaps.mjs`, `tripcost.mjs`, `turnhang.mjs`.
+- STEP 3b (done and live 2026-12-27; the player: "its perfect"): the tunnel answers the car (echo, a low hum,
+  sea, birds and rain fall away); picture signs, no words: two boards 420 m before the split and a gantry 100 m before it,
+  one picture per landscape, lit at night; traffic turns off into the tunnel, comes out of it, waits for a gap and is let in,
+  and goes through the endless part with the player. Also fixed: ordinary cars could drive through each other when one
+  arrived fast behind a slow one. A left fork crosses the oncoming lane, so look before you turn: the robot, which does not,
+  was hit once. Not checked by ear, nor on a phone. Tools: workshop `merge.mjs`, `trip4.mjs`, `signs.mjs`, `echo.mjs`.
 - STEP 3. Forks, grey boxes first. A picture sign shows left and right: one side a new biome, the other stays. Random sides,
   irregular distances. Sign readable 4 s ahead at 230 km/h. Doing nothing or cruise stays safely on the staying road.
   Traffic copes. Say first how two roads exist at once (today: one road, sea always on one side) and what it costs; if a true

@@ -29,7 +29,7 @@ export function createVegetation({ road, terrain, assets, seed }) {
   function plant(ci) {
     const r = mulberry32(ci * 104729 + seed), z0 = ci * CHUNK, out = [], here0 = regionsAt(road.sAtZ(z0 + CHUNK / 2), {});
     const put = (x, z, sp, scale, lean = 0) => {
-      const h = terrain.height(x, z, info), a = Math.min(Math.abs(info.lateral), info.spur ?? 99); if (h < 4 || (info.lateral > 0 && info.lateral < 26 && road.regions.inFork(info.s, 640, 70)) || terrain.pier.reserved(x, z) || terrain.sites.reserved(info.s, x, z) || (here0.town > 0.3 && a < 72 && info.lateral < 0) || a < HALF_WIDTH + (sp === 3 ? 2.2 : 5) || (info.pull > 0 && info.lateral > 0 && info.lateral < 70)) return; // nothing grows between a viewer and the sea
+      const h = terrain.height(x, z, info), a = Math.min(Math.abs(info.lateral), info.spur ?? 99); if (h < 4 || (info.lateral > 0 && info.lateral < 26 && road.regions.inFork(info.s, 770, 70)) || terrain.pier.reserved(x, z) || terrain.sites.reserved(info.s, x, z) || (here0.town > 0.3 && a < 72 && info.lateral < 0) || a < HALF_WIDTH + (sp === 3 ? 2.2 : 5) || (info.pull > 0 && info.lateral > 0 && info.lateral < 70)) return; // nothing grows between a viewer and the sea
      
       if (info.lateral < 0 && a > HALF_WIDTH + 5.7 && a < HALF_WIDTH + 8.7 && sp !== 3) return; // under the wires
       const sx = (terrain.height(x + 2, z) - h) / 2, sz = (terrain.height(x, z + 2) - h) / 2, slope = Math.hypot(sx, sz); if (slope > (sp === 3 ? 1 : 0.72)) return;

@@ -600,3 +600,26 @@ test('a drive through the tunnel: any loading time, stopping, and changing one\'
     assert.ok(out, `${name}: never came out`); assert.equal(stage.road.options.turns[k.n], plan === 'back' ? 0 : 1, name); const at = c.surface.s - k.s; assert.ok(plan === 'back' ? Math.abs(at - FORK.portal) < 12 : Math.abs(at - FORK.exit) < 12, `${name}: came out at ${at}`); if (plan === 'dither') assert.ok(loads > 3);
   }
 });
+
+test('cars leave and join at a fork without touching, jumping, or vanishing in sight', async () => {
+  const { createTurning } = await import('./ZenDrive/sim/turning.js'), { createTraffic } = await import('./ZenDrive/sim/traffic.js'); let joined = 0, left = 0;
+  for (const seed of [2, 5, 9, 17, 41, 54, 93, 97]) {
+    const A = createRoad({ seed }), R = createRoad({ seed, turns: [1] }); A.at(14000, {}); const k = A.regions.forks[0], main = createTraffic({ road: A, seed, level: 'busy' }), side = createTurning({ fork: k, road: R, seed, level: 'busy' }), v = [0, 6, 14][seed % 3]; let s = k.s - 420, last = new Map();
+    for (let i = 0; i < 60 * 50; i++) {
+      s = Math.min(s + v / 60, k.s + 300); main.update(1 / 60, { s, lateral: v ? 1.95 : 9, v }, 0, 0); const a = new Set(main.cars), b = new Set(side.cars); side.turn(1 / 60, main, { s, lateral: 60, v }, true, 0, 0); joined += main.cars.filter(c => b.has(c)).length; left += side.cars.filter(c => a.has(c)).length;
+      const all = [...main.cars, ...side.cars], now = new Map(all.map(c => [c.id, [c.x, c.z, c.s, c.v]])); assert.equal(now.size, all.length, 'two cars share a number');
+      for (const [id, o] of last) { const n = now.get(id); if (n) assert.ok(Math.hypot(n[0] - o[0], n[1] - o[1]) < n[3] / 60 + 0.4, `world ${seed}: car jumped`); else assert.ok(Math.abs(o[2] - s) > 250 || o[2] > k.s + 430, `world ${seed}: car vanished ${Math.round(o[2] - k.s)} m from the split`); } last = now;
+      if (i % 4 === 0) for (let x = 0; x < all.length; x++) for (let y = x + 1; y < all.length; y++) { const p = all[x], q = all[y], dx = q.x - p.x, dz = q.z - p.z; if (Math.abs(dx) + Math.abs(dz) > 7) continue; const along = Math.abs(dx * Math.sin(p.yaw) + dz * Math.cos(p.yaw)), across = Math.abs(dx * Math.cos(p.yaw) - dz * Math.sin(p.yaw)); assert.ok(along > (p.length + q.length) / 2 - 0.3 || across > p.half + q.half - 0.15, `world ${seed}: cars overlap ${Math.round(p.s - k.s)} m from the split`); }
+    }
+  }
+  assert.ok(joined > 3, `only ${joined} joined`); assert.ok(left > 0, `only ${left} turned off`);
+});
+
+test('fork signs show both ways, each on its own side, for every country', async () => {
+  const { gantry, roadsideSign } = await import('./ZenDrive/gfx/signs.js');
+  for (const country of ['cliffs', 'forest', 'town', 'bridge', 'pass']) for (const side of [-1, 1]) for (const make of [roadsideSign, w => gantry(w, 4.7)]) {
+    const list = make([{ country: 'cliffs', side: 0, through: false }, { country, side, through: true }]); assert.ok(list.length > 20);
+    for (const g of list) for (const n of ['position', 'color']) assert.ok(g.attributes[n].array.every(Number.isFinite), `${country}: broken ${n}`);
+  }
+  for (let seed = 1; seed < 40; seed++) { const road = createRoad({ seed }); road.at(14000, {}); const k = road.regions.forks[0], beyond = createRoad({ seed, turns: [1] }); beyond.at(16000, {}); assert.ok(['cliffs', 'forest', 'town', 'bridge', 'pass'].includes(beyond.regions.name(k.s + 1430)), beyond.regions.name(k.s + 1430)); }
+});

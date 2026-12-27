@@ -32,7 +32,7 @@ export function createHudModel() {
     if (Math.hypot(m.x - trackX, m.z - trackZ) > 1.1) { const jump = Math.hypot(m.x - trackX, m.z - trackZ) > 12; trackX = m.x; trackZ = m.z; if (jump) h.tracks.length = 0; h.tracks.unshift({ x: m.x, z: m.z, yaw: m.yaw, on: m.drift || Math.abs(m.slip) > 0.2 ? 1 : s.offroad ? 0.5 : 0, u: 0, v: 0, turn: 0 }); if (h.tracks.length > 26) h.tracks.pop(); }
     const px = m.x - ox, pz = m.z - oz, cu = -(px * c - pz * n), cv = px * n + pz * c; for (const t of h.tracks) { const dx = t.x - ox, dz = t.z - oz; t.u = -(dx * c - dz * n) - cu; t.v = dx * n + dz * c - cv; t.turn = wrap(t.yaw - frame.heading); }
     h.lateral = damp(h.lateral, clamp(s.lateral ?? 0, -14, 14), 14, dt);
-    h.brush = Math.max(0, h.brush - dt / 0.8); h.others.length = 0; for (const c of game.traffic?.cars ?? []) { const z = c.s - at; if (z > -16 && z < REACH * 0.8) h.others.push({ z, d: c.d, dir: c.dir, half: c.half, length: c.length, braking: c.braking }); }
+    h.brush = Math.max(0, h.brush - dt / 0.8); h.others.length = 0; for (const c of game.nearby ?? game.traffic?.cars ?? []) { const z = c.s - at; if (z > -16 && z < REACH * 0.8) h.others.push({ z, d: c.d, dir: c.dir, half: c.half, length: c.length, braking: c.braking }); }
     const nx = game.overlooks?.next(at); if (nx) { h.overlook = nx.distance; h.overlookN = nx.n; } h.trip = game.stats.trip;
     const done = Math.floor(game.stats.trip / (mph ? 1609.34 : 1000) / 5) * 5; if (done > km) { h.milestone = done; h.milestoneAge = 0; } km = done; h.milestoneAge += dt; first = false;
     return h;

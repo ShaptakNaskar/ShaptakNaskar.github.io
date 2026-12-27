@@ -243,3 +243,13 @@ built, so turning round works too. If loading fails or takes 90 s, the car comes
 
 Two traps: whatever stands on the hill is no obstacle under it, and nothing may search the road for a position that is not
 a number.
+
+`gfx/signs.js` draws the signs from flat shapes: a picture of the landscape each way leads to, found by asking the road plan
+behind the tunnel. Adding a landscape means adding a picture to `PICTURE`. Adding 4 to a vertex colour's red makes a sign face,
+which its own lamps light after dark (`gfx/dress.js`).
+
+`sim/turning.js` is the traffic of the side road. While the player is on the main road, cars leave it (right forks) or come out
+and join (left forks), stopping for a gap; after 3 s someone lets them in. When the player turns off, this traffic goes through
+the tunnel with them and becomes the traffic of the new country. `game.nearby` lists every car around the player on either road.
+
+The echo in `audio/audio.js` follows `game.deep` and is only connected near a tunnel, since it costs processor time even in silence.

@@ -13,10 +13,11 @@ const WALLS = [[0.62, 0.58, 0.48], [0.60, 0.42, 0.36], [0.34, 0.47, 0.52], [0.60
 const PANE = v => [0.5, v, 2]; // blue above 1.5 marks a window; green says when its light is on
 const TOWER = 0.23, SAG = 34, TOP = 43;
 
+/** Vertex colours carry two flags: blue above 1.5 is glass, and 4 added to red is a sign face, lit by its own lamps after dark. */
 export function createDressMaterial() {
-  return patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }), 'zd-dress', { vPars: V_WORLD, vPost: V_WORLD_POST, fPars: `${HEADLIGHTS} float gPane;`,
-    replace: [['#include <color_fragment>', 'vec3 vc=vColor.rgb;gPane=step(1.5,vc.b);float wear=texture2D(uNoise,vWp.xz/9.+vWp.y*.11).r;diffuseColor.rgb*=mix(vc*(.82+.34*wear),vec3(.020,.026,.034),gPane);']],
-    fRough: 'roughnessFactor=mix(mix(roughnessFactor,.35,uWet*.7),.08,gPane);', fEmissive: 'totalEmissiveRadiance+=gPane*step(vColor.g,.62)*vec3(1.,.56,.22)*uNight*(.55+.9*vColor.g);', fLight: APPLY_LIGHTS });
+  return patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }), 'zd-dress', { vPars: V_WORLD, vPost: V_WORLD_POST, fPars: `${HEADLIGHTS} float gPane,gLit;`,
+    replace: [['#include <color_fragment>', 'vec3 vc=vColor.rgb;gLit=step(3.,vc.r);vc.r-=4.*gLit;gPane=step(1.5,vc.b);float wear=texture2D(uNoise,vWp.xz/9.+vWp.y*.11).r;diffuseColor.rgb*=mix(vc*(.82+.34*wear),vec3(.020,.026,.034),gPane);']],
+    fRough: 'roughnessFactor=mix(mix(roughnessFactor,.35,uWet*.7),.08,gPane);', fEmissive: 'totalEmissiveRadiance+=gPane*step(vColor.g,.62)*vec3(1.,.56,.22)*uNight*(.55+.9*vColor.g)+gLit*diffuseColor.rgb*uNight*.2;', fLight: APPLY_LIGHTS });
 }
 
 /** The light a street lamp puts on the ground. Drawn 1.6 m nearer the eye than it lies, so uneven ground cannot cut it. */
