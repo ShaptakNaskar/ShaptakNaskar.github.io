@@ -6,11 +6,11 @@ import { U, LITE, SAFE_STEP, COMMON, SKY_LOOKUP, fullscreen, pass } from './shar
 const HEAD = 'precision highp float; in vec2 vUv; out vec4 o;\n' + SAFE_STEP;
 const DEPTH = `uniform sampler2D tDepth; uniform mat4 uInvProj,uInvView; uniform vec2 uNF;
 float lin(float d){return uNF.x*uNF.y/(uNF.y-d*(uNF.y-uNF.x));}
-vec3 viewPos(vec2 uv){float d=texture(tDepth,uv).r;vec4 p=uInvProj*vec4(vec3(uv,d)*2.-1.,1.);return p.xyz/p.w;}`;
+vec3 viewPos(vec2 uv){float d=textureLod(tDepth,uv,0.).r;vec4 p=uInvProj*vec4(vec3(uv,d)*2.-1.,1.);return p.xyz/p.w;}`;
 
 const AO = `${HEAD}${DEPTH} uniform vec2 uPx; uniform float uProj,uFrame;
 void main(){vec2 c0=(floor(gl_FragCoord.xy)*2.+.5)*uPx; // pixel centres: at half size vUv falls between texels and one row reads the wrong depth
- float dz=texture(tDepth,c0).r;if(dz>=.99999){o=vec4(1.);return;}vec3 p=viewPos(c0);if(-p.z>220.){o=vec4(1.);return;}
+ float dz=textureLod(tDepth,c0,0.).r;if(dz>=.99999){o=vec4(1.);return;}vec3 p=viewPos(c0);if(-p.z>220.){o=vec4(1.);return;}
  vec3 dx=viewPos(c0+vec2(uPx.x,0.))-p,dx2=p-viewPos(c0-vec2(uPx.x,0.)),dy=viewPos(c0+vec2(0.,uPx.y))-p,dy2=p-viewPos(c0-vec2(0.,uPx.y));
  vec3 n=normalize(cross(abs(dx.z)<abs(dx2.z)?dx:dx2,abs(dy.z)<abs(dy2.z)?dy:dy2));
  float r=mix(.55,2.2,smoothstep(6.,60.,-p.z)),rs=clamp(r*uProj/-p.z,.004,.10);float ign=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
@@ -18,18 +18,20 @@ void main(){vec2 c0=(floor(gl_FragCoord.xy)*2.+.5)*uPx; // pixel centres: at hal
  o=vec4(clamp(1.-occ*r*.34,0.,1.));}`;
 
 // Direct3D cannot leave out a texture read inside an `if` or a loop when it must work out the mip level itself, so it does
-// the whole block for every pixel, even with the effect off. On Lite the unused blocks are cut and the level is given.
-const NOISE = '\n#ifdef LITE\n#define NOISE(p) textureLod(uNoise,p,0.)\n#else\n#define NOISE(p) texture(uNoise,p)\n#endif\n';
+// the whole block for every pixel, even with the effect off. So in such places the level is given. These images have only
+// the one, and the noise is always seen enlarged here, so the picture is the same. On Lite the unused blocks are cut as well.
+const NOISE = '\n#define NOISE(p) textureLod(uNoise,p,0.)\n';
 const COMP = `${HEAD}${COMMON}${SKY_LOOKUP}${DEPTH} uniform sampler2D tColor,tAO; uniform vec2 uPx; uniform vec3 uCam; uniform float uAO,uFog,uMist,uFloor; uniform vec4 uGlow; uniform vec3 uBeamPos,uBeamDir; uniform float uBeam,uSSR; uniform mat4 uVP;
-${NOISE}void main(){vec4 c=texture(tColor,vUv);float d=texture(tDepth,vUv).r;
+${NOISE}void main(){vec4 c=texture(tColor,vUv);float d=textureLod(tDepth,vUv,0.).r;
  vec4 vp=uInvProj*vec4(vec3(vUv,d)*2.-1.,1.);vec3 v=vp.xyz/vp.w;vec3 dir=normalize((uInvView*vec4(v,0.)).xyz);float dist=length(v);
  bool sky=d>=.999999;if(!sky){
 #ifndef LITE
-  if(uAO>.5){float z=lin(d),s=0.,w=0.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 q=vUv+vec2(x,y)*uPx*2.;float zz=lin(texture(tDepth,q).r),k=1./(1.+abs(zz-z)*8./max(z*.08,.3));s+=texture(tAO,q).r*k;w+=k;}float ao=s/w;ao=mix(ao,1.,smoothstep(120.,210.,dist));float lum=dot(c.rgb,vec3(.3,.6,.1));c.rgb*=mix(mix(vec3(ao*ao*.65+ao*.35),vec3(ao),.4),vec3(1.),smoothstep(1.2,6.,lum)*.6);}
+  if(uAO>.5){float z=lin(d),s=0.,w=0.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 q=vUv+vec2(x,y)*uPx*2.;float zz=lin(textureLod(tDepth,q,0.).r),k=1./(1.+abs(zz-z)*8./max(z*.08,.3));s+=textureLod(tAO,q,0.).r*k;w+=k;}float ao=s/w;ao=mix(ao,1.,smoothstep(120.,210.,dist));float lum=dot(c.rgb,vec3(.3,.6,.1));c.rgb*=mix(mix(vec3(ao*ao*.65+ao*.35),vec3(ao),.4),vec3(1.),smoothstep(1.2,6.,lum)*.6);}
   // Wet tarmac (alpha above 1) mirrors what is on screen: cars, trees, lamps.
-  float mir=c.a-1.;if(mir>.02&&uSSR>.5&&dist<90.){vec3 wp=uCam+dir*dist;float ign=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));vec2 rn=texture(uNoise,wp.xz/7.+uTime*.013*uRain).rg-.5;vec3 n=normalize(vec3(rn.x*.05,1.,rn.y*.05)+vec3(dir.x,0.,dir.z)*(ign-.5)*mix(.13,.03,mir));vec3 R=reflect(dir,n);
-   float t=.30+ign*.25,hitA=0.;vec2 hu=vec2(0.);for(int i=0;i<20;i++){vec4 q=uVP*vec4(wp+R*t,1.);vec2 u=q.xy/q.w*.5+.5;if(u.x<0.||u.x>1.||u.y<0.||u.y>1.||q.w<0.)break;float dd=texture(tDepth,u).r;float sz=lin(dd);if(q.w>sz+.03){if(q.w-sz<.5+t*.35&&dd<.99999){hu=u;hitA=1.;}break;}t*=1.30;}
-   if(hitA>0.){vec2 ed=smoothstep(vec2(0.),vec2(.07),hu)*smoothstep(vec2(1.),vec2(.93),hu);vec3 hc=min(texture(tColor,hu).rgb,vec3(30.));float fr=.05+.95*pow(1.-max(dot(-dir,n),0.),3.);c.rgb=mix(c.rgb,hc,clamp(fr*(.35+.65*mir)*ed.x*ed.y*smoothstep(90.,45.,dist),0.,.92));}}
+  vec2 at=(uCam.xz+dir.xz*dist)/7.,wx=dFdx(at),wy=dFdy(at);
+  float mir=c.a-1.;if(mir>.02&&uSSR>.5&&dist<90.){vec3 wp=uCam+dir*dist;float ign=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));vec2 rn=textureGrad(uNoise,wp.xz/7.+uTime*.013*uRain,wx,wy).rg-.5;vec3 n=normalize(vec3(rn.x*.05,1.,rn.y*.05)+vec3(dir.x,0.,dir.z)*(ign-.5)*mix(.13,.03,mir));vec3 R=reflect(dir,n);
+   float t=.30+ign*.25,hitA=0.;vec2 hu=vec2(0.);for(int i=0;i<20;i++){vec4 q=uVP*vec4(wp+R*t,1.);vec2 u=q.xy/q.w*.5+.5;if(u.x<0.||u.x>1.||u.y<0.||u.y>1.||q.w<0.)break;float dd=textureLod(tDepth,u,0.).r;float sz=lin(dd);if(q.w>sz+.03){if(q.w-sz<.5+t*.35&&dd<.99999){hu=u;hitA=1.;}break;}t*=1.30;}
+   if(hitA>0.){vec2 ed=smoothstep(vec2(0.),vec2(.07),hu)*smoothstep(vec2(1.),vec2(.93),hu);vec3 hc=min(textureLod(tColor,hu,0.).rgb,vec3(30.));float fr=.05+.95*pow(1.-max(dot(-dir,n),0.),3.);c.rgb=mix(c.rgb,hc,clamp(fr*(.35+.65*mir)*ed.x*ed.y*smoothstep(90.,45.,dist),0.,.92));}}
 #endif
  }
  // Haze: thinner with height, tinted by the sky behind it. In mist it lies low, measured from the road, drifts in banks,
@@ -55,9 +57,9 @@ ${NOISE}void main(){vec4 c=texture(tColor,vUv);float d=texture(tDepth,vUv).r;
  o=c;}`;
 
 const BLUR = `${HEAD}${DEPTH} uniform sampler2D tColor; uniform mat4 uPrev; uniform float uAmount;
-void main(){vec4 c=texture(tColor,vUv);float d=texture(tDepth,vUv).r;vec4 v=uInvProj*vec4(vec3(vUv,d)*2.-1.,1.);vec4 w=uInvView*vec4(v.xyz/v.w,1.);vec4 p=uPrev*w;
+void main(){vec4 c=texture(tColor,vUv);float d=textureLod(tDepth,vUv,0.).r;vec4 v=uInvProj*vec4(vec3(vUv,d)*2.-1.,1.);vec4 w=uInvView*vec4(v.xyz/v.w,1.);vec4 p=uPrev*w;
  vec2 vel=(vUv-(p.xy/p.w*.5+.5))*uAmount*min(c.a,1.);float l=length(vel);vel*=min(1.,.055/max(l,1e-5));if(l<.0012){o=c;return;}
- float n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));vec3 s=c.rgb;float k=1.;for(int i=0;i<9;i++){float t=(float(i)+n)/9.-.5;vec4 q=texture(tColor,vUv+vel*t);float qa=min(q.a,1.);s+=q.rgb*qa;k+=qa;}o=vec4(s/k,c.a);}`;
+ float n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));vec3 s=c.rgb;float k=1.;for(int i=0;i<9;i++){float t=(float(i)+n)/9.-.5;vec4 q=textureLod(tColor,vUv+vel*t,0.);float qa=min(q.a,1.);s+=q.rgb*qa;k+=qa;}o=vec4(s/k,c.a);}`;
 
 const DOWN = `${HEAD} uniform sampler2D tColor; uniform vec2 uPx; uniform float uFirst;
 vec3 s(float x,float y){vec3 c=texture(tColor,vUv+vec2(x,y)*uPx).rgb;return uFirst>.5?min(c,vec3(60.)):c;}

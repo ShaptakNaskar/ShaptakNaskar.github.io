@@ -29,12 +29,6 @@ export const APPLY_LIGHTS = 'reflectedLight.directDiffuse+=diffuseColor.rgb*carL
 const LAYERED = /* glsl */`
 precision highp sampler2DArray; uniform sampler2DArray tA,tN;
 vec3 nz(vec2 e){vec2 q=e*2.-1.;return vec3(q,sqrt(max(0.,1.-dot(q,q))));}
-// For reading the noise inside a condition: see post.js on Direct3D.
-#ifdef LITE
-#define NOISE_IN(p) textureLod(uNoise,p,0.)
-#else
-#define NOISE_IN(p) texture2D(uNoise,p)
-#endif
 struct Mat{vec3 a;vec3 n;float r;};
 Mat take(vec2 uv,float l,vec2 dx,vec2 dy){Mat m;m.a=textureGrad(tA,vec3(uv,l),dx,dy).rgb;
 #ifdef LITE
@@ -71,17 +65,10 @@ export function createGroundMaterials(assets) {
      if(vField.a>.02){float w=smoothstep(.02,.42,vField.a)*(wG+wD),fur=smoothstep(.55,1.,vField.a/max(smoothstep(.02,.42,vField.a),.01));vec3 crop=vField.rgb*vField.rgb;float lum=dot(m.a,vec3(.3,.6,.1))/max(wG+wD,.01);
       float line=sin(p.x*3.2214)*.5+.5;line=mix(line,.5,smoothstep(25.,120.,dist));crop*=mix(1.,.45+1.1*line,fur*.8)*(.74+.52*n1.g)*(.86+.28*n2.r);m.a=mix(m.a,(wG+wD)*crop*(.55+lum*3.4),w);}
      vec3 bend=vec3(0.);
-     #ifdef LITE
-     vec3 wx=dFdx(vWp),wy=dFdy(vWp); // taken outside the block: inside it, Direct3D does the whole block everywhere
-     #endif
-     if(wR>.01){bool zx=abs(wn.x)>abs(wn.z);vec2 q=zx?vWp.zy:vWp.xy;
-     #ifdef LITE
-       vec2 rx=zx?wx.zy:wx.xy,ry=zx?wy.zy:wy.xy;
-     #else
-       vec2 rx=dFdx(q),ry=dFdy(q);
-     #endif
-       Mat a=take(q/8.,2.,rx/8.,ry/8.);Mat b=take(q/64.+.3,2.,rx/64.,ry/64.);a.a=mix(a.a,b.a,.45)*1.05;a.n=normalize(a.n+vec3(b.n.xy*.8,0.));
-       float strata=NOISE_IN(vec2(vWp.y*.021+n1.r*.12,p.x*.0007+p.y*.0007)).r;a.a*=mix(vec3(.72,.70,.70),vec3(1.16,1.08,.96),strata);
+     // Slopes are taken outside the block: inside it, Direct3D does the whole block everywhere.
+     vec3 wx=dFdx(vWp),wy=dFdy(vWp);vec2 sv=vec2(vWp.y*.021+n1.r*.12,p.x*.0007+p.y*.0007),svx=dFdx(sv),svy=dFdy(sv);
+     if(wR>.01){bool zx=abs(wn.x)>abs(wn.z);vec2 q=zx?vWp.zy:vWp.xy;vec2 rx=zx?wx.zy:wx.xy,ry=zx?wy.zy:wy.xy;Mat a=take(q/8.,2.,rx/8.,ry/8.);Mat b=take(q/64.+.3,2.,rx/64.,ry/64.);a.a=mix(a.a,b.a,.45)*1.05;a.n=normalize(a.n+vec3(b.n.xy*.8,0.));
+       float strata=textureGrad(uNoise,sv,svx,svy).r;a.a*=mix(vec3(.72,.70,.70),vec3(1.16,1.08,.96),strata);
        a.a=mix(a.a,a.a*vec3(.62,.72,.42),smoothstep(.55,.35,slope)*.6);bend=zx?vec3(0.,a.n.y,a.n.x):vec3(a.n.x,a.n.y,0.);add(m,a,wR);}
      // Colour drifts at every scale so no tile is ever recognisable.
      vec3 tint=mix(vec3(.62,.74,.52),vec3(1.02,.98,.66),n1.g);tint*=.78+.44*n0.r;tint*=.84+.32*n2.r;m.a*=mix(mix(vec3(1.),tint,.45),vec3(.62+.28*n1.r),wS+wR*.6);
@@ -116,7 +103,7 @@ export function createGroundMaterials(assets) {
      float grit=smoothstep(4.25,4.75,abs(d)+(n2.r-.5)*.55);Mat g=take(p/4.,3.,dx/4.,dy/4.);col=mix(col,g.a*.8,grit*.75);
      float rough=mix(.82,.62,track*.6)+.1*(a.r-.5);rough=mix(rough,.5,paint);float hollow=smoothstep(.45,.68,n1.r*.55+n3.g*.45+track*.10);float pud=uWet*hollow;
      col*=1.-uWet*.42;rough=mix(rough,.30,uWet);rough=mix(rough,.035,pud);
-     diffuseColor.rgb=col;gR=rough;vec3 t=vec3(a.n.x,0.,a.n.y)*.55*(1.-pud)*(1.-paint*.5)*smoothstep(90.,15.,dist);if(uRain>.02&&dist<46.){vec2 rp=vWp.xz*5.2;vec3 rg=vec3(0.);for(int k=0;k<2;k++){vec2 c=floor(rp)+float(k)*17.;vec4 h=NOISE_IN((c+.5)/512.);vec2 o=fract(rp)-.5-(h.rg-.5)*.5;float ph=fract(uTime*1.5+h.a*7.+h.b*3.);float r=length(o);float ring=sin((r-ph*.42)*38.)*smoothstep(.13,.0,abs(r-ph*.42))*(1.-ph)*step(h.a,.35+.6*uRain);rg.xz+=o/max(r,.02)*ring;rp=rp*1.31+5.;}t+=rg*.15*uRain*smoothstep(46.,8.,dist)*(.35+.65*pud);}
+     diffuseColor.rgb=col;gR=rough;vec3 t=vec3(a.n.x,0.,a.n.y)*.55*(1.-pud)*(1.-paint*.5)*smoothstep(90.,15.,dist);if(uRain>.02&&dist<46.){vec2 rp=vWp.xz*5.2;vec3 rg=vec3(0.);for(int k=0;k<2;k++){vec2 c=floor(rp)+float(k)*17.;vec4 h=textureLod(uNoise,(c+.5)/512.,0.);vec2 o=fract(rp)-.5-(h.rg-.5)*.5;float ph=fract(uTime*1.5+h.a*7.+h.b*3.);float r=length(o);float ring=sin((r-ph*.42)*38.)*smoothstep(.13,.0,abs(r-ph*.42))*(1.-ph)*step(h.a,.35+.6*uRain);rg.xz+=o/max(r,.02)*ring;rp=rp*1.31+5.;}t+=rg*.15*uRain*smoothstep(46.,8.,dist)*(.35+.65*pud);}
      gN=normalize(normalize(vWn)+t);gMirror=clamp(uWet*(.16+.84*pud)*(1.-grit),0.,1.);`,
     fEnd: 'gl_FragColor.a=1.+gMirror;', fNormal: 'normal=normalize((viewMatrix*vec4(gN,0.)).xyz);', fRough: 'roughnessFactor=gR;', fLight: APPLY_LIGHTS,
   });
