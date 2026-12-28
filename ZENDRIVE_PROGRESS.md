@@ -102,7 +102,14 @@ overlook we passed".
     all built in code, no download. Whatever has not been seen yet comes first, and of that what fits nowhere else. Repeats in 50 km
     61 % -> 2 % (middle of 60 worlds, worst 14 %). Same frame time and draw commands. All 83 driven into (`allsites.mjs`), pictures
     `workshop/places-*.jpg`. Nobody has driven past them yet; the longest empty stretch is unchanged (0.8 km, worst 1.2).
-  - 5.4b NEXT: the other 25 surprises, then the robot over 1,000 worlds and the friends' test.
+  - 5.4b (built 2026-12-28, committed, not pushed yet): the other 25 surprises, 40 in all (`sim/moreMoments.js`, `gfx/moreMoments.js`): yachts,
+    water-skier, tall ship, submarine, trawler, kite surfers; geese, paragliders, airship, parachutes, helicopter with a piano, banner,
+    starlings (dusk), drones (night), a visitor (night, rare); horses, marathon, band, skiers, avalanche, bears, bale, beacons (night),
+    dust devil, film crew. None crosses the road. Rule added: whatever is big is refused where it would appear in plain sight.
+    Robot, 20 times each at 100 and 230 km/h: all but the tall ship clean (one spot where it is hardly seen). Lesson: "in view" for the
+    robot is not "worth seeing": look at pictures (`see25.mjs`, `avseq.mjs`). In play: `?surprise=<name>`. Sounds never heard by anyone.
+    40 drives of 30 minutes in the computer (`rate.mjs`): 8 to 12 surprises, middle 11, none twice in a middle drive, longest wait 5.6 min.
+  - NEXT: the robot over 1,000 worlds and the friends' 30-minute test.
   Tools: workshop `variety.mjs`, `farm.mjs`, `vdrive.mjs`, `fcost.mjs`.
 - MUST NOT CHANGE: tarmac handling bit-identical, no camera shake, 240 draws on Medium, phones and Lite within 10 % of
   2026-12-27's frame time, 8 MB extra download at most and only when needed, free licences only.

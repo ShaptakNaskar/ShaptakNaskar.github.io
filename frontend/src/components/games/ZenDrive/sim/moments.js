@@ -6,6 +6,7 @@
 // or the woods; whatever crosses the road is off it before a car needs to brake; and nothing ever comes at the car.
 import { clamp, damp, lerp, mulberry32, smoothstep } from './noise.js';
 import { TRACK } from './bridges.js';
+import { MORE_MOMENTS, moreBuilders, DUSK } from './moreMoments.js';
 
 export const WAIT = [75, 210]; // seconds between the end of one and the start of the next, at least and at most
 /** Metres a driver needs to react and stop at v m/s, in the slowest-braking vehicle there is. */
@@ -16,22 +17,25 @@ const FAR = v => clamp(v * 10.5, 520, 760), TAU = Math.PI * 2; // how far ahead 
 /** often: how likely against the others. where(c, s): does it fit here? Otherwise see `build`. */
 export const MOMENTS = {
   train: { often: 0 }, // comes with every viaduct, not by chance
-  birds: { often: 1.6, where: (c, s) => c.day > 0.3 && c.rain < 0.3 && c.open(s) },
-  balloon: { often: 0.9, where: (c, s) => c.day > 0.6 && c.rain < 0.05 && c.wind < 1.4 && c.mist < 3 && c.meadow(s, -78, 26) },
-  breakdown: { often: 0.6, where: (c, s) => c.open(s) && !c.rail(s) && c.straight(s) },
-  sheep: { often: 1, where: (c, s) => c.day > 0.25 && (c.is(s, 'fields') || c.is(s, 'cliffs')) && c.open(s) && !c.rail(s) && c.straight(s) },
+  birds: { often: 1, where: (c, s) => c.day > 0.3 && c.rain < 0.3 && c.open(s) },
+  balloon: { often: 1.6, where: (c, s) => c.day > 0.6 && c.rain < 0.05 && c.wind < 1.4 && c.mist < 3 && c.meadow(s, -78, 26) },
+  breakdown: { often: 0.04, where: (c, s) => c.open(s) && !c.rail(s) && c.straight(s) },
+  sheep: { often: 0.5, where: (c, s) => c.day > 0.25 && (c.is(s, 'fields') || c.is(s, 'cliffs')) && c.open(s) && !c.rail(s) && c.straight(s) },
   deer: { often: 1.1, where: (c, s) => c.is(s, 'forest') && c.open(s) && !c.rail(s) },
   duster: { often: 1.6, where: (c, s) => c.day > 0.7 && c.rain < 0.05 && c.mist < 3 && c.is(s, 'fields') && c.is(s + 500, 'fields') && c.open(s) },
   whale: { often: 0.8, where: (c, s) => c.mist < 6 && c.sea(s, 70, 190) !== null },
-  dolphins: { often: 2.8, where: (c, s) => c.mist < 6 && c.day > 0.2 && c.sea(s, 50, 130) !== null && c.sea(s + 120, 50, 150) !== null },
-  wedding: { often: 6, where: (c, s) => c.day > 0.6 && c.rain < 0.05 && c.village(s) },
+  dolphins: { often: 10, where: (c, s) => c.mist < 6 && c.day > 0.2 && c.sea(s, 50, 130) !== null && c.sea(s + 120, 50, 150) !== null },
+  wedding: { often: 14, where: (c, s) => c.day > 0.6 && c.rain < 0.05 && c.village(s) },
   ship: { often: 2.4, where: (c, s) => c.mist > 12 && c.sea(s, 120, 250) !== null },
-  stars: { often: 0.7, where: c => c.day < 0.05 && c.cloud < 0.5 && c.rain === 0 },
-  lanterns: { often: 0.9, where: (c, s) => c.day < 0.1 && c.rain < 0.05 && c.wind < 1.5 && (c.is(s, 'town') || c.meadow(s, -60, 14)) },
-  airshow: { often: 0.22, where: (c, s) => !c.is(s, 'town') && !c.is(s + 500, 'town') && !c.is(s, 'forest') && c.day > 0.8 && c.cloud < 0.5 && c.rain === 0 && c.sea(s, 120, 420) !== null },
-  kites: { often: 1, where: (c, s) => c.day > 0.6 && c.rain < 0.05 && c.mist < 3 && !c.is(s, 'forest') && !c.rail(s) && c.meadow(s, 24, 9) },
+  stars: { often: 0.2, when: 'night', where: c => c.day < 0.05 && c.cloud < 0.5 && c.rain === 0 },
+  lanterns: { often: 0.35, when: 'night', where: (c, s) => c.day < 0.1 && c.rain < 0.05 && c.wind < 1.5 && (c.is(s, 'town') || c.meadow(s, -60, 14)) },
+  airshow: { often: 0.5, where: (c, s) => !c.is(s, 'town') && !c.is(s + 500, 'town') && !c.is(s, 'forest') && c.day > 0.8 && c.cloud < 0.5 && c.rain === 0 && c.sea(s, 120, 420) !== null },
+  kites: { often: 1.6, where: (c, s) => c.day > 0.6 && c.rain < 0.05 && c.mist < 3 && !c.is(s, 'forest') && !c.rail(s) && c.meadow(s, 24, 9) },
+  ...MORE_MOMENTS,
 };
 export const KINDS = Object.keys(MOMENTS);
+/** The sky a surprise needs: the hour and weather to set, and the same as its own rules see it. */
+export const skyFor = kind => { const when = MOMENTS[kind].when, mist = kind === 'ship'; return { hour: when === 'night' ? 22.5 : when === 'dusk' ? DUSK : 15, weather: mist ? 'mist' : 'clear', sky: { night: when === 'night' ? 1 : when === 'dusk' ? 0.5 : 0, rain: 0, fog: mist ? 40 : 1, wind: 0.8, cloud: 0.3 } }; };
 
 export function createMoments({ road, terrain, seed = 1 }) {
   const random = mulberry32((seed ^ 0x5bd1e995) >>> 0), { regions } = road, f = {}, share = {}, count = {}; let wanted = null, look = 0, wait = 40 + random() * 70, now = null, sky = { night: 0, rain: 0, fog: 1, wind: 0.8, cloud: 0.3 }, passed = null, recent = [], others = [];
@@ -43,6 +47,10 @@ export function createMoments({ road, terrain, seed = 1 }) {
     is: (s, name) => regions.name(s) === name, rail: s => terrain.hasRail(s) || terrain.hasRail(s - 16) || terrain.hasRail(s + 16), straight: s => Math.abs(road.at(s, f).curvature) < 1 / 260 && Math.abs(road.at(s + 40, f).curvature) < 1 / 260 && Math.abs(road.at(s - 60, f).curvature) < 1 / 260,
     /** Nothing else here: no bridge, village, lay-by, carnival or building at the road. */
     open: s => { for (const o of [-45, 0, 45]) { const g = regions.bridgeNear(s + o); if ((s + o > g.from - 40 && s + o < g.to + 40) || terrain.pulloff(s + o) > 0 || terrain.pier.mouth(s + o) || terrain.sites.near(s + o).some(p => Math.abs(p.s - s - o) < (p.half || 6) + 14) || terrain.railway(s + o, -19)) return false; } return !terrain.fields.village(s, 60) && regions.at(s, share).town < 0.3 && regions.at(s, share).pass < 0.5; },
+    /** The same, but mountains and towns will do: for what is in the air or far up a slope. */
+    clear: s => { for (const o of [-45, 0, 45]) { const g = regions.bridgeNear(s + o); if ((s + o > g.from - 60 && s + o < g.to + 60) || terrain.pier.mouth(s + o) || terrain.railway(s + o, -19)) return false; } return true; },
+    /** How much higher the ground is d metres to the side than the road; and whether snow lies there. */
+    hill: (s, d) => { const p = place(s, d); return p.y - road.at(Math.max(0, s), f).y; }, snow: s => regions.at(s, share).pass > 0.85 && road.at(Math.max(0, s), f).y > 112,
     /** Fairly level dry ground, r metres about, d to the side. */
     meadow: (s, d, r) => { if (!c.open(s)) return false; const y = place(s, d).y; if (y < 7) return false; for (const [a, b] of [[r, 0], [-r, 0], [0, r], [0, -r]]) if (Math.abs(place(s + a, d + b).y - y) > r * 0.32) return false; return true; },
     /** How far out the water is deep enough, between near and far; null if it is not. */
@@ -130,23 +138,29 @@ export function createMoments({ road, terrain, seed = 1 }) {
     },
   };
 
+  Object.assign(build, moreBuilders({ place, set, part, road, terrain, random, busyVillage: s => { const v = terrain.fields.village(s); return { o: v ? v.s + v.at : s, side: v ? v.side : 1 }; } }));
+
   /** The same for a spot in the world, seen from s: in front, and no hill between. */
   function sees(s, dir, x, y, z, wide = 0.74) { const e = place(s, dir * 1.95, 2.3), yaw = e.heading + (dir < 0 ? Math.PI : 0), dx = x - e.x, dz = z - e.z, fw = dx * Math.sin(yaw) + dz * Math.cos(yaw); if (fw <= 0 || Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)) > fw * wide) return false; const far = Math.hypot(dx, dz), side = Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)); for (const o of [4.2, 12.6]) { const t = o / side; if (t < 1 && terrain.height(e.x + dx * t, e.z + dz * t) + 1.05 > e.y + (y - e.y) * t) return false; } for (const m of NEAR) { const t = m / far; if (t < 1 && terrain.height(e.x + dx * t, e.z + dz * t) + 0.85 > e.y + (y - e.y) * t) return false; } for (let k = 1; k < 9; k++) { const t = k / 9; if (terrain.height(e.x + dx * t, e.z + dz * t) > e.y + (y - e.y) * t) return false; } return true; } // near by there are walls, rails and grass as well
+  /** Could anything of it show, in front and over the hills? Fences and walls do not count: a tall thing looks over them. */
+  function exposed(car, x, y, z) { const e = place(car.s, car.dir * 1.95, 2.4), yaw = e.heading + (car.dir < 0 ? Math.PI : 0), dx = x - e.x, dz = z - e.z, fw = dx * Math.sin(yaw) + dz * Math.cos(yaw); if (fw <= 0 || Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)) > fw * 1.2) return false; for (let k = 1; k < 48; k++) { const t = k / 48; if (terrain.height(e.x + dx * t, e.z + dz * t) > e.y + (y - e.y) * t + 0.5) return false; } return true; }
   /** Would someone on the road see something `up` metres above (s, d) in good time? Tried from several distances on the way. */
   function visible(s, d, up, dir, from, need = from.length - 1) {
     const to = place(s, d); to.y = Math.max(to.y, 0) + up; let good = 0; for (const away of from) if (sees(s - dir * away, dir, to.x, to.y, to.z)) good++; return good >= need;
   }
   /** Look for a place for this kind, from `s` on in the way the car goes. */
   function spot(kind, s, dir, v) {
-    if (kind === 'train') { const b = regions.bridgeNear(s + dir * 200); return b.kind === 'viaduct' ? { bridge: b, dir, s: (b.from + b.to) / 2 } : null; } const lead = { sheep: Math.max(560, v * 17.5), deer: Math.max(420, v * 11), stars: 0, airshow: 700, ship: 520, duster: 640, whale: 420 + v * 6, dolphins: 380 + v * 5, wedding: Math.max(640, v * 11), birds: FAR(v) * 0.8, balloon: Math.max(640, v * 16) }[kind] ?? FAR(v);
-    for (let q = 0; q <= 420; q += 20) { const at = s + dir * (lead + q); if (at < 60) return null; if (MOMENTS[kind].where(c, at)) { const range = { whale: [70, 190], dolphins: [50, 130], ship: [120, 250], airshow: [120, 420] }[kind]; const d = range ? c.sea(at, ...range) : 0, look = { whale: [d, 3, [d * 1.9 + v * 1.4, d * 1.9, d * 1.9 - v * 1.2], 3], dolphins: [d, 1, [d * 1.7 + 40 + v * 3, d * 1.7 + 40 + v, d * 1.7], 3], ship: [d + 30, 13, [(d + 30) * 1.45 + v * 2.4, (d + 30) * 1.45 + v, (d + 30) * 1.45, (d + 30) * 1.45 - 25], 4], balloon: [-78, 9, [420, 300, 200, 140]], lanterns: [c.is(at, 'town') ? 27 : -60, 12, [400, 280, 180, 120]], kites: [24, 16, [380, 240, 140]], sheep: [0, 0.9, [Math.max(230, v * 9), stopping(v) + 60, stopping(v) + 20], 3], deer: [0, 1.2, [stopping(v) + v * 3 + 20, stopping(v) + v * 1.5 + 20, stopping(v) + 20], 3] }[kind]; if (look && !visible(at, look[0], look[1], dir, look[2], look[3])) continue;
+    if (kind === 'train') { const b = regions.bridgeNear(s + dir * 200); return b.kind === 'viaduct' ? { bridge: b, dir, s: (b.from + b.to) / 2 } : null; } const lead = { sheep: Math.max(560, v * 17.5), deer: Math.max(420, v * 11), stars: 0, airshow: 700, ship: 520, duster: 640, whale: 420 + v * 6, dolphins: 380 + v * 5, wedding: Math.max(640, v * 11), birds: FAR(v) * 0.8, balloon: Math.max(640, v * 16) }[kind] ?? MOMENTS[kind].lead?.(v) ?? FAR(v);
+    for (let q = 0; q <= 420; q += 20) { const at = s + dir * (lead + q); if (at < 60) return null; if (MOMENTS[kind].where(c, at)) { const range = { whale: [70, 190], dolphins: [50, 130], ship: [120, 250], airshow: [120, 420] }[kind] ?? MOMENTS[kind].range; const d = range ? c.sea(at, ...range) : 0, look = { whale: [d, 3, [d * 1.9 + v * 1.4, d * 1.9, d * 1.9 - v * 1.2], 3], dolphins: [d, 1, [d * 1.7 + 40 + v * 3, d * 1.7 + 40 + v, d * 1.7], 3], ship: [d + 30, 13, [(d + 30) * 1.45 + v * 2.4, (d + 30) * 1.45 + v, (d + 30) * 1.45, (d + 30) * 1.45 - 25], 4], balloon: [-78, 9, [420, 300, 200, 140]], lanterns: [c.is(at, 'town') ? 27 : -60, 12, [400, 280, 180, 120]], kites: [24, 16, [380, 240, 140]], sheep: [0, 0.9, [Math.max(230, v * 9), stopping(v) + 60, stopping(v) + 20], 3], deer: [0, 1.2, [stopping(v) + v * 3 + 20, stopping(v) + v * 1.5 + 20, stopping(v) + 20], 3] }[kind] ?? MOMENTS[kind].look?.(d, v); if (look && !visible(at, look[0], look[1], dir, look[2], look[3])) continue;
       // What moves needs room to do it.
       if (kind === 'dolphins' && (!Array.from({ length: 23 }, (_, i) => i * 14 - 48).every(o => [-9, 0, 9].every(w => deep(at + dir * o, d + w))) || ![30, 80].every(o => visible(at + dir * o, d, 1, dir, [d * 1.7 + 30 + v * 2.4, d * 1.7 + 30 + v, d * 1.7, d * 1.5], 4)))) continue;
       if (kind === 'ship') { const far = d + 30, on = 6 * Math.max(0, (at - s) * dir - far * 1.5) / v; if (![on, on + 30, on + 60].every(o => deep(at + dir * o, far) && deep(at + dir * o, far - 14) && visible(at + dir * o, far, 13, dir, [far * 1.45 + v * 1.6, far * 1.45, far * 1.45 - 25], 3))) continue; }
       if (kind === 'airshow' && ![1400, 1050, 750, 480].every(gap => { const u = (gap + 25 * v) / (1 + v / 92), F = place(s, 0, 0), k = 150 + 190 * smoothstep(900, -900, u), a = F.heading, y = F.y + 90, x = F.x + Math.sin(a) * dir * u - Math.cos(a) * k, z = F.z + Math.cos(a) * dir * u + Math.sin(a) * k; return sees(s + dir * v * (2300 - u) / 92, dir, x, y, z, 0.8); })) return null;
       return { s: at, s0: s, d }; } } return null;
   }
-  function start(kind, car, at) { count[kind] = (count[kind] ?? 0) + 1; now = { kind, t: 0, at, said: [], ahead: s => (s - now.car.s) * now.car.dir, say: w => now.said.push(w), car, ...build[kind](at, car) }; now.update(0, car, now); recent = [...recent, kind].slice(-6); return now; }
+  function start(kind, car, at) { count[kind] = (count[kind] ?? 0) + 1; now = { kind, t: 0, at, said: [], ahead: s => (s - now.car.s) * now.car.dir, say: w => now.said.push(w), car, ...build[kind](at, car) }; now.update(0, car, now);
+    const [k, size] = MOMENTS[kind].big ?? []; if (k && now.parts.some(p => p.k === k && !p.hidden && Math.hypot(p.x - car.x, p.z - car.z) < size / 0.0095 && exposed(car, p.x, p.y + size * 0.45, p.z))) { now = null; count[kind]--; return null; } // it would appear in plain sight
+    recent = [...recent, kind].slice(-6); return now; }
   const api = {
     get now() { return now; }, count, get wait() { return wait; }, kinds: KINDS,
     /** What a kind needs, without starting it: for tests and for the list of what could come next. */
@@ -161,10 +175,10 @@ export function createMoments({ road, terrain, seed = 1 }) {
       if (weather) sky = weather; others = cars; if (now) { now.said.length = 0; now.t += dt; now.car = car; if (now.update(dt, car, now)) { now = null; wait = lerp(WAIT[0], WAIT[1], random() ** 1.3); } return now; }
       // Every viaduct has its train, the first time you come to it.
       const b = regions.bridgeNear(car.s + car.dir * 200); if (b.kind === 'viaduct' && car.v > 7) { const mouth = car.dir > 0 ? b.from - TRACK.reach : b.to + TRACK.reach, gap = (mouth - car.s) * car.dir, key = b.from + car.dir; if (gap > 0 && gap < 34 + car.v * 1.5 && passed !== key) { passed = key; return start('train', car, { bridge: b, dir: car.dir, s: (b.from + b.to) / 2 }); } if (gap > 0 && gap < 900) return null; }
-      if (wanted && wanted !== 'train') { look -= dt; if (car.v < 9 || look > 0) return null; look = 0.4; const at = spot(wanted, car.s, car.dir, car.v); if (!at) return null; const k = wanted; wanted = null; return start(k, car, at); }
+      if (wanted && wanted !== 'train') { look -= dt; if (car.v < 9 || look > 0) return null; look = 0.4; const at = spot(wanted, car.s, car.dir, car.v); if (!at) return null; const k = wanted, on = start(k, car, at); if (on) wanted = null; return on; }
       wait -= dt * (car.v > 5 ? 1 : 0); if (wait > 0) return null; const list = KINDS.filter(k => MOMENTS[k].often && !recent.slice(-3).includes(k)).map(k => [k, MOMENTS[k].often * (recent.includes(k) ? 0.3 : 1) / (1 + (count[k] ?? 0) * 0.55)]);
       // Try them in a weighted random order: what does not fit here gives way to the next.
-      while (list.length) { let r = random() * list.reduce((a, [, w]) => a + w, 0), i = 0; while (i < list.length - 1 && (r -= list[i][1]) > 0) i++; const [k] = list.splice(i, 1)[0], at = spot(k, car.s, car.dir, car.v); if (at) return start(k, car, at); } wait = 6; return null;
+      while (list.length) { let r = random() * list.reduce((a, [, w]) => a + w, 0), i = 0; while (i < list.length - 1 && (r -= list[i][1]) > 0) i++; const [k] = list.splice(i, 1)[0], at = spot(k, car.s, car.dir, car.v); const on = at && start(k, car, at); if (on) return on; } wait = 6; return null;
     },
     /** For traffic: where to stop, or null. */
     block() { return now?.block?.() ?? null; },

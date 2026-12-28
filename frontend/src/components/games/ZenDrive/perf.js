@@ -36,7 +36,7 @@ const START = 5200, SPEED = 25, FAST = 64; // 90 and 230 km/h. From START the ro
 /**
  * kind 'quick': the same road on Low, Medium and High, at 90 and at 230 km/h, a night storm, then each effect switched off in turn.
  * kind 'full': all there is, on the level the player uses: every country and bridge by day and by night, a village, a carnival, storm,
- * mist, busy traffic and all fifteen surprises. 'places' is only its first part, the five old countries, to compare with older reports.
+ * mist, busy traffic and every surprise. 'places' is only its first part, the five old countries, to compare with older reports.
  * kind 'heat': the same lap eight times over. No browser tells a page the temperature, but one fixed piece of work,
  * timed at the start of every lap, takes longer as a hot chip slows itself down, and that is what matters here.
  */
@@ -80,7 +80,7 @@ export async function runTest(game, hooks, say, kind = 'quick') {
     } else if (kind === 'places' || kind === 'full') {
       // Every country by day and by night, on the player's own level, since that is where they saw it slow down. `full` goes on
       // in another world, with everything the coast has: each kind of bridge, a village, a carnival, bad weather and every surprise.
-      const t0 = performance.now(), whole = kind === 'full' ? 420e3 : 125e3, at = (more = 0) => Math.min(0.99, (performance.now() - t0 + more) / whole), DAY = ['day', 15, 'clear'], NIGHT = ['night', 22.5, 'clear'], groups = new Map(); await detail(mine.quality);
+      const t0 = performance.now(), whole = kind === 'full' ? 600e3 : 125e3, at = (more = 0) => Math.min(0.99, (performance.now() - t0 + more) / whole), DAY = ['day', 15, 'clear'], NIGHT = ['night', 22.5, 'clear'], groups = new Map(); await detail(mine.quality);
       const look = async (group, name, from, skies, { ms = 7000, settle = 1800, frame = true, keep = false } = {}) => {
         if (frame) { place(skies[0][1], skies[0][2], 0, from); game.autopilot = stand; await lasting(game, 1500); if (!table.length) { say(0.01, 'Warming up'); await settleChip(4000, 9000); } else game.repeat = 6; await wait(game, 4); const t = await block(); game.repeat = 0; table.push([skies.length === 1 && skies[0][0] !== 'night' ? `${name}, ${skies[0][0]}` : name, t]); }
         for (const [when, hour, sky] of skies) { place(hour, sky, SPEED, from, keep); game.autopilot = carry(SPEED); const run = await drive(when ? `${name}, ${when}` : name, ms, at(settle), at(settle + ms), settle); run.group = group; if (!groups.has(group)) groups.set(group, []); groups.get(group).push(run); }

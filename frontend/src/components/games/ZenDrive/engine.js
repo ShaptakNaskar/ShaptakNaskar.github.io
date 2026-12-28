@@ -16,7 +16,7 @@ import { createTrafficModel } from './gfx/trafficModel.js';
 import { createWeather } from './sim/weather.js';
 import { createTraffic } from './sim/traffic.js';
 import { createTurning } from './sim/turning.js';
-import { createMoments } from './sim/moments.js';
+import { createMoments, skyFor } from './sim/moments.js';
 import { createMomentModels } from './gfx/moments.js';
 import { loadGarageModel } from './gfx/garageModel.js';
 import { createRecorder, runTest } from './perf.js';
@@ -297,8 +297,8 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
     begin() { if (!game.midway) { game.setState('drive'); return true; } return blink(() => { const now = game.hour; traffic.clear(); game.rebuild(settings.seed, settings.curves); game.setHour(now); game.setState('drive'); }); },
     /** While developing, `?surprise=sheep` in the address: a new drive where that surprise fits, and it comes as soon as you drive. */
     toSurprise(kind) {
-      const night = ['stars', 'lanterns'].includes(kind), sky = { night: night ? 1 : 0, rain: 0, fog: kind === 'ship' ? 40 : 1, wind: 0.8, cloud: 0.3 }; for (let w = settings.seed, n = 0; n < 60; n++, w = w % 1e9 + 1) { const R = createRoad({ seed: w, curves: settings.curves }), T = createTerrain(R, w), M = createMoments({ road: R, terrain: T, seed: w }); M.sky(sky); let at = null; if (kind === 'train') { R.regions.index(26000); const b = R.regions.list.find(p => p.kind === 'viaduct' && p.to < 25000); if (b) at = b.from - 480; } else for (let s = 2600; s < 14000 && at === null; s += 240) if (M.fits(kind, { s: s + 160, d: 1.95, v: 28, dir: 1 })) at = s; if (at === null) continue;
-        traffic.clear(); game.rebuild(w, settings.curves); game.goTo(at); game.setHour(night ? 22.5 : 15, true); weather.set(kind === 'ship' ? 'mist' : 'clear', true); moments.want(kind); game.setState('drive'); return; }
+      const { sky, hour, weather: air } = skyFor(kind); for (let w = settings.seed, n = 0; n < 60; n++, w = w % 1e9 + 1) { const R = createRoad({ seed: w, curves: settings.curves }), T = createTerrain(R, w), M = createMoments({ road: R, terrain: T, seed: w }); M.sky(sky); let at = null; if (kind === 'train') { R.regions.index(26000); const b = R.regions.list.find(p => p.kind === 'viaduct' && p.to < 25000); if (b) at = b.from - 480; } else for (let s = 2600; s < 14000 && at === null; s += 240) if (M.fits(kind, { s: s + 160, d: 1.95, v: 28, dir: 1 })) at = s; if (at === null) continue;
+        traffic.clear(); game.rebuild(w, settings.curves); game.goTo(at); game.setHour(hour, true); weather.set(air, true); moments.want(kind); game.setState('drive'); return; }
     },
     /** While developing, `?bridge=arch` in the address: a new drive starts just before a bridge of that kind. */
     toBridge(kind) { let w = settings.seed, b; for (; ; w = w % 1e9 + 1) { const R = createRoad({ seed: w, curves: settings.curves }).regions; R.index(26000); b = R.list.find(p => p.kind === kind && p.to < 25000); if (b) break; } const now = game.hour; traffic.clear(); game.rebuild(w, settings.curves); game.goTo(b.from - 380); game.setHour(now); game.setState('drive'); },

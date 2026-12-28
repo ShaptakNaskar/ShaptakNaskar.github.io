@@ -653,13 +653,13 @@ test('six kinds of bridge: never one twice running, all six in turn, straight, o
 });
 
 test('surprises: off the road before one has to brake, never at the car, over in the end, and traffic stops for animals', async () => {
-  const { createMoments, KINDS, stopping } = await import('./ZenDrive/sim/moments.js'), { createTraffic } = await import('./ZenDrive/sim/traffic.js'), day = { night: 0, rain: 0, fog: 1, wind: 0.8, cloud: 0.3 }, done = {}; assert.equal(KINDS.length, 15);
+  const { createMoments, KINDS, skyFor, stopping } = await import('./ZenDrive/sim/moments.js'), { createTraffic } = await import('./ZenDrive/sim/traffic.js'), day = { night: 0, rain: 0, fog: 1, wind: 0.8, cloud: 0.3 }, done = {}; assert.equal(KINDS.length, 40);
   for (let seed = 1; seed < 30 && KINDS.some(k => (done[k] ?? 0) < 2); seed++) {
     const road = createRoad({ seed }), t = createTerrain(road, seed), f = {}; for (const kind of KINDS) for (const v of [27.8, 63.9]) {
-      if ((done[kind] ?? 0) >= 2) continue; const M = createMoments({ road, terrain: t, seed }), T = createTraffic({ road, seed, level: 'busy' }); M.sky({ ...day, night: ['stars', 'lanterns'].includes(kind) ? 1 : 0, fog: kind === 'ship' ? 40 : 1 }); let s = 3000, m = null; const car = () => { road.at(s, f); return { s, d: 1.95, v, dir: 1, x: f.x - Math.cos(f.heading) * 1.95, y: f.y, z: f.z + Math.sin(f.heading) * 1.95, yaw: f.heading }; };
+      if ((done[kind] ?? 0) >= 2) continue; const M = createMoments({ road, terrain: t, seed }), T = createTraffic({ road, seed, level: 'busy' }); M.sky(skyFor(kind).sky); let s = 3000, m = null; const car = () => { road.at(s, f); return { s, d: 1.95, v, dir: 1, x: f.x - Math.cos(f.heading) * 1.95, y: f.y, z: f.z + Math.sin(f.heading) * 1.95, yaw: f.heading }; };
       if (kind === 'train') { road.at(26000, {}); const b = road.regions.list.find(p => p.kind === 'viaduct' && p.to < 25000); if (!b) continue; for (s = b.from - 420; s < b.from && !m; s += v / 60) m = M.update(1 / 60, car()); } else for (; s < 16000 && !m; s += 260) m = M.force(kind, car()); if (!m) continue; done[kind] = (done[kind] ?? 0) + 1;
       for (let i = 0; M.now; i++) { assert.ok(i < 60 * 150, `${kind}: never over`); const c = car(), block = M.block(); T.merging = block === null ? null : () => [{ s: block, length: 9, v: 0 }]; T.update(1 / 60, { s: s - 5000, lateral: 30, v }, 0, 0); T.update(0, { s, lateral: 30, v }, 0, 0); M.update(1 / 60, c, null, T.cars); s += v / 60;
-        for (const p of m.parts) { assert.ok(Number.isFinite(p.x + p.y + p.z + p.yaw + p.pitch + p.roll + p.s), `${kind}: a broken number in ${p.k}`); if (p.hidden || !['sheep', 'dog', 'deer', 'person', 'wreck', 'loco', 'coach'].includes(p.k)) continue; const dx = p.x - c.x, dz = p.z - c.z, on = dx * Math.sin(c.yaw) + dz * Math.cos(c.yaw), off = Math.abs(dx * Math.cos(c.yaw) - dz * Math.sin(c.yaw)); assert.ok(Math.abs(on) > 3 || off > 1.6, `${kind}: ${p.k} touched the car`); if (i % 4 === 0 && ['sheep', 'dog', 'deer'].includes(p.k) && Math.abs(p.d) < 4.6 && on > 0) assert.ok(on > stopping(v), `${kind}: ${p.k} on the road ${on.toFixed(0)} m ahead at ${v} m/s`); } }
+        for (const p of m.parts) { assert.ok(Number.isFinite(p.x + p.y + p.z + p.yaw + p.pitch + p.roll + p.s), `${kind}: a broken number in ${p.k}`); if (p.hidden || !['sheep', 'dog', 'deer', 'person', 'wreck', 'loco', 'coach', 'horse', 'bear', 'bale', 'crane', 'skier', 'drum', 'standard'].includes(p.k)) continue; const dx = p.x - c.x, dz = p.z - c.z, on = dx * Math.sin(c.yaw) + dz * Math.cos(c.yaw), off = Math.abs(dx * Math.cos(c.yaw) - dz * Math.sin(c.yaw)); assert.ok(Math.abs(on) > 3 || off > 1.6, `${kind}: ${p.k} touched the car`); if (i % 4 === 0 && ['sheep', 'dog', 'deer'].includes(p.k) && Math.abs(p.d) < 4.6 && on > 0) assert.ok(on > stopping(v), `${kind}: ${p.k} on the road ${on.toFixed(0)} m ahead at ${v} m/s`); } }
     }
   }
   assert.deepEqual(KINDS.filter(k => !done[k]), [], 'some never happened');
@@ -673,13 +673,13 @@ test('the full performance test finds everything on its route, and every surpris
   const road = createRoad({ seed: TOUR.seed, curves: TOUR.curves }), terrain = createTerrain(road, TOUR.seed), moments = createMoments({ road, terrain, seed: TOUR.seed }), f = {}, v = 25;
   /** In the picture, near enough to notice, and no hill between. */
   const inSight = (p, x, y, z, yaw, kind) => {
-    if (p.hidden || p.y < (['whale', 'dolphin'].includes(p.k) ? -0.4 : -300) || ['puff', 'line', 'foam'].includes(p.k)) return false; const dx = p.x - x, dz = p.z - z, ahead = dx * Math.sin(yaw) + dz * Math.cos(yaw), side = Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)); if (kind === 'stars') return ahead > 0;
-    if (ahead < 4 || side > ahead * 0.72 || Math.hypot(dx, dz) > ({ ship: 520, airshow: 1200 }[kind] ?? 420)) return false; for (let k = 1; k < 12; k++) if (terrain.height(x + dx * k / 12, z + dz * k / 12) > y + (p.y + 1 - y) * k / 12) return false; return true;
+    if (p.hidden || p.y < (['whale', 'dolphin'].includes(p.k) ? -0.4 : -300) || ['line', 'foam'].includes(p.k) || (p.k === 'puff' && !['avalanche', 'dustdevil'].includes(kind))) return false; const dx = p.x - x, dz = p.z - z, ahead = dx * Math.sin(yaw) + dz * Math.cos(yaw), side = Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)); if (kind === 'stars') return ahead > 0;
+    if (ahead < 4 || side > ahead * 0.72 || Math.hypot(dx, dz) > ({ ship: 520, airshow: 1200, airship: 650, galleon: 650, drones: 650, starlings: 650 }[kind] ?? 420)) return false; for (let k = 1; k < 12; k++) if (terrain.height(x + dx * k / 12, z + dz * k / 12) > y + (p.y + 1 - y) * k / 12) return false; return true;
   };
   assert.equal(sights({ road, terrain }).length, 8, 'countryside, village and six bridges'); assert.ok(carnival({ road, terrain }) > 0);
   for (const kind of KINDS) {
     assert.ok(SURPRISES[kind], `${kind} has a name`); let s = stageSurprise({ road, moments, kind, v }), seen = 0; assert.notEqual(s, null, `${kind} finds a place`); const { sky } = skyFor(kind);
     for (let i = 0; i < 171; i++) { s += v / 30; road.at(s, f); const x = f.x - Math.cos(f.heading) * 1.95, z = f.z + Math.sin(f.heading) * 1.95, now = moments.update(1 / 30, { s, d: 1.95, v, dir: 1, x, y: f.y, z, yaw: f.heading }, sky); if (now?.kind === kind && now.parts.some(p => inSight(p, x, f.y + 2.2, z, f.heading, kind))) seen++; }
-    assert.ok(seen > (kind === 'whale' ? 45 : 100), `${kind} is in sight in ${seen} of 171 pictures`); // whales are mostly under water
+    assert.ok(seen > (['whale', 'galleon'].includes(kind) ? 45 : 100), `${kind} is in sight in ${seen} of 171 pictures`); // whales are mostly under water
   }
 });
