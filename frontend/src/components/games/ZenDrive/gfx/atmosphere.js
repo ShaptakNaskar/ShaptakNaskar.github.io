@@ -2,7 +2,7 @@
 // A small sky-view table is ray-marched when the sun moves; the dome, the
 // distance haze and the reflections all read it, so they always agree.
 import * as THREE from 'three';
-import { U, SAFE_STEP, COMMON, SKY_LOOKUP, FULLSCREEN, fullscreen, pass } from './shared.js';
+import { U, SAFE_STEP, COMMON, SKY_LOOKUP, FULLSCREEN, fullscreen, pass, LITE } from './shared.js';
 import { clamp, lerp, smoothstep } from '../sim/noise.js';
 
 const RAY = [5.802e-3, 13.558e-3, 33.1e-3], OZ = [0.65e-3, 1.881e-3, 0.085e-3], RG = 6360, RT = 6460;
@@ -56,21 +56,26 @@ vec4 clouds(vec3 d,vec3 sky){if(d.y<.004)return vec4(0.);
 const DOME = /* glsl */`
 precision highp float; in vec3 vDir; out vec4 o; uniform vec3 uMoonDir; uniform float uEnv;
 ${SAFE_STEP}${COMMON}${SKY_LOOKUP}${CLOUDS}
+#ifdef LITE
+#define NOISE(p) textureLod(uNoise,p,1.) // stars, moon, storm and lightning are inside conditions: see post.js on Direct3D
+#else
+#define NOISE(p) texture(uNoise,p)
+#endif
 float h3(vec3 p){p=fract(p*vec3(443.897,441.423,437.195));p+=dot(p,p.yzx+19.19);return fract((p.x+p.y)*p.z);}
 vec3 stars(vec3 d){d=normalize(vec3(d.x,d.y*.86+d.z*.5,d.z*.86-d.y*.5));vec3 c=vec3(0.);for(int i=0;i<2;i++){float k=i==0?95.:210.;vec3 g=floor(d*k),f=fract(d*k)-.5;float r=h3(g+float(i)*7.);if(r>.987){vec3 j=(vec3(h3(g+1.),h3(g+2.),h3(g+3.))-.5)*.5;float s=smoothstep(.16,.0,length(f-j));float m=pow(h3(g+4.),5.)*1.4+.12;c+=s*m*mix(vec3(1.,.78,.6),vec3(.7,.84,1.),h3(g+5.));}}
  float band=exp(-pow(dot(d,normalize(vec3(.5,.35,-.6)))*3.2,2.));
  // Measured along the Milky Way and across it. Measured round the zenith it was pinched there into long streaks. The turn
  // (whole repeats of the texture, so it closes) meets itself straight down, out of sight.
- vec2 q=vec2(atan(dot(d,vec3(.565,.414,.713)),dot(d,vec3(-.582,.813,-.011)))/6.2831853,dot(d,vec3(.584,.409,-.701)));c+=band*vec3(.020,.022,.034)*(texture(uNoise,q*vec2(4.,.7)).r*1.8*smoothstep(.2,.8,texture(uNoise,q*vec2(12.,1.9)+.2).g));return c;}
+ vec2 q=vec2(atan(dot(d,vec3(.565,.414,.713)),dot(d,vec3(-.582,.813,-.011)))/6.2831853,dot(d,vec3(.584,.409,-.701)));c+=band*vec3(.020,.022,.034)*(NOISE(q*vec2(4.,.7)).r*1.8*smoothstep(.2,.8,NOISE(q*vec2(12.,1.9)+.2).g));return c;}
 void main(){vec3 d=normalize(vDir);vec3 sky=skyLookup(vec3(d.x,max(d.y,.0),d.z));vec3 c=sky;
  if(uNight>.02&&uEnv<.5)c+=stars(d)*uNight*(1.-uOver)*smoothstep(-.02,.25,d.y)*.9;
  float mu=dot(d,uSunDir);if(uEnv<.5){float disc=smoothstep(.99994,.99997,mu);c+=uSunColor*disc*26.*pow(1.-uOver,2.)*smoothstep(-.01,.0,d.y);
-  float mm=dot(d,uMoonDir);if(mm>.9994&&uNight>.02){vec3 r=normalize(cross(uMoonDir,vec3(0,1,0))),u=cross(r,uMoonDir);vec2 q=vec2(dot(d,r),dot(d,u))/.0205;float rr=dot(q,q);if(rr<1.){float lim=sqrt(1.-rr);float mar=texture(uNoise,q*.13+.37).r;c=mix(c,vec3(.95,.93,.86)*(.55+.45*lim)*mix(.45,1.1,smoothstep(.35,.62,mar)),smoothstep(1.,.93,rr)*uNight);}}
+  float mm=dot(d,uMoonDir);if(mm>.9994&&uNight>.02){vec3 r=normalize(cross(uMoonDir,vec3(0,1,0))),u=cross(r,uMoonDir);vec2 q=vec2(dot(d,r),dot(d,u))/.0205;float rr=dot(q,q);if(rr<1.){float lim=sqrt(1.-rr);float mar=NOISE(q*.13+.37).r;c=mix(c,vec3(.95,.93,.86)*(.55+.45*lim)*mix(.45,1.1,smoothstep(.35,.62,mar)),smoothstep(1.,.93,rr)*uNight);}}
   c+=vec3(.5,.6,.8)*uNight*(pow(max(mm,0.),900.)*.10+pow(max(mm,0.),40.)*.012);}
  c+=uSunColor*(pow(max(mu,0.),420.)*.55+pow(max(mu,0.),36.)*.03)*step(uEnv,.5);
  vec4 k=clouds(d,sky);k.rgb*=mix(1.,.55+.75*k.a,uOver);c=mix(c,k.rgb,k.a*mix(1.,.62,uOver));
- if(uOver>.01&&d.y>0.){vec2 q=d.xz/(d.y+.16);vec2 w=uWind*uTime*.0016;float s=texture(uNoise,q*.045+w).r*.6+texture(uNoise,q*.13+w*1.8).g*.28+texture(uNoise,q*.41+w*2.6).b*.12;float belly=smoothstep(.28,.74,s);c*=mix(1.,mix(.52,1.42,belly),uOver*smoothstep(.0,.22,d.y));}
- if(uFlash>.004&&uEnv<.5&&d.y>0.){float az=atan(d.x,d.z)-uBolt.x;az=atan(sin(az),cos(az));float h=clamp(d.y/.42,0.,1.);float jag=(texture(uNoise,vec2(h*.55+uBolt.y,.31)).r-.5)*.34+(texture(uNoise,vec2(h*2.7+uBolt.y,.77)).g-.5)*.09;float x=abs(az-jag);float br=abs(az-jag-(h<.55?(.55-h)*.35*(texture(uNoise,vec2(h*1.3-uBolt.y,.1)).r-.2):9.));float bolt=(exp(-x*900.)+exp(-x*70.)*.16+(exp(-br*1200.)*.6))*smoothstep(1.,.75,h);c+=vec3(.75,.85,1.)*bolt*uFlash*mix(22.,5.5,uNight);c+=vec3(.5,.62,1.)*uFlash*exp(-abs(az)*1.6)*k.a*mix(1.,.16,uNight);}
+ if(uOver>.01&&d.y>0.){vec2 q=d.xz/(d.y+.16);vec2 w=uWind*uTime*.0016;float s=NOISE(q*.045+w).r*.6+NOISE(q*.13+w*1.8).g*.28+NOISE(q*.41+w*2.6).b*.12;float belly=smoothstep(.28,.74,s);c*=mix(1.,mix(.52,1.42,belly),uOver*smoothstep(.0,.22,d.y));}
+ if(uFlash>.004&&uEnv<.5&&d.y>0.){float az=atan(d.x,d.z)-uBolt.x;az=atan(sin(az),cos(az));float h=clamp(d.y/.42,0.,1.);float jag=(NOISE(vec2(h*.55+uBolt.y,.31)).r-.5)*.34+(NOISE(vec2(h*2.7+uBolt.y,.77)).g-.5)*.09;float x=abs(az-jag);float br=abs(az-jag-(h<.55?(.55-h)*.35*(NOISE(vec2(h*1.3-uBolt.y,.1)).r-.2):9.));float bolt=(exp(-x*900.)+exp(-x*70.)*.16+(exp(-br*1200.)*.6))*smoothstep(1.,.75,h);c+=vec3(.75,.85,1.)*bolt*uFlash*mix(22.,5.5,uNight);c+=vec3(.5,.62,1.)*uFlash*exp(-abs(az)*1.6)*k.a*mix(1.,.16,uNight);}
  if(uEnv>.5){float g=smoothstep(.015,-.03,d.y);vec3 land=(uAmbient*.9+uKeyColor*max(uKeyDir.y,0.)*.32)*vec3(.115,.105,.06);vec3 sea=sky*.45;c=mix(c,mix(sea,land,smoothstep(-.35,.25,d.x)),g);
   float hill=.05+.10*smoothstep(-.1,.8,d.x);c=mix(c,mix(land*1.2,sky,.45),smoothstep(hill,hill-.03,d.y)*smoothstep(-.02,.0,d.y)*smoothstep(-.15,.25,d.x));c=min(c,vec3(30.));}
  o=vec4(max(c,0.),1.);}`;
@@ -81,6 +86,7 @@ export function createAtmosphere(renderer) {
   const uMoonDir = { value: new THREE.Vector3() }, uMoon = { value: 0 };
   const lutPass = pass(LUT, { uSunDir: U.uSunDir, uHaze: U.uHaze, uMoonDir, uMoon });
   const domeMat = env => new THREE.ShaderMaterial({
+    onBeforeCompile: shader => { if (LITE.on) shader.fragmentShader = `#define LITE\n${shader.fragmentShader}`; }, customProgramCacheKey: () => (LITE.on ? 'zd-sky-lite' : 'zd-sky'),
     glslVersion: THREE.GLSL3, side: THREE.DoubleSide, depthWrite: false, depthTest: !env, toneMapped: false, uniforms: { ...U, uMoonDir, uEnv: { value: env ? 1 : 0 } }, fragmentShader: DOME,
     vertexShader: env ? 'out vec3 vDir;void main(){vDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}'
       : 'out vec3 vDir;void main(){vec2 q=vec2((gl_VertexID<<1)&2,gl_VertexID&2)*2.-1.;vec4 v=inverse(projectionMatrix)*vec4(q,1.,1.);vDir=(inverse(viewMatrix)*vec4(v.xyz/v.w,0.)).xyz;gl_Position=vec4(q,.9999999,1.);}',

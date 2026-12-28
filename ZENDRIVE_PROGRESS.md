@@ -220,6 +220,30 @@ overlook we passed".
    226 draw commands with the same picture; road built in steps. Processor slowed 6 times, 230 km/h, Low: 34 to 45 fps,
    hitches over 40 ms 16 to 1. The cross-hatch was the film grain's patterned noise; it is random now. Report 5 has
    driving runs for what timing cannot see. So of the list below, item 2 and the road half of item 3 are done.
+   **The work PC, report 7** (2026-12-28: i5-6400, 8 GB, HD Graphics 530, 1366x768, Chrome on Windows), fps at 90 and 230 km/h:
+   Lite 58 56, Low 30 46 (the 30 has a 5 s freeze in it), Medium 29 29, High 23 23. Places on Lite, day and night: cliffs 54 52,
+   forest 48 45, town 56 53, bridge 52 50, pass 59 57. A finished frame on Lite: 15.5 ms (pass) to 21.8 (forest); 16.7 is needed.
+   - The graphics are the limit, not the processor: scripts take 4 to 5 ms. On Medium a quarter of the pixels saves 54 %.
+   - Nearly every late frame is one missed screen refresh (34 ms), not a hitch. New road and shaders are hardly to blame.
+   - Automatic resolution was off for these runs, and the player had not driven yet. Expected, not measured: 0.8 on Lite holds 60.
+   - Suspect, not a finding: switching quality compiles shaders again, slow on Direct3D: 4951 ms once, 234 ms of drawing once.
+   - The test drives the old loop: countryside, villages, new bridges and surprises are not in it. To do in 5.4: put them in,
+     bring the forest on Lite under 16 ms, and find the 5 s freeze.
+
+### Lite on weak graphics chips (2026-12-28, done, live)
+Measured on the work PC itself (i5-6400, HD 530, 956x465), live against new, in turn, day / night, ms for a finished frame:
+forest 23.2/23.1 -> 14.0/14.8, cliffs 18.7/19.5 -> 11.9/13.0, town 16.0/17.5 -> 10.4/11.5, bridge 18.8/19.8 -> 11.0/12.0,
+pass 16.1/16.9 -> 10.3/11.5, countryside 17.5/16.4 -> 10.6/11.4, village 16.7/19.4 -> 11.3/12.9.
+The game's own places test, with traffic, by day: cliffs 22.1 -> 11.7, forest 26.3 -> 14.4, town 18.7 -> 10.8, bridge 18.6 -> 10.4, pass 16.3 -> 10.5.
+- Main cause: Direct3D does a whole `if` or loop for every pixel when it holds a texture read without a given mip level. The haze
+  pass did the corner shading and wet mirror that way with both off (4.0 -> 1.0 ms). Also in the sky, rock and road rain. Medium,
+  Low and High still have it; fixing it there too is the next easy win.
+- Lite only: land drawn last (all levels, same picture), one shadow sample except on road and land, lower texture filtering,
+  headlights and leaf glow worked out per corner, middle tree model up close while the finest one still throws the leaf shadow.
+- Tried and dropped: middle model's leaf shadow (light flickers over the road), one shadow sample on the road (stepped car shadow),
+  leaving out shadows that cannot be seen (no gain).
+- Second PC, GT 710 (report before): cliffs 27.7, forest 27.5, town 21.3, bridge 22.5, pass 25.8. Not measured since.
+- Still open: the 5 to 10 s freeze when a level is first used (both PCs).
    **iPhone 16e, report 5** (2026-12-26, with Lite and the joined slices), fps at 90 and 230 km/h: Lite 59 60, Low 59 59,
    Medium 57 58, High 58 44. In report 4, already warm: Low 52 51, Medium 49 47, High 42 42.
    - Then it slowed: plain Medium 48 49 50, in the storm 44, and 28.5 at the end, after the trials that push the chip.

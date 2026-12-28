@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { LITE } from './shared.js';
 
 const BASE = `${import.meta.env?.BASE_URL ?? '/'}zendrive/`;
 export const LAYERS = ['rocky_terrain_02', 'leafy_grass', 'rock_face_03', 'coast_sand_01', 'asphalt_04'];
@@ -26,10 +27,11 @@ async function textureArray(names, size, srgb, anisotropy, tick) {
 
 export async function loadAssets(renderer, { textureSize = 1024, onProgress = () => {} } = {}) {
   let done = 0; const total = 21, tick = () => onProgress(++done / total);
-  const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  // How many samples a slanted surface may take: dear on a built-in graphics chip, and Lite's picture is small.
+  const aniso = Math.min(LITE.on ? 2 : 8, renderer.capabilities.getMaxAnisotropy());
   const loader = new GLTFLoader().setPath(BASE).setMeshoptDecoder(MeshoptDecoder);
   const textures = new THREE.TextureLoader().setPath(BASE);
-  const tex = async (n, srgb, repeat = true) => { const t = await textures.loadAsync(n); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; tick(); return t; };
+  const tex = async (n, srgb, repeat = true) => { const t = await textures.loadAsync(n); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = LITE.on ? 1 : 4; tick(); return t; };
   const gltf = async n => { const g = await loader.loadAsync(n); tick(); return g; };
   const [albedo, normal, car, trees, farA, farN, pine, oak, bush, barkPine, barkOak, carAO, weave, tread] = await Promise.all([
     textureArray(LAYERS.map(l => `${l}_a.webp`), textureSize, true, aniso, tick), textureArray(LAYERS.map(l => `${l}_n.webp`), textureSize, false, Math.min(4, aniso), tick),

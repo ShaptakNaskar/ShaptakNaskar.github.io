@@ -26,6 +26,12 @@ export const LITE = { on: false };
 /** Two levels of detail share the changeover: each pixel belongs to one or the other, by the same random pattern, and
  *  the share moves over with distance. Together they always cover everything, so nothing pops and nothing shows through. */
 export const MELT = 'float zdGrain(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}\n';
+/** Lite reads the shadow map once, already smoothed over four texels by the chip, not at five scattered places. On the
+ *  road and the land (`soft`) that shows as steps along the edge of the car's shadow, so there it is still five, but with the
+ *  mip level given, which lets Direct3D skip them all where no shadow reaches (see post.js). */
+const SHADOWS = THREE.ShaderChunk.shadowmap_pars_fragment;
+const ONE_TAP = SHADOWS.replace(/shadow = \(\s*texture\( shadowMap, vec3\( shadowCoord\.xy \+ vogelDiskSample\( 0[\s\S]*?\) \* 0\.2;/, 'shadow = textureLod( shadowMap, shadowCoord.xyz, 0. );');
+const FIVE_TAPS = SHADOWS.replace(/texture\( shadowMap, (vec3\( shadowCoord\.xy \+ vogelDiskSample\( \d, 5, phi \) \* radius, shadowCoord\.z \)) \)/g, 'textureLod( shadowMap, $1, 0. )');
 const DULL = () => THREE.ShaderChunk.lights_fragment_maps.replace(/radiance \+= getIBLRadiance\([^;]*;/, '');
 export function patch(material, key, p) {
   material.onBeforeCompile = shader => {
@@ -36,7 +42,7 @@ export function patch(material, key, p) {
     f('#include <common>', SAFE_STEP + COMMON + (p.fPars ?? '')); f('#include <map_fragment>', p.fMap); f('#include <normal_fragment_maps>', p.fNormal);
     f('#include <roughnessmap_fragment>', p.fRough); f('#include <metalnessmap_fragment>', p.fMetal); f('#include <emissivemap_fragment>', p.fEmissive); f('#include <lights_fragment_end>', p.fLight);
     f('#include <opaque_fragment>', p.fEnd);
-    if (LITE.on) { shader.fragmentShader = `#define LITE\n${shader.fragmentShader}`; if (p.dull) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', DULL()); }
+    if (LITE.on) { shader.fragmentShader = `#define LITE\n${shader.fragmentShader}`.replace('#include <shadowmap_pars_fragment>', p.soft ? FIVE_TAPS : ONE_TAP); shader.vertexShader = `#define LITE\n${shader.vertexShader}`; if (p.dull) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', DULL()); }
     if (p.replace) for (const [a, b] of p.replace) shader.fragmentShader = shader.fragmentShader.replace(a, b);
   };
   material.customProgramCacheKey = () => (LITE.on ? `${key}-lite` : key);
@@ -94,6 +100,6 @@ export function makeNoiseTexture(size = 512) {
   };
   const r = field(1, 6, 4, false), g = field(50, 5, 8, false), b = field(90, 5, 6, true);
   for (let i = 0; i < size * size; i++) { data[i * 4] = r[i] * 255; data[i * 4 + 1] = g[i] * 255; data[i * 4 + 2] = b[i] * 255; data[i * 4 + 3] = random() * 255; }
-  const t = new THREE.DataTexture(data, size, size); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
+  const t = new THREE.DataTexture(data, size, size); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = LITE.on ? 1 : 4; t.needsUpdate = true;
   return t;
 }
