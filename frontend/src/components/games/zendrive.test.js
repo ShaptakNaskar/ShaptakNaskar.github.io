@@ -683,3 +683,58 @@ test('the full performance test finds everything on its route, and every surpris
     assert.ok(seen > (['whale', 'galleon'].includes(kind) ? 45 : 100), `${kind} is in sight in ${seen} of 171 pictures`); // whales are mostly under water
   }
 });
+
+// ---- The laws of a heavy car. Each was broken by a friend of ours before it was written down here.
+
+test('the automatic is always in the right gear: down through the box under braking, first at a stop, whatever happened', async () => {
+  const { VEHICLES } = await import('./ZenDrive/sim/vehicles.js');
+  for (const [id, V] of Object.entries(VEHICLES)) for (const brake of [0.4, 1]) {
+    const H = V.handling, c = createCar({ ...pad, vehicle: id }); c.place(0, 0); const m = c.motion; m.vz = m.speed = H.topSpeed * 0.85; while (m.speed / (H.topSpeed * H.gears[m.gear - 1]) > 0.9 && m.gear < H.gears.length) m.gear++;
+    let low = 0, worst = 0, last = m.gear, ups = 0; hold(c, 25, { brake }, x => { if (x.speed < 0.4) return; const revs = x.speed / (H.topSpeed * H.gears[x.gear - 1]); low = x.gear > 1 && revs < 0.2 ? low + 1 / 60 : 0; worst = Math.max(worst, low); if (x.gear > last) ups++; last = x.gear; });
+    assert.ok(worst < 0.25, `${id} lugs for ${worst} s at brake ${brake}`); assert.equal(ups, 0, `${id} changes up while braking`); assert.equal(m.gear, 1, `${id} stops in ${m.gear}`);
+  }
+});
+
+test('the handbrake stops the car properly, a little longer than the brakes, and both together shortest', () => {
+  const stop = input => { const c = onPad(100), z = c.motion.z; let far = 0; hold(c, 6, input, m => { if (m.speed < 0.4 && !far) far = m.z - z; }); return far; };
+  const foot = stop({ brake: 1 }), hand = stop({ handbrake: true }), both = stop({ brake: 1, handbrake: true });
+  assert.ok(foot > 20 && foot < 28, `foot ${foot}`); assert.ok(hand > foot * 1.1 && hand < foot * 1.3, `hand ${hand}, foot ${foot}`); assert.ok(both < foot && both > foot * 0.8, `both ${both}`);
+});
+
+test('full opposite lock on the gas swings a drift to the other side in under a second, again and again; less lock still ends it', () => {
+  for (const kmh of [70, 110, 160]) for (const first of [1, -1]) {
+    const c = onPad(kmh), m = c.motion; let side = first; hold(c, 0.3, { throttle: 1, steer: side, handbrake: true }); hold(c, 1, { throttle: 1, steer: side }); assert.ok(m.drift, 'drifting');
+    for (let n = 0; n < 12; n++) { side = -side; const was = Math.sign(m.slip); let at = 0; hold(c, 1, { throttle: 1, steer: side }, (x, t) => { if (!at && Math.sign(x.slip) !== was && Math.abs(x.slip) > 0.3) at = t; }); assert.ok(at > 0.1 && at < 0.8, `swing ${n} at ${kmh}: ${at}`); assert.ok(m.drift, 'and the slide goes on'); assert.ok(slideOf(m) < 60, 'without a spin'); }
+    hold(c, 1.6, { throttle: 1, steer: -side * 0.5 }); assert.ok(!m.drift && slideOf(m) < 3, `half lock ends it: ${slideOf(m)}`);
+  }
+});
+
+test('the car drives on the ground that is drawn, not on the ground between its points', async () => {
+  const { COLUMNS, ROW, columnAt } = await import('./ZenDrive/sim/lattice.js');
+  for (const seed of [3, 21]) { const road = createRoad({ seed }), t = createTerrain(road, seed); for (let r = 700; r < 5000; r += 371) { const z = r * ROW, s = road.sAtZ(z), f = road.at(s, {}), sec = 1 / Math.cos(f.heading); if (t.spur(s) || t.spur(s + 80) || t.spur(s - 80)) continue; for (let c = 12; c < COLUMNS.length - 12; c += 3) { const x = Math.fround(f.x + columnAt(c, sec)); assert.ok(Math.abs(t.drawn(x, z) - t.height(x, z)) < 0.05, 'the same at every point'); }
+    let last = null; for (let x = f.x + 20; x < f.x + 90; x += 0.25) { const h = t.drawn(x, z + 1.7); if (last !== null) assert.ok(Math.abs(h - last) < 1.6, 'and no gaps between them'); last = h; } } }
+});
+
+test('a million random drives in small: nothing snaps, lifts, bounces, climbs or passes through anything', async () => {
+  const { VEHICLES } = await import('./ZenDrive/sim/vehicles.js'), ids = Object.keys(VEHICLES), D = 1 / 60, G = 9.81, RAIL = HALF_WIDTH + 1.25; let q = 4242; const R = () => (q = (q * 16807) % 2147483647) / 2147483647; const seen = { rail: 0, bridge: 0, fell: 0, flights: 0, rolls: 0 };
+  for (const seed of [5, 21, 77, 130]) {
+    const road = createRoad({ seed }), t = createTerrain(road, seed), rails = [], bridges = []; for (let s = 2600; s < 26000; s += 25) { if ([0, 30, 60, 90].every(k => t.hasRail(s + k))) rails.push(s); if (t.span(s) > 0.9) bridges.push(s); }
+    for (let n = 0; n < 110; n++) {
+      const kind = ['wild', 'rail', 'bridge'][n % 3], id = ids[n % ids.length], from = a => a[Math.floor(R() * a.length)] + R() * 25, s = kind === 'wild' ? 2600 + R() * 23000 : from(kind === 'rail' ? rails : bridges); if (!Number.isFinite(s)) continue; seen[kind] = (seen[kind] ?? 0) + 1;
+      const out = R() < 0.6, lat = kind === 'wild' ? -(8 + R() * 60) : kind === 'rail' ? RAIL + (out ? 1 : -1) * (2 + R() * 2) : (R() < 0.5 ? -1 : 1) * (HALF_WIDTH + 1.2 + R() * 4), turn = kind === 'wild' ? (R() - 0.5) * 6 : kind === 'rail' ? (out ? 1 : -1) * (0.1 + R()) : (R() - 0.5) * 2;
+      const c = createCar({ road, terrain: t, hasRail: t.hasRail, solids: () => [], vehicle: id }); c.place(s, lat); const m = c.motion; if (m.y < 0.5 && kind !== 'bridge') continue; const v = Math.min(4 + R() * 45, c.spec.handling.topSpeed); m.yaw += turn; m.vx = Math.sin(m.yaw) * v; m.vz = Math.cos(m.yaw) * v; m.speed = v; if (kind === 'bridge') { m.y = road.at(s).y - 0.8 - R() * 2; m.grounded = false; }
+      let input = { throttle: 1, brake: 0, steer: 0, handbrake: false }, side = 0, hops = 0, since = 9, air = 0, low = 0, top = 0, rolled = false; const what = () => `${kind} ${id} seed ${seed} drive ${n}`;
+      for (let i = 0; i < 300; i++) {
+        if (i % 24 === 0) input = { throttle: R() < 0.75 ? 1 : 0, brake: R() < 0.15 ? 1 : 0, steer: R() < 0.5 ? R() * 2 - 1 : 0, handbrake: R() < 0.08 };
+        const { x, y, z, vy } = m, sp = Math.hypot(m.vx, m.vz), E = (sp * sp + vy * vy) / 2 + G * y; c.update(D, input); if (i < 2) continue; if (m.y < -1) { if (kind === 'bridge') seen.fell++; break; }
+        const v1 = Math.hypot(m.vx, m.vz), big = Math.max(sp, v1), gone = Math.hypot(m.x - x, m.z - z), rise = m.y - y, now = (v1 * v1 + m.vy * m.vy) / 2 + G * m.y;
+        assert.ok(gone <= big * D * 1.03 + 0.02, `${what()} snapped ${gone.toFixed(2)} m at ${big.toFixed(1)} m/s`); assert.ok(Math.abs(rise) <= Math.hypot(big, Math.max(Math.abs(vy), Math.abs(m.vy))) * D * 1.1 + 0.1, `${what()} was lifted ${rise.toFixed(2)} m`);
+        assert.ok(now - E <= (c.spec.handling.launch * 1.1 + 1) * Math.max(big, 1) * D + 1.5, `${what()} got energy from nowhere: ${(now - E).toFixed(1)}`);
+        if (kind === 'rail') { const w = c.surface.lateral - RAIL, by = road.at(c.surface.s).y; if (!t.hasRail(c.surface.s - 4) || !t.hasRail(c.surface.s + 4) || m.y > by + 0.85 || m.y < by - 1.1) side = 0; else if (Math.abs(w) > 0.75) { assert.ok(!side || side === Math.sign(w), `${what()} went through the rail`); side = Math.sign(w); } }
+        if (kind === 'bridge' && t.span(c.surface.s) > 0.9 && Math.abs(c.surface.lateral) < HALF_WIDTH) assert.ok(!m.grounded || m.y < road.at(c.surface.s).y - 0.3, `${what()} was put back on the bridge`);
+        if (!m.grounded) { if (!air) low = top = m.y; top = Math.max(top, m.y); air += D; } else { if (air > 0.12) seen.flights++; if (air > 0.05 && top - low > 0.12) { hops = since < 1 ? hops + 1 : 0; assert.ok(hops < 2, `${what()} kept jumping`); } if (air > 0.05) since = 0; air = 0; since += D; } if (c.pose.tumble && !rolled) { rolled = true; seen.rolls++; }
+      }
+    }
+  }
+  assert.ok(seen.rail > 80 && seen.fell > 30 && seen.flights > 60 && seen.rolls > 5, `it was really tried: ${JSON.stringify(seen)}`);
+});

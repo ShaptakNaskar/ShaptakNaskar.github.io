@@ -14,15 +14,10 @@ import { CROPS } from '../sim/fields.js';
 import { portalFace } from './tube.js';
 import { gantry, roadsideSign } from './signs.js';
 import { RAIL_OFFSET } from '../sim/car.js';
+import { CHUNK, COLUMNS, ROW, ROWS, columnAt } from '../sim/lattice.js';
 
-export const CHUNK = 64;
-const ROWS = 16, ROW = CHUNK / ROWS;
+export { CHUNK };
 
-// Column offsets from the road centre (+ is inland/left, matching +x).
-const COLUMNS = (() => {
-  const side = (limit, dense) => { const out = [3, 5, 6.4, 8]; let o = 8; while (o < limit) { o += o < 40 ? 2.6 : o < dense ? 7 : Math.max(9, o * 0.095); out.push(o); } return out; };
-  return [...side(3400, 330).reverse().map(v => -v), 0, ...side(3600, 60)];
-})();
 const SEA_COLUMNS = COLUMNS.filter(c => c < -14).length, INLET_COLUMNS = COLUMNS.filter(c => c < 960).length; // under a bridge the sea goes on inland, up its valley
 const BESIDE = COLUMNS.filter(c => Math.abs(c) < 25); // the same spacing again around a second road
 
@@ -80,7 +75,7 @@ export function createWorld({ road, terrain, materials, seed, vegetation, first 
     for (let r = 0; r < RN; r++) {
       if (r && r % 4 === 0) yield;
       const z = z0 + (r - 1) * ROW; road.at(road.sAtZ(z), f); const cx = f.x, sec = 1 / Math.cos(f.heading);
-      for (let c = 0; c < PLAIN; c++) { const o = COLUMNS[c]; row[c] = cx + o * lerp(sec, 1, smoothstep(12, 90, Math.abs(o))); }
+      for (let c = 0; c < PLAIN; c++) row[c] = cx + columnAt(c, sec);
       if (beside) { two.road.at(z <= zSplit ? k0.s : two.road.sAtZ(z), spurAt); const sx = z <= zSplit ? cx : spurAt.x; for (let c = 0; c < BESIDE.length; c++) row[PLAIN + c] = sx + BESIDE[c] * sec; row.sort(); }
       for (let c = 0; c < CN; c++) { const k = r * CN + c, x = row[c]; PX[k] = x; H[k] = terrain.height(x, z, info); LAT[k] = Math.min(Math.abs(info.lateral), info.spur ?? 99) * Math.sign(info.lateral || 1); PULL[k] = info.pull; AT[k] = info.s; }
       // Where the extra columns end, the edge has to be the edge the next slice draws.

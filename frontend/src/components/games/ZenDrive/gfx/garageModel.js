@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { patch } from './shared.js';
 import { APPLY_LIGHTS, HEADLIGHTS, V_WORLD, V_WORLD_POST } from './ground.js';
-import { PAINTS, makeContact, makeGlass, makePaint } from './carModel.js';
+import { PAINTS, makeContact, makeGlass, makePaint, rollOver } from './carModel.js';
 import { damp } from '../sim/noise.js';
 
 const BASE = `${import.meta.env?.BASE_URL ?? '/'}zendrive/`, MASK = 'gl_FragColor.a=0.;', V = { vPars: V_WORLD, vPost: V_WORLD_POST, fPars: HEADLIGHTS };
@@ -25,7 +25,7 @@ export async function loadGarageModel(id, spec) {
   const contact = makeContact(spec.halfWidth * 2.65, spec.length * 1.2); root.add(contact); const lamp = { head: 0, tail: 0 }, target = new THREE.Color(), eul = new THREE.Euler(0, 0, 0, 'YXZ'), glass = body.children.find(m => m.name === 'body-glass');
   function setPaint(pid, instant) { const p = PAINTS.find(x => x.id === pid) ?? PAINTS[0]; target.setRGB(...p.a); M.paint.roughness = p.rough; M.paint.metalness = p.metal; if (instant) M.paint.color.copy(target); }
   function update(car, dt, view) {
-    const p = car.pose, m = car.motion; M.paint.color.lerp(target, 1 - Math.exp(-dt * 7)); root.position.set(view.x, view.y, view.z); root.quaternion.setFromEuler(eul.set(p.groundPitch, p.yaw, p.groundRoll)); body.rotation.set(p.pitch + (p.joltPitch ?? 0), 0, p.roll + (p.joltRoll ?? 0)); body.position.y = p.heave + (p.jolt ?? 0);
+    const p = car.pose, m = car.motion; M.paint.color.lerp(target, 1 - Math.exp(-dt * 7)); root.position.set(view.x, view.y, view.z); root.quaternion.setFromEuler(eul.set(p.groundPitch, p.yaw, p.groundRoll)); rollOver(root, p, view); body.rotation.set(p.pitch + (p.joltPitch ?? 0), 0, p.roll + (p.joltRoll ?? 0)); body.position.y = p.heave + (p.jolt ?? 0);
     wheels.forEach((w, i) => { w.hub.position.y = w.y - 0.004 + car.wheels[i].travel; w.hub.rotation.y = i < 2 ? m.wheelAngle : 0; w.spin.rotation.x = car.wheels[i].spin; }); if (steer) steer.rotation.z = m.steer * 1.9;
     lamp.head = damp(lamp.head, view.lights, 9, dt); lamp.tail = damp(lamp.tail, car.braking ? 1 : 0, car.braking ? 40 : 14, dt); glow.value.set(0.25 + lamp.head * view.glow * 5, lamp.head * view.glow * 0.6 + lamp.tail * (2.2 + view.glow * 3.5), lamp.head * view.glow * 0.18); contact.material.opacity = view.contact; if (glass) glass.visible = !view.cockpit;
   }

@@ -28,12 +28,14 @@ export function makeDrive({ ratios, torque, force, shift, idle = 800 / 7200, ove
     resist: speed => roll + air * speed * speed };
 }
 
-/** Automatic: gear changes follow how hard you ask, with a wide gap between up and down so it never hunts. */
-export function chooseGear(drive, m, speed, gas, dt) {
+/** Automatic: how many gears to go up or down. Changes follow how hard you ask, with a wide gap between up and down so it never hunts. */
+export function chooseGear(drive, m, speed, gas, dt, brake = 0) {
   m.demand = gas > m.demand ? gas : m.demand + (gas - m.demand) * (1 - Math.exp(-dt / 1.1)); // quick to ask, slow to give up
   const x = drive.road(speed, m.gear), up = 0.56 + 0.41 * m.demand, down = 0.27 + 0.42 * m.demand;
   if (m.gear < drive.gears.length && x > (gas > 0.1 ? up : 0.985)) return 1; // off the gas it holds the gear, for engine braking
-  if (m.gear > 1 && x < down && drive.road(speed, m.gear - 1) < Math.min(up - 0.07, 0.74)) return -1; // no point in a gear that is nearly used up
-  return 0;
+  // Down: straight to the gear the speed calls for, past as many as it takes. On the gas no gear that is nearly used up; off it
+  // the revs are kept alive, higher the harder one brakes, so that the right gear is in before it is wanted, and first at a stop.
+  const floor = gas > 0.1 ? down : 0.24 + 0.16 * brake, most = gas > 0.1 ? Math.min(up - 0.07, 0.74) : 0.8; let g = m.gear; while (g > 1 && drive.road(speed, g) < floor && drive.road(speed, g - 1) < most) g--;
+  return g - m.gear;
 }
 export const wouldOverRev = (drive, speed, gear) => clamp(gear, 1, drive.gears.length) === gear && drive.road(speed, gear) > 1.01;

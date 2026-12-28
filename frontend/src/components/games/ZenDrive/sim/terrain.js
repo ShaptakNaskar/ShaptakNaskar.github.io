@@ -7,6 +7,7 @@ import { createPier } from './places.js';
 import { createSites } from './sites.js';
 import { createFields } from './fields.js';
 import { TRACK } from './bridges.js';
+import { CHUNK, createLattice } from './lattice.js';
 
 export const SEA_LEVEL = 0;
 const STACK_CELL = 120;
@@ -165,7 +166,13 @@ export function createTerrain(road, seed = 1) {
   /** Every tunnel mouth that can be seen from the road between s0 and s1: which road, where on it, and which way is in. */
   function portals(s0, s1) { const out = [], k = regions.forkNear(s0); for (const f of new Set([k, regions.forkNear(s1)])) { if (!f) continue; if (f.taken) { const s = f.s + FORK.exit; if (s >= s0 && s < s1) out.push({ road, s, way: -1, fork: f }); } else { const p = spur(f.s), s = f.s + FORK.portal, own = road.sAtZ(p.road.at(s, {}).z); if (own >= s0 && own < s1) out.push({ road: p.road, s, way: 1, fork: f }); } } return out; }
   /** The same, but standing on whatever has been built there: for cameras. */
-  function top(x, z) { surface(x, z, under); if (under.tunnel) return under.height; const h = height(x, z), p = pier.at(x, z, stand) ?? sites.at(road.sAtZ(z), x, z, stand); return p ? Math.max(h, p.height) : h; }
+  /** Height of the land as it is drawn. Close beside a second road the points lie closer than the lattice knows; there it is the exact height. */
+  const lattice = createLattice(road, height), beside = {};
+  function drawn(x, z) {
+    const z0 = Math.floor(z / CHUNK) * CHUNK, two = spur(road.sAtZ(z0)) ?? spur(road.sAtZ(z0 + CHUNK)); if (two) { two.road.at(Math.max(two.fork.s, two.road.sAtZ(z)), beside); if (Math.abs(x - beside.x) < 26) return height(x, z); }
+    return lattice(x, z);
+  }
+  function top(x, z) { surface(x, z, under); if (under.tunnel) return under.height; const h = drawn(x, z), p = pier.at(x, z, stand) ?? sites.at(road.sAtZ(z), x, z, stand); return p ? Math.max(h, p.height) : h; }
   /** The inlet under the bridge, and the river valley it comes down. */
   function coast(x, z, info) {
     const g0 = shore(x, z, info), s = road.sAtZ(z), g = bridgeNear(s), h = g.kind === 'viaduct' ? railbed(g, s, x, z, g0) : g0; if (s <= g.from || s >= g.to) return h; road.at(s, zFrame);
@@ -220,7 +227,7 @@ export function createTerrain(road, seed = 1) {
     if (a <= HALF_WIDTH) { out.height = pull.y + pull.bank * d; out.offroad = false; return out; }
     const paved = pull.y + pull.bank * clamp(d, -HALF_WIDTH, HALF_WIDTH);
     const p = pulloff(pull.s);
-    const ground = height(x, z);
+    const ground = drawn(x, z);
     out.height = lerp(paved, ground, smoothstep(HALF_WIDTH, HALF_WIDTH + 0.7, a));
     out.offroad = a > HALF_WIDTH + 0.5 && !(fork && a < HALF_WIDTH + 7 && Math.abs(other.lateral) < HALF_WIDTH + 7) && !(d > 0 && d < HALF_WIDTH + 13 && p > 0.5);
     out.gravel = d > 0 && d < HALF_WIDTH + 13 && p > 0.5 ? 1 : 0;
@@ -247,7 +254,7 @@ export function createTerrain(road, seed = 1) {
     return r;
   }
 
-  return { fields, bay, railway, pier, sites, spur, portals, top, wallAt, span, onBridge, outlook, hasRail, lighthouse, height, surface, pulloff, viewpoint, shoreline, dropOnSeaSide, noise, fbm };
+  return { fields, bay, railway, pier, sites, spur, portals, top, wallAt, span, onBridge, outlook, hasRail, lighthouse, height, drawn, surface, pulloff, viewpoint, shoreline, dropOnSeaSide, noise, fbm };
 }
 
 export const START_S = 2400;

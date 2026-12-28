@@ -45,6 +45,11 @@ export const makePaint = o => patch(new THREE.MeshPhysicalMaterial({ clearcoat: 
 export const makeGlass = (tint = 0.42) => patch(new THREE.MeshStandardMaterial({ color: 0x020303, roughness: 0.03, metalness: 0, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }), 'zd-glass', {
   ...V, fPars: `${HEADLIGHTS} uniform float uTint;`, uniforms: { uTint: { value: tint } }, fEnd: 'float fr=pow(1.-abs(dot(normalize(vViewPosition),normal)),4.);gl_FragColor=vec4(min(outgoingLight,vec3(40.))*(.75+fr),clamp(uTint+fr*.5,0.,.96));',
 });
+const AXIS = new THREE.Vector3(0, 0, 1), turned = new THREE.Quaternion(), top = new THREE.Vector3();
+/** A car going over turns about its middle, not about the ground between its wheels, and lies on its side as wide as it is. From inside it is not shown. */
+export function rollOver(root, p, view) {
+  const r = p.tumble; if (!r || view.cockpit) return; root.position.add(top.set(0, 0.6, 0).applyQuaternion(root.quaternion)); root.quaternion.multiply(turned.setFromAxisAngle(AXIS, r)); root.position.sub(top.set(0, 0.6, 0).applyQuaternion(root.quaternion)); root.position.y += 0.42 * Math.abs(Math.sin(r)) + 0.05 * (1 - Math.cos(r));
+}
 /** Soft contact shadow so a car sits on the road under any light. */
 export function makeContact(width, length) {
   const cs = document.createElement('canvas'); cs.width = 64; cs.height = 128; const g = cs.getContext('2d'), im = g.createImageData(64, 128); for (let y = 0; y < 128; y++) for (let x = 0; x < 64; x++) { const u = Math.max(0, Math.abs(x / 63 - 0.5) * 2 - 0.55) / 0.45, v = Math.max(0, Math.abs(y / 127 - 0.5) * 2 - 0.74) / 0.26, d = clamp(1 - Math.hypot(u, v), 0, 1); im.data[(y * 64 + x) * 4 + 3] = 235 * d * d * (3 - 2 * d); } g.putImageData(im, 0, 0);
@@ -107,7 +112,7 @@ export function createCarModel(assets) {
   const eul = new THREE.Euler(0, 0, 0, 'YXZ');
   function update(car, dt, view) {
     const p = car.pose, m = car.motion, k = 1 - Math.exp(-dt * 7); M.paint1.color.lerp(target.a, k); M.paint2.color.lerp(target.b, k); M.trim.color.lerp(target.t, k);
-    root.position.set(view.x, view.y, view.z); root.quaternion.setFromEuler(eul.set(p.groundPitch, p.yaw, p.groundRoll)); // sit on the ground plane
+    root.position.set(view.x, view.y, view.z); root.quaternion.setFromEuler(eul.set(p.groundPitch, p.yaw, p.groundRoll)); rollOver(root, p, view); // sit on the ground plane
     body.rotation.set(p.pitch + (p.joltPitch ?? 0), 0, p.roll + (p.joltRoll ?? 0)); body.position.y = p.heave + (p.jolt ?? 0);
     wheels.forEach((w, i) => { w.hub.position.y = w.y - 0.004 + car.wheels[i].travel; w.hub.rotation.y = w.front ? m.wheelAngle : 0; w.spin.rotation.x = car.wheels[i].spin; });
     steer.quaternion.setFromAxisAngle(YOKE, -m.steer * 1.15); boss.rotation.y = -m.steer * 1.15;

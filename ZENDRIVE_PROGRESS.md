@@ -241,6 +241,28 @@ overlook we passed".
    - The test drives the old loop: countryside, villages, new bridges and surprises are not in it. To do in 5.4: put them in,
      bring the forest on Lite under 16 ms, and find the 5 s freeze.
 
+### Friends' eight complaints (2026-12-28, in progress, NOT pushed)
+Order agreed: car physics first, the player drives it, only then the rest.
+The player wants ALL eight added (said 2026-12-28). What the friends said, and where each stands:
+
+| # | Feedback | Status |
+|---|---|---|
+| 1 | "when my speed goes low for that gear, it should switch like an automatic, your game is switching it like a sequential" | built, player happy |
+| 2 | Most surprises and places are on one side of the road; "there are plenty good spots" on the other for POIs too. Goal: 45-55 % each side, with real sea-side spots (cliff tops, piers, beaches, lay-bys), repeats under 7 % | TO DO |
+| 3 | Analogue dials are cool but "too analogue", make the game look old; "research how stuff used to look in that era, keep the modern hud". Goal: real dashboards of each era incl. early digital, show references and 3 directions BEFORE building | TO DO |
+| 4 | "Why is braking with handbrake so slow than normal brake" | built, player happy |
+| 5 | Mountains: at the peak the car "goes insane", jumps around, scales cliffs, forces itself level; on the plain it "does not have any weight", jumps "once or twice or thrice" | built, player happy; the flat-ground bounce was never reproduced exactly, ask the friend to retry |
+| 6 | Holding a drift one way "will not let me face" the other | built, player happy |
+| 7 | Barriers: from the outside "i touch it and i snap to road", bridges too, "i was going to fall and instead i just get snapped" | built, player happy |
+| 8 | Drones should write text, "Welcome to Sappy's Zendrive", plus funny, witty, corny fake adverts, to be replaced by real sponsors later. Goal: 40 invented adverts in one file, no real brands or people, readable in 2 s at 100 km/h, no flashing | TO DO |
+
+Last check for all of it: the same friends drive 20 minutes, told nothing, and none of the eight comes back.
+
+- **1. Car physics: built, player drove it and is happy (2026-12-28), not committed.** `sim/contact.js` is the body off the tarmac (gravity, paid-for lifts, tyres that let go on slopes, one landing); `sim/lattice.js` is the *drawn* ground, shared with `gfx/world.js`, because the car used to drive on exact ground up to 8 m off the picture. One two-sided `barrier()` for rails, walls and parapets; `ground(x, z, out, y)` knows a car below a deck is not on it. Rolling over (`pose.tumble`) always ends on the wheels, by choice. `surface.wild` switches it on; on tarmac nothing runs and drives replay bit-identical.
+- Automatic skips gears; handbrake 78 % of the brakes; near-full opposite lock (>0.85) on the gas swings a drift over, less ends it.
+- Tools in `workshop/tools/`: `fuzz.mjs` (the laws; `ONLY=seed:drive AT=t` traces one), `replay.mjs` (old against new), `phys.mjs` (pictures). Look at pictures too: they found the drawn-ground fault, the numbers did not.
+- **2. Both sides of the road** (82 of 83 places and 25 of 40 surprises are inland). **3. Dials**: research, show 3 directions BEFORE building. **4. Drones** that write text and 40 invented adverts in one file.
+
 ### Lite on weak graphics chips (2026-12-28, done, live)
 Measured on the work PC itself (i5-6400, HD 530, 956x465), live against new, in turn, day / night, ms for a finished frame:
 forest 23.2/23.1 -> 14.0/14.8, cliffs 18.7/19.5 -> 11.9/13.0, town 16.0/17.5 -> 10.4/11.5, bridge 18.8/19.8 -> 11.0/12.0,

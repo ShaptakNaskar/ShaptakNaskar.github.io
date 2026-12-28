@@ -27,7 +27,7 @@ const PLAIN = { grip: 1, pull: 1, drag: 1 };
 /** Every value the car keeps between steps starts here. One left out turns into NaN and quietly breaks a rule. */
 export function createMotion({ x = 0, z = 0, y = 0, yaw = 0 } = {}) {
   return { x, z, y, yaw, vx: 0, vz: 0, vy: 0, yawRate: 0, pathRate: 0, steer: 0, throttle: 0, brake: 0, rpm: 0, gear: 1, shiftTime: 0, autoCooldown: 0,
-    distance: 0, speed: 0, slip: 0, drift: 0, driftTime: 0, driftOut: 0, kick: 0, grounded: true, longAcceleration: 0, lateralAcceleration: 0, wheelAngle: 0, turning: 0, tapped: 0, pinned: 0, refused: 0, flying: 0, brakeTap: 0, driftFrom: 0, demand: 0, engaged: 1, clutch: 0, load: 0, skid: 0, reverse: false, restReady: true };
+    distance: 0, speed: 0, slip: 0, drift: 0, driftTime: 0, driftOut: 0, swing: 0, kick: 0, grounded: true, longAcceleration: 0, lateralAcceleration: 0, wheelAngle: 0, turning: 0, tapped: 0, pinned: 0, refused: 0, flying: 0, brakeTap: 0, driftFrom: 0, demand: 0, engaged: 1, clutch: 0, load: 0, skid: 0, reverse: false, restReady: true };
 }
 
 export function shiftGear(m, direction, H = HANDLING) {
@@ -64,14 +64,16 @@ export function stepMotion(m, input, tach, surface, dt, transmission = 'automati
   // Lift onto the brake, then back on the gas while turning: the classic flick.
   m.brakeTap = stop > 0.4 && Math.abs(steerIn) > 0.4 && speed0 > 16 ? 0.28 : Math.max(0, m.brakeTap - dt);
   if (m.drift) {
-    m.driftTime += dt; const into = turn * m.drift; // 1 steering into the slide, -1 out of it
-    const leaving = (!hand || Math.abs(steerIn) < 0.15) && ((into < 0.12 && !(into > -0.3 && gas > 0.5 && borrow > 0.4 && bend * m.drift > 1 / 420)) || speed0 < D.minSpeed * 0.75 || (stop > 0.6 && gas < 0.3)); m.driftOut = leaving ? m.driftOut + dt * (into < -0.5 ? 1.5 : 1) : 0;
+    m.driftTime += dt; let into = turn * m.drift; // 1 steering into the slide, -1 out of it
+    // Full lock the other way with the power on: the tail swings through and the slide goes on to that side. Easing off, or only a little lock, ends it.
+    m.swing = into < -0.6 && Math.abs(steerIn) > 0.85 && gas > 0.4 && !air && speed0 > D.minSpeed * 0.8 ? m.swing + dt : 0; if (m.swing > 0.07) { m.drift = -m.drift; into = -into; m.swing = 0; m.driftOut = 0; m.driftTime = 0.3; }
+    const leaving = !m.swing && (!hand || Math.abs(steerIn) < 0.15) && ((into < 0.12 && !(into > -0.3 && gas > 0.5 && borrow > 0.4 && bend * m.drift > 1 / 420)) || speed0 < D.minSpeed * 0.75 || (stop > 0.6 && gas < 0.3)); m.driftOut = leaving ? m.driftOut + dt * (into < -0.5 ? 1.5 : 1) : 0;
     m.flying = air ? m.flying + dt : 0; if (m.driftOut > 0.26 || speed0 < 6 || m.flying > 0.35) { // going light over a crest does not end a slide; a real jump does
       if (m.driftTime > 0.8 && gas > 0.4 && speed0 > 9) m.kick = Math.min(1, m.driftTime / 2.2); m.drift = 0; }
   }
 
   // --- Path --------------------------------------------------------------------
-  const lateral = G * lerp(H.grip, H.gripFast, smoothstep(30, 68, speed0)) * grip, tight = Math.abs(u) * Math.tan(H.lock) / H.wheelbase, limit = lateral / Math.max(speed0, 1);
+  const lateral = G * lerp(H.grip, H.gripFast, smoothstep(30, 68, speed0)) * grip * (surface.wild ? 0.12 + 0.88 * surface.hold : 1), tight = Math.abs(u) * Math.tan(H.lock) / H.wheelbase, limit = lateral / Math.max(speed0, 1);
   let pathGoal, slideGoal, stiffness, damping;
   if (m.drift) {
     const into = turn * m.drift, shape = into >= 0 ? lerp(0.62, 1.12, into) : lerp(0.62, 0.10, -into);
@@ -95,7 +97,7 @@ export function stepMotion(m, input, tach, surface, dt, transmission = 'automati
   m.shiftTime = Math.max(0, m.shiftTime - dt); m.autoCooldown = Math.max(0, m.autoCooldown - dt); m.refused = Math.max(0, m.refused - dt);
   // Spinning wheels reach the redline before the road does. An automatic changes up for that too.
   m.pinned = m.drift && m.throttle > 0.3 && m.rpm > tach.redlineRPM * 0.955 ? m.pinned + dt : 0; const box = H.drive, share = speed0 / H.topSpeed, revs = share / H.gears[m.gear - 1];
-  if (m.reverse) m.gear = 1; else if (box) { if (transmission === 'automatic' && (!m.autoCooldown || m.pinned > 0.25 || box.road(speed0, m.gear) > 1.02)) { const go = chooseGear(box, m, speed0, throttle, dt); if (m.drift ? m.pinned > 0.25 || (go < 0 && box.road(speed0, m.gear - 1) < 0.5) : go) shiftGear(m, m.drift && m.pinned > 0.25 ? 1 : go, H); } } else if (transmission === 'automatic' && !m.autoCooldown) { if (m.gear < H.gears.length && (m.drift ? m.pinned > 0.25 : revs > 0.96)) shiftGear(m, 1, H); else if (m.gear > 1 && share / H.gears[m.gear - 2] < (m.drift ? 0.6 : throttle > 0.6 ? 0.74 : 0.52)) shiftGear(m, -1, H); }
+  if (m.reverse) m.gear = 1; else if (box) { if (transmission === 'automatic' && (!m.autoCooldown || m.pinned > 0.25 || box.road(speed0, m.gear) > 1.02 || (!m.shiftTime && m.gear > 1 && box.road(speed0, m.gear) < 0.12))) { const go = chooseGear(box, m, speed0, throttle, dt, brake); if ((m.drift ? m.pinned > 0.25 || (go < 0 && box.road(speed0, m.gear + go) < 0.5) : go) && shiftGear(m, m.drift && m.pinned > 0.25 ? 1 : go, H) && go < 0 && !throttle) m.autoCooldown = box.shift + 0.1; } } else if (transmission === 'automatic' && !m.autoCooldown) { if (m.gear < H.gears.length && (m.drift ? m.pinned > 0.25 : revs > 0.96)) shiftGear(m, 1, H); else if (m.gear > 1 && share / H.gears[m.gear - 2] < (m.drift ? 0.6 : throttle > 0.6 ? 0.74 : 0.52)) shiftGear(m, -1, H); }
   const lugging = transmission === 'manual' ? lerp(0.55, 1, smoothstep(0.12, 0.5, revs)) : 1, limiter = m.gear < H.gears.length || revs > 1.01 ? 1 - smoothstep(0.995, 1.03, revs) : 1; m.clutch = m.shiftTime > 0 ? 1 : 0;
   m.engaged = m.clutch ? 0 : approach(m.engaged, 1, 0.05, dt); // the clutch comes back in over a tenth of a second, not as a kick
   const slipRevs = clamp(0.30 + 0.42 * m.throttle, 0, 1) * (1 - smoothstep(0.1, 0.5, revs)), spin = m.drift ? 0.10 + 0.12 * Math.abs(slide) : 0;
@@ -107,10 +109,10 @@ export function stepMotion(m, input, tach, surface, dt, transmission = 'automati
   const push = box ? Math.min(H.launch * (1 + (looser - 1) * dirt), box.push(speed0, m.gear, m.throttle) * (dirt && m.throttle ? 1 + (looser * Math.max(0, 1 - (speed0 / (H.topSpeed * loose.top)) ** 1.55) - 1) * dirt : 1)) * m.engaged - box.resist(speed0) - H.coast * 0.6 * (1 - m.throttle) * smoothstep(0, 1, speed0) * (1 - smoothstep(3, 10, speed0)) : 0;
   if (!air) {
     a = m.reverse ? -m.throttle * 6 * clamp((9 - speed0) / 2, 0, 1) : box ? (dir < 0 ? m.throttle * pull : push) : m.throttle * pull; const drag = (box && !m.reverse && dir > 0 ? 0 : H.coast * (1 - m.throttle) * smoothstep(0, 4, speed0) + 0.0011 * speed0 * speed0 * (1 - m.throttle)) + (dirt ? dirt * (H.brake * 0.10 * Math.min(1.3, soil.drag) * (1 - Math.exp(-Math.max(0, speed0 - H.topSpeed * loose.top) / 14)) + ((1 - m.throttle) * (1.4 - loose.top) + 0.5 * Math.max(0, soil.drag - 1)) * smoothstep(0, 4, speed0)) : 0); // rolling through it: it wears speed away, and never grabs
-    const scrub = m.drift ? 0.9 + 3.4 * Math.max(0, Math.abs(slide) - 0.5) + (1 - m.throttle) * 3.2 : Math.abs(m.steer) ** 2 * 0.9 * smoothstep(10, 30, speed0), bite = m.brake * H.brake * (1 - 0.38 * dirt) * (m.drift ? 0.45 : 1) + (hand ? (m.drift ? 2.6 : 7.5) : 0);
+    const scrub = m.drift ? 0.9 + 3.4 * Math.max(0, Math.abs(slide) - 0.5) + (1 - m.throttle) * 3.2 : Math.abs(m.steer) ** 2 * 0.9 * smoothstep(10, 30, speed0), foot = m.brake * H.brake * (1 - 0.38 * dirt) * (m.drift ? 0.45 : 1), pull2 = hand ? (m.drift ? 2.6 : H.brake * 0.78 * (1 - 0.3 * dirt)) : 0, bite = (hand && !m.drift && foot ? Math.max(foot, pull2) + 0.15 * Math.min(foot, pull2) : foot + pull2) * (surface.wild ? 0.25 + 0.75 * surface.hold : 1);
     if (m.drift && a > 0) a *= 1 - smoothstep(4, 13, speed0 - m.driftFrom); // a slide keeps its speed; it is not a way to gain a lot of it
     a -= dir * (drag + scrub); if (m.kick > 0) { a += 5.5 * m.kick * smoothstep(1, 0.8, share); m.kick = Math.max(0, m.kick - dt * 1.6); }
-    a -= G * 0.55 * clamp(surface.grade || 0, -0.5, 0.5) * (speed0 > 0.5 || throttle ? 1 : 0); const hold = bite + (throttle ? 0 : 0.6); const next = u + (a - dir * bite) * dt;
+    if (!surface.wild) a -= G * 0.55 * clamp(surface.grade || 0, -0.5, 0.5) * (speed0 > 0.5 || throttle ? 1 : 0); else if (a * dir > 0) a *= surface.hold; /* on a slope the tyres can only push as hard as they hold */ const hold = bite + (throttle ? 0 : 0.6); const next = u + (a - dir * bite) * dt;
     if (!throttle && next * dir <= 0 && hold > 0) { a = -u / dt; u = 0; } else { u = next; a -= dir * bite; }
   }
   const yaw = course + slide; m.vx = Math.sin(course) * u; m.vz = Math.cos(course) * u; m.yaw += wrap(yaw - m.yaw); m.yawRate = m.pathRate + slideRate; if (Math.abs(u) < 0.05) { m.yawRate = m.pathRate = 0; }
@@ -121,7 +123,8 @@ export function stepMotion(m, input, tach, surface, dt, transmission = 'automati
   m.wheelAngle = approach(m.wheelAngle, clamp(m.drift || Math.abs(slide) > 0.12 ? -slide * 0.95 + turn * 0.12 : turn * lerp(0.55, 0.10, smoothstep(4, 45, m.speed)), -0.62, 0.62), 0.05, dt);
   m.skid = air || m.speed < 3 ? 0 : Math.max(m.drift ? 1.1 + Math.abs(slide) * 1.1 : Math.abs(slide) > 0.2 ? 1.25 : 0, hand ? 1.4 : 0, m.brake > 0.85 && m.speed > 9 ? 1.12 : 0, m.throttle > 0.9 && m.speed < 9 && !m.reverse ? 1.2 : 0, Math.abs(m.steer) > 0.95 && m.speed > 24 ? 1.0 : 0);
 
-  // Suspension: contact, gravity, and the road's own rise and fall.
+  // Suspension: contact, gravity, and the road's own rise and fall. Off the tarmac contact.js does this.
+  if (surface.wild) return;
   const height = surface.height || 0, compression = height + 0.12 - m.y; m.grounded = compression > -0.08;
   const spring = m.grounded ? Math.max(0, compression * 100 - (m.vy - (surface.rise || 0)) * 12) : 0; m.vy += (spring - G) * dt; m.y += m.vy * dt; if (m.y < height - 0.03) { m.y = height - 0.03; m.vy = Math.max(0, m.vy * -0.12); }
 }
