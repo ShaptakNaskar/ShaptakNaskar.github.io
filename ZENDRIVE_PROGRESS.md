@@ -98,7 +98,11 @@ overlook we passed".
     things. With traffic the animals at first hardly crossed at all; now at 100 km/h all deer and half the flock do; sheep in
     busy traffic at 230 mostly wait. Nothing is on the tarmac nearer than the slowest vehicle needs to stop, plus a second.
     Sounds were never checked by ear.
-  - 5.4 the rest, and new kinds of places until the repeats are down.
+  - 5.4a (done and live 2026-12-28): 59 new kinds of roadside places, 83 in all (`gfx/moreSites.js`, table in `sim/sites.js`),
+    all built in code, no download. Whatever has not been seen yet comes first, and of that what fits nowhere else. Repeats in 50 km
+    61 % -> 2 % (middle of 60 worlds, worst 14 %). Same frame time and draw commands. All 83 driven into (`allsites.mjs`), pictures
+    `workshop/places-*.jpg`. Nobody has driven past them yet; the longest empty stretch is unchanged (0.8 km, worst 1.2).
+  - 5.4b NEXT: the other 25 surprises, then the robot over 1,000 worlds and the friends' test.
   Tools: workshop `variety.mjs`, `farm.mjs`, `vdrive.mjs`, `fcost.mjs`.
 - MUST NOT CHANGE: tarmac handling bit-identical, no camera shake, 240 draws on Medium, phones and Lite within 10 % of
   2026-12-27's frame time, 8 MB extra download at most and only when needed, free licences only.

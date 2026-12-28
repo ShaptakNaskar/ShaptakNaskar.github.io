@@ -5,10 +5,10 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { U, patch } from './shared.js';
 import { mulberry32 } from '../sim/noise.js';
+import { WHITE, CREAM, IRON, STEEL, RED, TEAL, GOLD, BLUE, GREEN, STONE, WOOD, LOG, PALE, SLATE, SNOW, HAY, RUST, TYRE, LAMP, pane } from './palette.js';
+import { MORE } from './moreSites.js';
 
 export const tint = (g, c) => { if (g.index) g = g.toNonIndexed(); g.deleteAttribute('uv'); const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set(c, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
-const WHITE = [0.68, 0.67, 0.63], CREAM = [0.66, 0.60, 0.46], IRON = [0.08, 0.085, 0.09], STEEL = [0.34, 0.36, 0.38], RED = [0.46, 0.07, 0.045], TEAL = [0.08, 0.34, 0.36], GOLD = [0.62, 0.42, 0.08], BLUE = [0.10, 0.22, 0.42], GREEN = [0.12, 0.28, 0.13], STONE = [0.27, 0.26, 0.24], WOOD = [0.26, 0.17, 0.10], LOG = [0.34, 0.23, 0.13], PALE = [0.46, 0.35, 0.21], SLATE = [0.11, 0.12, 0.14], SNOW = [0.72, 0.75, 0.80], HAY = [0.52, 0.40, 0.14], RUST = [0.32, 0.13, 0.06], TYRE = [0.03, 0.03, 0.032];
-const LAMP = [0.5, 0.05, 2], pane = v => [0.5, v, 2]; // as in dress.js: blue above 1.5 is glass, green says when its light is on
 const PI = Math.PI;
 
 export function kit(seed) {
@@ -159,6 +159,7 @@ Object.assign(BUILD, {
   glasshouse(k) { for (let i = 0; i < 3; i++) { const z = -13 + i * 13, x = 32; for (const e of [-1, 1]) k.glass(22, 2.4, x, 1.2, z + e * 4.5, e > 0 ? 0 : PI, 0.62 + 0.3 * k.r()); k.glass(9, 2.4, x - 11, 1.2, z, -PI / 2, 0.7); for (const e of [-1, 1]) k.put(new THREE.PlaneGeometry(22, 5).rotateX(-PI / 2 + e * 0.46).translate(x, 3.5, z + e * 2.24), pane(k.r() < 0.4 ? 0.3 : 0.8)); for (let j = 0; j <= 8; j++) { const a = x - 11 + j * 2.75; for (const e of [-1, 1]) { k.box(0.1, 2.4, 0.1, a, 0, z + e * 4.5, WHITE); k.rod([a, 2.4, z + e * 4.5], [a, 4.65, z], 0.09, WHITE); } } k.block(x, z, 22, 9); } k.box(3, 2.6, 4, 15, 0, 14, CREAM); k.roof(3.6, 1.2, 4.6, 15, 2.6, 14, SLATE); k.solid(15, 14, 2.2); for (let i = 0; i < 24; i++) k.box(1, 0.35, 1, 13 + (i % 4) * 1.3, 0, -14 + Math.floor(i / 4) * 1.4, k.one([RED, GOLD, GREEN, [0.4, 0.1, 0.35]])); },
   oast(k) { const x = 29, n = 1 + Math.floor(k.r() * 3); k.box(8, 5, 15, x + 3, 0, 0, RUST); k.roof(9, 3.4, 16, x + 3, 5, 0, k.one([SLATE, RED])); k.block(x + 3, 0, 8, 15); for (let i = 0; i < n; i++) { const z = (i - (n - 1) / 2) * 6.4; k.tube(2.8, 2.8, 5.6, x - 4, 0, z, RUST, 14); k.tube(3, 0.7, 5.2, x - 4, 5.6, z, k.one([RED, SLATE]), 14); k.put(new THREE.ConeGeometry(0.85, 1.8, 10, 1).rotateZ(0.5).translate(x - 4.2, 11.2, z), WHITE); k.solid(x - 4, z, 2.9); } for (let i = 0; i < 4; i++) k.glass(1.1, 1.2, x - 1.03, 3.4, -5.5 + i * 3.6, -PI / 2, k.r()); k.car(15, 9, 1.2); k.fence(11, -16, 11, -5); },
 });
+Object.assign(BUILD, MORE);
 /** Sheep, cow or horse: a few plain shapes, right from twenty metres. */
 export function beast(k, kind, x, z, turn) {
   const c = kind === 'sheep' ? [0.62, 0.59, 0.50] : k.one(kind === 'cow' ? [[0.30, 0.14, 0.06], [0.55, 0.52, 0.47], [0.05, 0.045, 0.04]] : [[0.22, 0.10, 0.05], [0.08, 0.05, 0.035], [0.42, 0.38, 0.33]]), s = { sheep: 0.62, cow: 1.15, horse: 1.3 }[kind], y0 = k.h ? k.h(x, z) : 0, dark = kind === 'sheep' ? [0.06, 0.05, 0.045] : c, g = (geo, q) => k.put(geo.rotateY(turn).translate(x, y0, z), q), low = k.r() < 0.6;

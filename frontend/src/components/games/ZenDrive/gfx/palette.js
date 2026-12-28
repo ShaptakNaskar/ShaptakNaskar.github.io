@@ -1,0 +1,3 @@
+// Colours of what is built beside the road, as light, not as in a paint shop.
+export const WHITE = [0.68, 0.67, 0.63], CREAM = [0.66, 0.60, 0.46], IRON = [0.08, 0.085, 0.09], STEEL = [0.34, 0.36, 0.38], RED = [0.46, 0.07, 0.045], TEAL = [0.08, 0.34, 0.36], GOLD = [0.62, 0.42, 0.08], BLUE = [0.10, 0.22, 0.42], GREEN = [0.12, 0.28, 0.13], STONE = [0.27, 0.26, 0.24], WOOD = [0.26, 0.17, 0.10], LOG = [0.34, 0.23, 0.13], PALE = [0.46, 0.35, 0.21], SLATE = [0.11, 0.12, 0.14], SNOW = [0.72, 0.75, 0.80], HAY = [0.52, 0.40, 0.14], RUST = [0.32, 0.13, 0.06], TYRE = [0.03, 0.03, 0.032];
+export const LAMP = [0.5, 0.05, 2], pane = v => [0.5, v, 2]; // as in dress.js: blue above 1.5 is glass, green says when its light is on

@@ -18,7 +18,7 @@ export function carnival({ road, terrain }) { const f = road.regions.list.find(p
 /** The sky each surprise needs, as the hour and weather to set and as its own rules see it. */
 export const skyFor = kind => { const night = kind === 'stars' || kind === 'lanterns', mist = kind === 'ship'; return { hour: night ? 22.5 : 15, weather: mist ? 'mist' : 'clear', sky: { night: night ? 1 : 0, rain: 0, fog: mist ? 40 : 1, wind: 0.8, cloud: 0.3 } }; };
 // Seconds from its beginning to the moment worth looking at. In this world they were looked up: from there it is in the picture for the next six seconds.
-const WHEN = { train: 3, birds: 14, balloon: 17, breakdown: 31.5, sheep: 31.5, deer: 17.5, duster: 25, whale: 21.5, dolphins: 27, wedding: 37, ship: 32, stars: 1.5, lanterns: 11, airshow: 11, kites: 14 };
+const WHEN = { train: 3, birds: 14, balloon: 17, breakdown: 22, sheep: 31.5, deer: 17.5, duster: 25, whale: 21.5, dolphins: 27, wedding: 37, ship: 32, stars: 1.5, lanterns: 11, airshow: 11, kites: 14 };
 
 /** Start a surprise and let it run, unseen, until a car at v m/s would be at the best place to see it. Returns that place, or null. */
 export function stageSurprise({ road, moments, kind, v = 25 }) {
