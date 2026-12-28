@@ -147,10 +147,15 @@ export function createPost(renderer) {
     let from = src; for (let i = 0; i < down.length; i++) { downP.uniforms.tColor.value = from.texture; downP.uniforms.uPx.value.set(1 / from.width, 1 / from.height); downP.uniforms.uFirst.value = i ? 0 : 1; fullscreen(renderer, downP, down[i]); from = down[i]; }
     for (let i = down.length - 1; i > 0; i--) { upP.uniforms.tColor.value = down[i].texture; upP.uniforms.uPx.value.set(1 / down[i].width, 1 / down[i].height); upP.uniforms.uGain.value = 1; fullscreen(renderer, upP, down[i - 1]); }
     const f = finalP.uniforms; f.tColor.value = src.texture; f.tBloom.value = down[0].texture; f.uExposure.value = state.exposure; f.uBloom.value = state.bloom / 2; f.uVignette.value = state.vignette; f.uFade.value = state.fade; f.uDrops.value = state.drops; f.uSlide.value = state.slide; f.uInside.value = state.inside ? 1 : 0; f.uAspect.value = w / h; fullscreen(renderer, finalP, ldr);
-    screenP.uniforms.tColor.value = ldr.texture; screenP.uniforms.uPx.value.set(1 / w, 1 / h); fullscreen(renderer, screenP, null);
+    screenP.uniforms.tColor.value = ldr.texture; screenP.uniforms.uPx.value.set(1 / w, 1 / h); fullscreen(renderer, screenP, away);
   }
+  // The canvas itself can be busy until the screen has taken the last picture from it, so whoever draws on it may wait for the
+  // next refresh. A picture that is only being timed goes to an image of the same size instead, and `show` puts it on the canvas.
+  let away = null;
+  const aside = on => { const c = renderer.domElement; if (!on) { away = null; return; } if (stage && (stage.width !== c.width || stage.height !== c.height)) { stage.dispose(); stage = null; } away = stage ??= new THREE.WebGLRenderTarget(c.width, c.height, { type: THREE.UnsignedByteType, depthBuffer: false }); }, show = () => fullscreen(renderer, screenP, null); let stage = null;
   /** Wait until everything drawn so far is really finished. Reads an internal image: the screen's own would wait for the display too. */
   const finish = () => { const px = new Uint8Array(4); renderer.readRenderTargetPixels(ldr, 0, 0, 1, 1, px); return px[3]; };
-  const dispose = () => { disposeAll(); [ao, compP, blurP, downP, upP, finalP, screenP].forEach(m => m.dispose()); };
-  return Object.assign(state, { setSize, render, cut, finish, dispose });
+  const passes = [ao, compP, blurP, downP, upP, finalP, screenP]; compP.userData.lite = finalP.userData.lite = true;
+  const dispose = () => { disposeAll(); stage?.dispose(); passes.forEach(m => m.dispose()); };
+  return Object.assign(state, { setSize, render, cut, finish, aside, show, passes, dispose });
 }

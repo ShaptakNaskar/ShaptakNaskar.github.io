@@ -67,7 +67,7 @@ export const FULLSCREEN = 'out vec2 vUv;void main(){vUv=vec2((gl_VertexID<<1)&2,
 
 const tri = new THREE.BufferGeometry();
 tri.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
-const cam = new THREE.Camera(), quad = new THREE.Mesh(tri), scene = new THREE.Scene();
+export const quad = new THREE.Mesh(tri); const cam = new THREE.Camera(), scene = new THREE.Scene();
 quad.frustumCulled = false; scene.add(quad);
 export function fullscreen(renderer, material, target, clear = false) {
   quad.material = material; renderer.setRenderTarget(target);

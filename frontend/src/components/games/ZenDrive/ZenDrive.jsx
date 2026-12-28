@@ -20,7 +20,7 @@ const webgl = () => { try { return !!document.createElement('canvas').getContext
 export default function ZenDrive() {
   const canvas = useRef(null), game = useRef(null), sound = useRef(null), controls = useRef(null), dialog = useRef(null), navigate = useNavigate();
   const [settings, setSettings] = useState(loadSettings), live = useRef(null); live.current ??= { ...settings }; // a copy: the performance test changes the engine's settings, and the screen must not follow
-  const [screen, setScreen] = useState('loading'), [load, setLoad] = useState({ p: 0, text: 'Starting' }), [error, setError] = useState(null), [ready, setReady] = useState(null), [device, setDevice] = useState('keyboard'), [song, setSong] = useState(null), [test, setTest] = useState(null);
+  const [screen, setScreen] = useState('loading'), [load, setLoad] = useState({ p: 0, text: 'Starting' }), [error, setError] = useState(null), [ready, setReady] = useState(null), [device, setDevice] = useState('keyboard'), [song, setSong] = useState(null), [test, setTest] = useState(null), [changing, setChanging] = useState(null);
 
   useEffect(() => {
     let gone = false, engine = null, saved = 0; const input = createInput(), audio = createAudio(live.current, s => { if (!gone) setSong(s && { ...s }); }); controls.current = input; sound.current = audio; input.onDevice = d => setDevice(d);
@@ -37,6 +37,7 @@ export default function ZenDrive() {
       if (!made) return; if (gone) { made.dispose(); return; } engine = made; game.current = made; saved = made.stats.trip; if (import.meta.env.DEV) window.__ZD = made;
       let padPause = 0;
       made.on((type, data) => {
+        if (type === 'level') setChanging(data);
         if (type === 'state') { setScreen(data.to); input.flush(); if (data.from === 'drive') commit(); if (data.to === 'menu' || data.from === 'menu') saved = made.stats.trip; }
         else if (type === 'impact') audio.impact(data); else if (type === 'launch' || type === 'burst') { const s = made.places.state; audio.shell(type, Math.hypot(data.x - s.x, data.z - s.z, data.y), data.big); } else if (type === 'landing') audio.landing(data); else if (type === 'splash') audio.splash(); else if (type === 'thunder') audio.thunder(data); else if (type === 'honk') audio.horn(data.car, made); else if (type === 'near') audio.whoosh(); else if (type === 'moment') audio.moment(data, made); else if (type === 'sighted') audio.chime(); else if (type === 'cruise') audio.tick();
         else if (type === 'frame') {
@@ -85,7 +86,7 @@ export default function ZenDrive() {
         {screen === 'photo' && <PhotoMode game={ready} onShutter={() => sound.current?.shutter()} onExit={() => go(ready.photoFrom === 'pause' ? 'pause' : 'drive')} />}
         {screen === 'viewer' && <Viewer game={ready} settings={settings} device={device} onBack={() => ready.closeViewer()} />}
         {screen === 'drive' && device === 'touch' && !test && <TouchControls game={ready} input={controls} tilt={settings.tilt} onTilt={v => change({ tilt: v })} onPause={() => go('pause')} onCamera={() => ready.cycleCamera()} />}
-        <SettingsDialog ref={dialog} settings={settings} onChange={change} onTest={measure} />
+        <SettingsDialog ref={dialog} settings={settings} changing={changing} onChange={change} onTest={measure} />
         {settings.meter !== 'off' && !test && <Meter game={ready} full={settings.meter === 'full'} />}
         {test && <TestPanel test={test} onStop={() => ready.setState('pause')} onClose={() => setTest(null)} />}
       </>}

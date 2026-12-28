@@ -249,7 +249,14 @@ The game's own places test, with traffic, by day: cliffs 22.1 -> 11.7, forest 26
 - Tried and dropped: middle model's leaf shadow (light flickers over the road), one shadow sample on the road (stepped car shadow),
   leaving out shadows that cannot be seen (no gain).
 - Second PC, GT 710 (report before): cliffs 27.7, forest 27.5, town 21.3, bridge 22.5, pass 25.8. Not measured since.
-- Still open: the 5 to 10 s freeze when a level is first used (both PCs).
+- The freeze when a level is first used (live): 4983 ms on the work PC, 4978 of them waiting for 30 shaders at the change between Lite
+  and the rest. `gfx/ready.js` has them made from twins of the materials while the old level goes on; `applySettings()` resolves when the new one is on.
+- Full test, report 8 (live), `sim/tour.js`: the five old countries, then world 156 with countryside, village, six bridges, carnival,
+  weather, busy traffic and all 15 surprises, 46 scenes in about 6 minutes. A timed frame is drawn beside the canvas, which could wait for the
+  screen. It found a 200 ms stall at the wedding: confetti's shader was not made beforehand. Fixed. Work PC, Lite: 10.4 to 16.3 ms a frame, the
+  storm in the forest the heaviest.
+- GT 710 with an FX-6300 (report after): Lite 44 fps at 230 km/h (24.9 before) but about 30 at 90 km/h; there the processor is the limit, 17 ms of
+  scripts and draw commands, and a quarter of the pixels gains nothing. Fewer draw commands is what would help it.
    **iPhone 16e, report 5** (2026-12-26, with Lite and the joined slices), fps at 90 and 230 km/h: Lite 59 60, Low 59 59,
    Medium 57 58, High 58 44. In report 4, already warm: Low 52 51, Medium 49 47, High 42 42.
    - Then it slowed: plain Medium 48 49 50, in the storm 44, and 28.5 at the end, after the trials that push the chip.

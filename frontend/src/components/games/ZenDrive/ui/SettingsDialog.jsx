@@ -4,7 +4,7 @@ import { SKY_NAMES } from '../sim/weather.js';
 const Range = ({ label, value, onChange, min = 0, max = 1, step = 0.05, show = v => `${Math.round(v * 100)}%` }) => <label className="zd-row"><span>{label}</span><input type="range" {...{ min, max, step, value }} aria-valuetext={show(value)} onChange={e => onChange(+e.target.value)} onInput={e => onChange(+e.target.value)} /><output>{show(value)}</output></label>;
 const Choice = ({ label, name, value, options, onChange, note }) => <fieldset className="zd-row"><legend>{label}</legend><div>{options.map(([v, t]) => <label key={v}><input type="radio" name={name} checked={value === v} onChange={() => onChange(v)} /><span>{t}</span></label>)}</div>{note && <small>{note}</small>}</fieldset>;
 
-export function SettingsDialog({ ref, settings: s, onChange, onTest }) {
+export function SettingsDialog({ ref, settings: s, changing, onChange, onTest }) {
   return (
     <dialog ref={ref} className="zd-settings" aria-labelledby="zd-settings-title" closedby="any">
       <header><h1 id="zd-settings-title">Settings</h1><form method="dialog"><button autoFocus>Done</button></form></header>
@@ -18,12 +18,12 @@ export function SettingsDialog({ ref, settings: s, onChange, onTest }) {
           <Choice label="Instruments" name="dash" value={s.dash} options={[['road', 'Road strip'], ['analogue', 'Analogue dash']]} onChange={v => onChange({ dash: v })} />
           <Range label="Passing of time" value={s.timeFlow} max={6} step={0.5} show={v => v ? `${v} min per second`.replace('1 min per', '1 min per') : 'Stopped'} onChange={v => onChange({ timeFlow: v })} /></section>
         <section><h2>Picture</h2>
-          <Choice label="Detail" name="quality" value={s.quality} options={[['lite', 'Lite'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]} onChange={v => onChange({ quality: v }, true)} />
+          <Choice label="Detail" name="quality" value={s.quality} options={[['lite', 'Lite'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]} onChange={v => onChange({ quality: v }, true)} note={changing ? 'Getting it ready. The first time takes a few seconds, and you can go on driving.' : null} />
           <label className="zd-row zd-check"><span>Adjust resolution to stay smooth</span><input type="checkbox" checked={s.adaptive} onChange={e => onChange({ adaptive: e.target.checked }, true)} /></label>
           <Range label="Brightness" value={s.brightness} min={0.7} max={1.4} onChange={v => onChange({ brightness: v })} />
           <Range label="Motion blur" value={s.motionBlur} onChange={v => onChange({ motionBlur: v })} /><Range label="Camera shake and tilt" value={s.cameraMotion} onChange={v => onChange({ cameraMotion: v })} />
           <Choice label="Performance" name="meter" value={s.meter} options={[['off', 'Hidden'], ['fps', 'Frame rate'], ['full', 'Everything']]} onChange={v => onChange({ meter: v })} />
-          <div className="zd-tests"><button type="button" className="zd-test-button" onClick={() => onTest('quick')}>Performance test, 4 minutes</button><button type="button" className="zd-test-button" onClick={() => onTest('places')}>Landscape test, 2 minutes</button><button type="button" className="zd-test-button" onClick={() => onTest('heat')}>Heat test, 5 minutes</button></div><p className="zd-credit">Drives by itself with its own fixed settings, then puts yours back and gives you a report to copy. Nothing is sent anywhere.</p></section>
+          <div className="zd-tests"><button type="button" className="zd-test-button" onClick={() => onTest('quick')}>Performance test, 4 minutes</button><button type="button" className="zd-test-button" onClick={() => onTest('full')}>Full test of everything, 7 minutes</button><button type="button" className="zd-test-button" onClick={() => onTest('heat')}>Heat test, 5 minutes</button></div><p className="zd-credit">Drives by itself with its own fixed settings, then puts yours back and gives you a report to copy. Nothing is sent anywhere.</p></section>
         <section><h2>Sound</h2>
           <Range label="Overall" value={s.master} onChange={v => onChange({ master: v })} /><Range label="Car" value={s.effects} onChange={v => onChange({ effects: v })} /><Range label="Coast" value={s.ambience} onChange={v => onChange({ ambience: v })} /><Range label="Music" value={s.music} onChange={v => onChange({ music: v })} />
           <Choice label="On the road" name="tunes" value={s.tunes} options={[['songs', 'Songs'], ['calm', 'Quiet music']]} onChange={v => onChange({ tunes: v })} /></section>

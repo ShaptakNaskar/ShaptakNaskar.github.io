@@ -36,6 +36,7 @@ import { createTerrain, START_S } from './sim/terrain.js';
 import { createCar } from './sim/car.js';
 import { clamp, damp, lerp, smoothstep } from './sim/noise.js';
 import { createGovernor, tooSoon } from './governor.js';
+import { readyShaders } from './gfx/ready.js';
 
 // lite is for phones that get hot and for computers with only the graphics built into the processor.
 // match: the canvas is as small as the picture, so the last pass and the browser have less to do as well. It does not
@@ -89,7 +90,7 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
     const start = exit?.s ?? START_S, out = exit && made.road.at(exit.s, {}); made.world = createWorld({ road: made.road, terrain: made.terrain, materials, seed, vegetation: made.vegetation, first: exit?.through ? made.road.at(exit.s - 420, {}).z : 0 }); yield made; made.landmarks = createLandmarks({ terrain: made.terrain, road: made.road, materials }); made.overlooks = createOverlooks({ road: made.road, terrain: made.terrain, seed });
     if (exit) { yield made; const n = Math.max(0, Math.round((exit.s - START_S) / 4200)); for (let i = Math.max(0, n - 1); i <= n + 2; i++) { made.terrain.viewpoint(i); yield made; } for (let i = Math.max(0, n - 1); i <= n + 2; i++) { made.overlooks.get(i); yield made; } } // finding a view takes a moment; better in here than on the way out
     const steps = buildPlaces({ terrain: made.terrain, road: made.road, materials, pier: made.terrain.pier.nearest(start) }); let at = steps.next(); while (!at.done) { yield made; at = steps.next(); } made.places = at.value; made.fireworks = createFireworks({ centre: launchPad(made.places.pier), emit: (t, d) => emit(t, d) });
-    made.moments = createMoments({ road: made.road, terrain: made.terrain, seed: seed + Math.floor(Math.random() * 1e6) }); made.traffic = createTraffic({ road: made.road, village: made.terrain.fields.village, seed, level: settings.traffic, from: exit?.through ? exit.s - 12 : 40 }); yield made; if (!exit) return made;
+    made.moments = createMoments({ road: made.road, terrain: made.terrain, seed: seed + (game.testing ? 0 : Math.floor(Math.random() * 1e6)) }); made.traffic = createTraffic({ road: made.road, village: made.terrain.fields.village, seed, level: settings.traffic, from: exit?.through ? exit.s - 12 : 40 }); yield made; if (!exit) return made;
     let still = 0; while (still < 3) { still = made.world.update(out.z, { ahead: quality.view, behind: 640, budget: 1 }) || made.world.busy ? 0 : still + 1; yield made; }
     for (let k = -80; k <= 80; k += 16) { made.vegetation.update(out.x, out.z + k, 0, 1); yield made; } made.vegetation.update(out.x, out.z, 0, exit.through ? 1 : -1, true); yield made;
     // The first time something is drawn it is sent to the graphics chip. All at once at the mouth of the tunnel that would be one
@@ -184,7 +185,7 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
         game.nearby = turning && !shaftOn ? [...traffic.cars, ...turning.cars] : (turning ?? traffic).cars; for (const t of [shaftOn ? null : traffic, turning]) { if (!t) continue; if (t.honk) emit('honk', t.honk); if (t.nearMiss && driving) { emit('near', t.nearMiss); input.rumble(0.12, 120, 0.4); } }
       }
       if (!passage.shaft && !car.surface.side && (driving || moments.now)) { // surprises
-        const q = car.surface, m = car.motion, along = m.vx * Math.sin(q.heading) + m.vz * Math.cos(q.heading), facing = Math.cos(m.yaw - q.heading) < 0 ? -1 : 1; if (moments.now || !game.testing) { const had = moments.now, on = moments.update(dt, { s: q.s, d: q.lateral, v: Math.abs(along), dir: Math.abs(along) > 2 ? Math.sign(along) : facing, x: m.x, y: car.pose.y ?? m.y, z: m.z, yaw: m.yaw }, { night: U.uNight.value, rain: weather.rain, fog: weather.fog, wind: weather.wind, cloud: weather.cloud }, traffic.cars); if (on && on !== had) emit('surprise', on.kind); for (const w of on?.said ?? []) emit('moment', { say: w, kind: on.kind, at: on.sound?.at ?? on.parts[0] }); }
+        const q = car.surface, m = car.motion, along = m.vx * Math.sin(q.heading) + m.vz * Math.cos(q.heading), facing = Math.cos(m.yaw - q.heading) < 0 ? -1 : 1; if (moments.now ? !game.testing || game.staging : !game.testing) { const had = moments.now, on = moments.update(dt, { s: q.s, d: q.lateral, v: Math.abs(along), dir: Math.abs(along) > 2 ? Math.sign(along) : facing, x: m.x, y: car.pose.y ?? m.y, z: m.z, yaw: m.yaw }, { night: U.uNight.value, rain: weather.rain, fog: weather.fog, wind: weather.wind, cloud: weather.cloud }, traffic.cars); if (on && on !== had) emit('surprise', on.kind); for (const w of on?.said ?? []) emit('moment', { say: w, kind: on.kind, at: on.sound?.at ?? on.parts[0] }); }
         const stop = moments.block(); if (!turning) traffic.merging = stop === null ? null : () => [{ s: stop, length: 9, v: 0 }];
       }
       if (driving && !game.testing && !passage.shaft && !car.surface.tunnel) { const n = overlooks.passed(car.surface.s ?? 0); if (n !== game.last) { const past = Math.max(n, game.last); mark(past); game.last = n; } }
@@ -238,9 +239,14 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
       if (at) vegetation.update(at.x, at.z, 0, own ? 1 : -1); else vegetation.update(camera.position.x + origin.x, camera.position.z + origin.z, forward.x, forward.z); } momentModels.update(live ? dt : 0, passage.shaft ? null : moments.now); landmarks.update(dt, post, camera); places.update(dt, camera, post.height, post); { // the bursts light up the whole bay, and the car with it
       const k = fireworks.update(live ? dt : 0, U.uNight.value, weather.storm ?? 0, places.state.near, post.height * camera.projectionMatrix.elements[5] * 0.5); const lamplit = U.uNight.value * smoothstep(95, 45, places.state.near); if (lamplit > 0.01) { scene.environmentIntensity += lamplit * 1.7; } if (k > 0.002) { scene.environmentIntensity += k * 2.6; key.color.lerp(fireworks.tint, k * 0.7); key.intensity += k * 1.5; } } }
     post.exposure = atmosphere.exposure * settings.brightness; post.motionBlur = quality.blur ? settings.motionBlur * (driving ? 0.55 : 0) : 0; post.bloom = lerp(0.05, 0.11, night);
-    if (stale) applySize(); const t0 = performance.now(); renderer.info.reset(); post.render(scene, camera, dt); if (game.repeat) { for (let i = 1; i < game.repeat; i++) post.render(scene, camera, dt); post.finish(); } game.drawing = performance.now() - t0; game.gpuMs = game.cost.draw = game.drawing / (game.repeat || 1); game.draws = renderer.info.render.calls; game.triangles = renderer.info.render.triangles;
+    if (stale) applySize(); if (game.repeat) post.finish(); const t0 = performance.now(); renderer.info.reset(); if (game.repeat) { post.aside(true); for (let i = 0; i < game.repeat; i++) post.render(scene, camera, dt); post.finish(); } else post.render(scene, camera, dt); game.drawing = performance.now() - t0; if (game.repeat) { post.aside(false); post.show(); } game.gpuMs = game.cost.draw = game.drawing / (game.repeat || 1); game.draws = renderer.info.render.calls; game.triangles = renderer.info.render.triangles;
   }
 
+  let change = 0; game.changing = null;
+  function setLevel() {
+    Object.assign(quality, tier(settings.quality)); if (LITE.on !== quality.lite) { LITE.on = quality.lite; scene.traverse(o => { for (const m of [o.material].flat()) if (m) m.needsUpdate = true; }); }
+    governor.reset(); key.shadow.mapSize.set(quality.shadow, quality.shadow); key.shadow.map?.dispose(); key.shadow.map = null; vegetation.setQuality(quality); trafficShadows(); game.dynamicScale = 1; resize();
+  }
   // Every car on the road has a soft blot under it anyway; the exact shadow costs eighteen draw commands.
   const trafficShadows = () => trafficModel?.group.traverse(o => { if (o.isMesh) { o.userData.shades ??= o.castShadow; o.castShadow = o.userData.shades && quality.trafficShadows; } });
   function adapt(ms) { // lower resolution before ever dropping frames
@@ -256,7 +262,7 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
   }
 
   // Compile everything before the first visible frame.
-  rig.mode = 'menu'; vegetation.update(car.motion.x, car.motion.z, 0, 1, true); game.state = 'menu'; await renderer.compileAsync?.(scene, camera); if (disposed) return null; frame(1 / 60); frame(1 / 60); onProgress?.(1, 'Ready');
+  rig.mode = 'menu'; vegetation.update(car.motion.x, car.motion.z, 0, 1, true); game.state = 'menu'; await renderer.compileAsync?.(scene, camera); await readyShaders(renderer, new THREE.Scene(), camera, LITE.on, post.passes); if (disposed) return null; frame(1 / 60); frame(1 / 60); onProgress?.(1, 'Ready');
   const onLost = e => { e.preventDefault(); cancelAnimationFrame(raf); onError?.(new Error('The graphics device was reset.')); }; canvas.addEventListener('webglcontextlost', onLost); const ro = new ResizeObserver(() => resize()); ro.observe(canvas); cleanup.push(() => ro.disconnect(), () => canvas.removeEventListener('webglcontextlost', onLost));
 
   // Traffic arrives once the game is already playable, so it never delays the start.
@@ -297,8 +303,13 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
     /** While developing, `?bridge=arch` in the address: a new drive starts just before a bridge of that kind. */
     toBridge(kind) { let w = settings.seed, b; for (; ; w = w % 1e9 + 1) { const R = createRoad({ seed: w, curves: settings.curves }).regions; R.index(26000); b = R.list.find(p => p.kind === kind && p.to < 25000); if (b) break; } const now = game.hour; traffic.clear(); game.rebuild(w, settings.curves); game.goTo(b.from - 380); game.setHour(now); game.setState('drive'); },
     home() { traffic.clear(); parkAt(START_S); while (world.update(car.motion.z, { ...span(), budget: 4 })); vegetation.rebase(); game.stats = { trip: 0, top: 0, time: 0 }; mark(0); game.setHour(settings.hour); post.cut(); game.setState('menu'); },
-    goTo(s, lateral = 1.95) { if (passage.shaft) game.toTurns(road.options.turns); tube.clear(); turning = null; traffic.merging = null; moments.clear(); nextFair(s, true); if (game.testing) traffic.restart(); else traffic.clear(); rain.cut(); car.place(s, lateral); rig.reset(car.motion.yaw); world.rebase(car.motion.x, car.motion.z); vegetation.rebase(); landmarks.rebase(); places.rebase(); while (world.update(car.motion.z, { ...span(), budget: 4 })); vegetation.update(car.motion.x, car.motion.z, 0, 1, true); post.cut(); },
-    applySettings() { overlookModel?.setUnits(settings.units === 'mph'); Object.assign(quality, tier(settings.quality)); if (LITE.on !== quality.lite) { LITE.on = quality.lite; scene.traverse(o => { for (const m of [o.material].flat()) if (m) m.needsUpdate = true; }); } governor.reset(); rig.motionScale = settings.cameraMotion; car.transmission = settings.transmission; key.shadow.mapSize.set(quality.shadow, quality.shadow); key.shadow.map?.dispose(); key.shadow.map = null; vegetation.setQuality(quality); trafficShadows(); game.dynamicScale = 1; game.timeFlow = settings.timeFlow; resize(); },
+    goTo(s, lateral = 1.95, keep = false) { if (passage.shaft) game.toTurns(road.options.turns); tube.clear(); turning = null; traffic.merging = null; if (!keep) moments.clear(); nextFair(s, true); if (game.testing) traffic.restart(); else traffic.clear(); rain.cut(); car.place(s, lateral); rig.reset(car.motion.yaw); world.rebase(car.motion.x, car.motion.z); vegetation.rebase(); landmarks.rebase(); places.rebase(); while (world.update(car.motion.z, { ...span(), budget: 4 })); vegetation.update(car.motion.x, car.motion.z, 0, 1, true); post.cut(); },
+    /** Resolves when the level that was asked for is on. Between Lite and the others that takes a few seconds the first time, and the old one stays until then. */
+    applySettings() {
+      overlookModel?.setUnits(settings.units === 'mph'); rig.motionScale = settings.cameraMotion; car.transmission = settings.transmission; game.timeFlow = settings.timeFlow; const ticket = ++change, lite = tier(settings.quality).lite, tell = to => { if (game.changing !== to) { game.changing = to; emit('level', to); } };
+      if (lite === LITE.on) { setLevel(); tell(null); return Promise.resolve(); } tell(settings.quality); const gone = () => disposed || ticket !== change;
+      return readyShaders(renderer, scene, camera, lite, post.passes, gone).catch(e => console.warn('The shaders could not be made beforehand', e)).then(() => { if (gone()) return; setLevel(); tell(null); });
+    },
     rebuild(seed, curves, layout, turns) { buildWorld(seed, curves, layout, turns); parkAt(START_S); if (!game.testing) { game.midway = false; game.stats = { trip: 0, top: 0, time: 0 }; mark(0); } // another road, another trip
       world.rebase(car.motion.x, car.motion.z); while (world.update(car.motion.z, { ...span(), budget: 4 })); vegetation.rebase(); landmarks.rebase(); places.rebase(); post.cut(); },
     /** The real car as the HUD sees it: from behind and above, at 32 headings, in its current paint. */
