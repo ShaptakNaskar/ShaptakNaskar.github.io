@@ -2,7 +2,7 @@
 // Speed is painted on it like lane lettering; the car sits on it at its true
 // position and angle; the bends are the ones really coming. Nothing is a label.
 import { REACH, STEPS, along } from './hudModel.js';
-import { drawViewer } from './viewerIcon.js';
+import { drawStop } from './stopIcon.js';
 import { clamp, lerp, smoothstep } from '../sim/noise.js';
 
 export const BOX = { w: 480, h: 440 };
@@ -46,7 +46,7 @@ export function createRoadHud() {
     for (const o of h.others) { const i = clamp(Math.max(o.z, 0) / REACH, 0, 0.999) ** (1 / 1.6) * STEPS, a = i | 0, t = i - a, w = lerp(P[a][2], P[a + 1][2], t), y = o.z < 0 ? CAR_Y - o.z * 9 : lerp(P[a][1], P[a + 1][1], t), x = lerp(P[a][0], P[a + 1][0], t) + clamp(o.d, -9, 9) * w / HALF, bw = Math.max(2.4, o.half * w / HALF), bl = Math.max(3.4, bw * o.length / o.half * 0.30 * lerp(1, 0.62, i / STEPS)), fade = o.z < 0 ? clamp(1 + o.z / 14, 0, 1) * 0.6 : lerp(1, 0.45, i / STEPS); g.globalAlpha = bw > 5 ? fade : 0; g.fillStyle = INK; g.beginPath(); g.roundRect(x - bw - 1.5, y - bl - 1.5, bw * 2 + 3, bl * 2 + 3, bw * 0.5); g.fill(); g.globalAlpha = fade; g.fillStyle = 'rgb(176 181 183)'; g.beginPath(); g.roundRect(x - bw, y - bl, bw * 2, bl * 2, bw * 0.45); g.fill(); g.fillStyle = o.dir > 0 ? TAIL : '#fff3cf'; g.globalAlpha = fade * (o.dir > 0 ? 0.65 + 0.35 * o.braking : 1); const lh = Math.max(1.6, bl * 0.22); g.fillRect(x - bw, y + bl - lh, bw * 0.7, lh); g.fillRect(x + bw * 0.3, y + bl - lh, bw * 0.7, lh); g.globalAlpha = 1; }
 
     // The next overlook, once it is on the drawn road: its sign, on the verge, where it really is.
-    if (h.overlook < REACH) { const i = clamp(h.overlook / REACH, 0, 0.999) ** (1 / 1.6) * STEPS, a = i | 0, t = i - a, x = lerp(P[a][0], P[a + 1][0], t) + lerp(P[a][2], P[a + 1][2], t), y = lerp(P[a][1], P[a + 1][1], t), k = lerp(1.05, 0.5, i / STEPS); g.save(); g.translate(x + 26 * k, y); g.scale(k, k); g.fillStyle = 'rgb(108 58 26)'; g.strokeStyle = IVORY; g.lineWidth = 2.6; g.beginPath(); g.roundRect(-19, -46, 38, 38, 6); g.fill(); g.stroke(); g.beginPath(); g.moveTo(0, -8); g.lineTo(0, 0); g.stroke(); g.fillStyle = IVORY; drawViewer(g, 0, -28, 0.36); g.restore(); }
+    if (h.overlook < REACH) { const i = clamp(h.overlook / REACH, 0, 0.999) ** (1 / 1.6) * STEPS, a = i | 0, t = i - a, x = lerp(P[a][0], P[a + 1][0], t) + lerp(P[a][2], P[a + 1][2], t), y = lerp(P[a][1], P[a + 1][1], t), k = lerp(1.05, 0.5, i / STEPS); g.save(); g.translate(x + 26 * k, y); g.scale(k, k); g.fillStyle = 'rgb(108 58 26)'; g.strokeStyle = IVORY; g.lineWidth = 2.6; g.beginPath(); g.roundRect(-19, -46, 38, 38, 6); g.fill(); g.stroke(); g.beginPath(); g.moveTo(0, -8); g.lineTo(0, 0); g.stroke(); g.fillStyle = IVORY; drawStop(g, h.stop, 0, -28, 0.36); g.restore(); }
 
     // The car stands on the same tilted ground as the road, so everything around it is foreshortened too.
     const carX = CX + shift * WIDE * grow / HALF, unitPx = 21 * grow * (car ? Math.min(1, 6.2 / car.length) : 1), flat = car?.squash ?? 0.61, course = h.heading - h.angle, half = (car?.half ?? 1) * 0.8, tail = (car?.length ?? 4.4) * 0.30;

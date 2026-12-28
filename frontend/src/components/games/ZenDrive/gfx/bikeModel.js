@@ -5,7 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { patch } from './shared.js';
 import { APPLY_LIGHTS, HEADLIGHTS, V_WORLD, V_WORLD_POST } from './ground.js';
-import { PAINTS, makeContact, makePaint } from './carModel.js';
+import { MUD, PAINTS, makeContact, makePaint } from './carModel.js';
 import { clamp, damp, lerp, smoothstep } from '../sim/noise.js';
 
 const BASE = `${import.meta.env?.BASE_URL ?? '/'}zendrive/`, MASK = 'gl_FragColor.a=0.;', V = { vPars: V_WORLD, vPost: V_WORLD_POST, fPars: HEADLIGHTS };
@@ -40,7 +40,7 @@ export async function loadBikeModel(id, spec) {
   const lid = new THREE.Group(), shaped = (g, out) => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { let x = p.getX(i), y = p.getY(i), z = p.getZ(i); const low = smoothstep(0.02, -0.11, y), front = smoothstep(-0.02, 0.10, z); x *= lerp(0.86, 0.74, low); z *= z > 0 ? 1.02 : 1.10; z += low * front * 0.034; y *= y > 0 ? 1.03 : 1.0; y -= low * (0.012 + front * 0.016); y = Math.max(y, -0.125 - front * 0.016); p.setXYZ(i, x * out, y * out, z * out); } g.computeVertexNormals(); trash.push(g); return g; }; // narrow at the jaw, long at the back, with a chin bar
   add(lid, shaped(new THREE.SphereGeometry(0.146, 44, 32), 1), M.helmet, 'body-lid'); add(lid, shaped(new THREE.SphereGeometry(0.146, 40, 16, Math.PI * 0.5 - 1.28, 2.56, 1.12, 0.74), 1.018), M.visor, 'body-visor'); add(lid, shaped(new THREE.SphereGeometry(0.146, 40, 6, Math.PI * 0.5 - 1.34, 2.68, 1.07, 0.06), 1.024), M.trim, 'body-seal'); lid.scale.setScalar(0.95); saddle.add(lid);
 
-  const contact = makeContact(0.95, spec.length * 1.12); root.add(contact); const lamp = { head: 0, tail: 0 }, target = new THREE.Color(), eul = new THREE.Euler(0, 0, 0, 'YXZ'), q = new THREE.Quaternion(), state = { foot: 0, look: 0, bars: 0 };
+  const contact = makeContact(0.95, spec.length * 1.12); root.add(contact); const lamp = { head: 0, tail: 0 }, target = new THREE.Color(), soiled = new THREE.Color(), eul = new THREE.Euler(0, 0, 0, 'YXZ'), q = new THREE.Quaternion(), state = { foot: 0, look: 0, bars: 0 };
   const pelvis = vec(SEAT), chest = new THREE.Vector3(), neck = new THREE.Vector3(), crown = new THREE.Vector3(), spine = new THREE.Vector3(), face = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), pole = new THREE.Vector3(), mid = new THREE.Vector3(), d = new THREE.Vector3(), wide = new THREE.Vector3(), tilt = new THREE.Quaternion(), lens = { up: J.shoulder.distanceTo(J.elbow), fore: J.elbow.distanceTo(J.wrist), thigh: J.hip.distanceTo(J.knee), shin: J.knee.distanceTo(J.ankle), palm: J.wrist.distanceTo(J.knuckle) };
   /** Two-bone reach: where the elbow or knee goes so that `from` meets `to`, bending toward `pole`. Moves `to` in if it is too far. */
   const reach = (from, to, l1, l2, way) => { d.subVectors(to, from); let n = d.length(); const most = (l1 + l2) * 0.995; if (n > most) { d.multiplyScalar(most / n); n = most; to.copy(from).add(d); } d.divideScalar(n); const along = (l1 * l1 - l2 * l2 + n * n) / (2 * n), out = Math.sqrt(Math.max(0, l1 * l1 - along * along)); pole.copy(way).addScaledVector(d, -way.dot(d)).normalize(); return mid.copy(from).addScaledVector(d, along).addScaledVector(pole, out); };
@@ -63,7 +63,7 @@ export async function loadBikeModel(id, spec) {
   }
   function setPaint(pid, instant) { const p = PAINTS.find(x => x.id === pid) ?? PAINTS[0]; target.setRGB(...p.a); for (const k of ['paint', 'helmet']) { M[k].roughness = p.rough; M[k].metalness = p.metal; if (instant) M[k].color.copy(target); } }
   function update(car, dt, view) {
-    const p = car.pose, m = car.motion, lean = p.lean ?? 0; M.paint.color.lerp(target, 1 - Math.exp(-dt * 7)); M.helmet.color.copy(M.paint.color); root.position.set(view.x, view.y, view.z); root.quaternion.setFromEuler(eul.set(p.groundPitch, p.yaw, 0, 'YXZ')); body.rotation.set(p.pitch * 1.5 + (p.joltPitch ?? 0) * 0.8, 0, lean); body.position.y = p.heave * 0.6 + (p.jolt ?? 0) * 0.7 + Math.abs(Math.sin(lean)) * 0.02;
+    const p = car.pose, m = car.motion, lean = p.lean ?? 0; M.paint.color.lerp(soiled.copy(target).lerp(MUD, (car.grime ?? 0) * 0.62), 1 - Math.exp(-dt * 7)); M.helmet.color.copy(M.paint.color); root.position.set(view.x, view.y, view.z); root.quaternion.setFromEuler(eul.set(p.groundPitch, p.yaw, 0, 'YXZ')); body.rotation.set(p.pitch * 1.5 + (p.joltPitch ?? 0) * 0.8, 0, lean); body.position.y = p.heave * 0.6 + (p.jolt ?? 0) * 0.7 + Math.abs(Math.sin(lean)) * 0.02;
     state.bars = clamp(m.wheelAngle, -0.5, 0.5) * (1 - smoothstep(4, 22, m.speed) * 0.55); turn.quaternion.setFromAxisAngle(axis, state.bars); wheels[0].spin.rotation.x = car.wheels[0].spin; wheels[1].spin.rotation.x = car.wheels[2].spin; lid.visible = rider.visible = !view.cockpit; arms.visible = !!view.cockpit; pose(lean, dt, car);
     lamp.head = damp(lamp.head, view.lights, 9, dt); lamp.tail = damp(lamp.tail, car.braking ? 1 : 0, car.braking ? 40 : 14, dt); glow.value.set(0.25 + lamp.head * view.glow * 5, lamp.head * view.glow * 0.6 + lamp.tail * (2.2 + view.glow * 3.5), 0); contact.material.opacity = view.contact * 0.8;
   }

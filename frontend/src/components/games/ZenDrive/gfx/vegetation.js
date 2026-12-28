@@ -29,7 +29,7 @@ export function createVegetation({ road, terrain, assets, seed }) {
   function plant(ci) {
     const r = mulberry32(ci * 104729 + seed), z0 = ci * CHUNK, out = [], here0 = regionsAt(road.sAtZ(z0 + CHUNK / 2), {});
     const put = (x, z, sp, scale, lean = 0) => {
-      const h = terrain.height(x, z, info), a = Math.min(Math.abs(info.lateral), info.spur ?? 99); if (h < 4 || (info.lateral > 0 && info.lateral < 26 && road.regions.inFork(info.s, 770, 70)) || terrain.railway(info.s, info.lateral) || terrain.pier.reserved(x, z) || terrain.sites.reserved(info.s, x, z) || (here0.town > 0.3 && a < 72 && info.lateral < 0) || a < HALF_WIDTH + (sp === 3 ? 2.2 : 5) || (info.pull > 0 && info.lateral > 0 && info.lateral < 70)) return; // nothing grows between a viewer and the sea
+      const h = terrain.height(x, z, info), a = Math.min(Math.abs(info.lateral), info.spur ?? 99); if (h < 4 || (info.lateral > 0 && info.lateral < 26 && road.regions.inFork(info.s, 770, 70)) || terrain.railway(info.s, info.lateral) || terrain.pier.reserved(x, z) || terrain.sites.reserved(info.s, x, z) || (info.lateral > 0 && terrain.bare(info.s, x, z, true)) || (here0.town > 0.3 && a < 72 && info.lateral < 0) || a < HALF_WIDTH + (sp === 3 ? 2.2 : 5) || (info.pull > 0 && info.lateral > 0 && info.lateral < 70)) return; // nothing grows between a viewer and the sea
      
       if (info.lateral < 0 && a > HALF_WIDTH + 5.7 && a < HALF_WIDTH + 8.7 && sp !== 3) return; // under the wires
       const sx = (terrain.height(x + 2, z) - h) / 2, sz = (terrain.height(x, z + 2) - h) / 2, slope = Math.hypot(sx, sz); if (slope > (sp === 3 ? 1 : 0.72)) return;
@@ -129,7 +129,7 @@ export function createVegetation({ road, terrain, assets, seed }) {
   const tiles = new Map(); let grassDensity = 1, treeReach = 1, setReach = 1, plain = false; const band = () => bands.forEach((b, i) => { const n = NEAR[i] * treeReach * (plain && CAP.mid[i] ? 1e-3 : 1), m = CAP.mid[i] ? MID[i] * treeReach : 0; b.value.set(n * START, n, m * START, m); }); band();
   const GR = GRASS_TILE / 4, GS = 1.3, GC = 22, gh = new Float32Array(2 * (GR + 1) * GC), gl = new Float32Array(gh.length), gp = new Float32Array(gh.length), cx = new Float32Array(GR + 1), sec = new Float32Array(GR + 1);
   function buildTile(ti) {
-    const r = mulberry32(ti * 7477 + seed), z0 = ti * GRASS_TILE, ox = Math.round((road.at(road.sAtZ(z0), f), f.x)), A = [], B = [], want = Math.round(2700 * grassDensity), sHere = road.sAtZ(z0), snowy = regionsAt(sHere, {}).pass, farm = regionsAt(sHere, {}).fields > 0.4, homes = farm && terrain.fields.village(sHere + GRASS_TILE / 2, 12), built = terrain.sites.near(sHere).length > 0;
+    const r = mulberry32(ti * 7477 + seed), z0 = ti * GRASS_TILE, ox = Math.round((road.at(road.sAtZ(z0), f), f.x)), A = [], B = [], want = Math.round(2700 * grassDensity), sHere = road.sAtZ(z0), snowy = regionsAt(sHere, {}).pass, farm = regionsAt(sHere, {}).fields > 0.4, homes = farm && terrain.fields.village(sHere + GRASS_TILE / 2, 12), built = terrain.sites.near(sHere).length > 0, stopHere = !!terrain.pad(sHere + 8);
     // Heights come from a coarse grid with the land mesh's own 4 m rows, so
     // tufts sit on the mesh and a tile costs a few hundred samples, not thousands.
     for (let k = 0; k < 2; k++) for (let row = 0; row <= GR; row++) { const z = z0 + row * 4; road.at(road.sAtZ(z), f); cx[row] = f.x; sec[row] = 1 / Math.cos(f.heading);
@@ -142,7 +142,7 @@ export function createVegetation({ road, terrain, assets, seed }) {
       if (Math.abs(gh[j + 1] - gh[j]) / GS > 0.85) continue; if (snowy && r() < snowy * smoothstep(96, 138, h)) continue;
       const dry = clamp(0.32 + (0.5 - lush) * 0.9 + (side > 0 ? 0.24 : 0) + (r() - 0.5) * 0.5, 0, 1), tall = r() > 0.93 ? 1.7 : 1;
       if (farm) { if (homes && a > 6.4 && r() < 0.8) continue; const p = a > 9.2 && !homes ? terrain.fields.plot(sHere + v * 4, side * a) : null; if (p && !['pasture', 'hay', 'poppies', 'orchard'].includes(p.crop) && !(side > 0 && terrain.bay(sHere) > 0.3)) continue; }
-      if (built && terrain.sites.paved(sHere, x, z) > 0.05) continue;
+      if (built && terrain.sites.paved(sHere, x, z) > 0.05) continue; if (stopHere && side > 0 && terrain.bare(sHere, x, z)) continue;
       A.push(x - ox, h - 0.03, z - z0, r() * 6.283); B.push((0.26 + 0.42 * lush * edge + 0.10 * r()) * tall, tall > 1 ? 1.15 : 0.85 + 0.3 * r(), tall > 1 ? Math.max(dry, 0.75) : dry, r());
     }
     const g = new THREE.InstancedBufferGeometry(); g.index = blade.index; g.setAttribute('position', blade.attributes.position); g.setAttribute('normal', blade.attributes.normal); g.setAttribute('aG', new THREE.InstancedBufferAttribute(new Float32Array(A), 4)); g.setAttribute('aH', new THREE.InstancedBufferAttribute(new Float32Array(B), 4)); g.instanceCount = A.length / 4;

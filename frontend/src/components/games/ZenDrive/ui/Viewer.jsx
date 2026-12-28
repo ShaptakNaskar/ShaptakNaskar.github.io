@@ -15,7 +15,7 @@ export function Viewer({ game, settings, device, onBack }) {
         <circle cx="80" cy="37" r="9" fill="none" stroke="rgb(247 240 227 / .35)" strokeWidth=".35" /><circle ref={held} cx="80" cy="37" r="9" fill="none" stroke="#ffb65c" strokeWidth=".7" pathLength="1" strokeDasharray="1" strokeDashoffset="1" transform="rotate(-90 80 37)" />
         <path ref={arrow} d="M101 32.5 L107 37 L101 41.5" fill="none" stroke="#ffb65c" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: 0 }} />
       </svg>
-      {found ? <div className="zd-found" role="status"><h2>{found.name}</h2><p>{found.line}</p><p>The next viewer is {away} up the road.</p></div> : <div className="zd-seek">{kind && <p>Somewhere out there: <b>{SIGHTS[kind].seek}</b></p>}<p className="zd-viewer-hint"><span><Keys what="sweep" device={device} /></span>{device !== 'touch' && <span><Keys what="back" device={device} /></span>}</p></div>}
+      {found ? <div className="zd-found" role="status"><h2>{found.name}</h2><p>{found.line}</p><p>The next stop is {away} up the road.</p></div> : <div className="zd-seek">{kind && <p>Somewhere out there: <b>{SIGHTS[kind].seek}</b></p>}<p className="zd-viewer-hint"><span><Keys what="sweep" device={device} /></span>{device !== 'touch' && <span><Keys what="back" device={device} /></span>}</p></div>}
       <button type="button" className="zd-viewer-back" onClick={onBack}>Step away</button>
     </section>
   );

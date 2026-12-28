@@ -112,3 +112,8 @@ fieldset.zd-row > div { display: flex; background: rgb(247 240 227 / .08); borde
 .zd[data-bare] :is(.zd-hud, .zd-now, .zd-song) { display: none; }
 .zd-extras .zd-stop { background: var(--ivory); color: var(--ink); }
 @media (orientation: portrait) { .zd-extras .zd-stop { right: 6rem; bottom: 11.1rem; width: 4.9rem; } }
+
+/* A stop at work: the picture is the thing, so only a key, a number and a way out. */
+.zd-at-stop { position: absolute; inset: 0; touch-action: none; user-select: none; } .zd-at-stop > canvas { position: absolute; inset: 0; width: 100%; height: 100%; } .zd-stop-hint { position: absolute; left: 50%; bottom: 7vh; translate: -50% 0; margin: 0; display: flex; align-items: center; gap: .6rem; font-size: 1.25rem; font-weight: 700; white-space: nowrap; text-shadow: var(--shade); transition: opacity .8s .6s; } .zd-stop-hint[data-used=true] { opacity: 0; }
+.zd-stop-count { position: absolute; left: 50%; top: 12vh; translate: -50% 0; font-size: clamp(3rem, 14vh, 8rem); font-weight: 800; line-height: 1; text-shadow: var(--shade); } .zd-stop-gauge { position: absolute; left: 50%; bottom: 4.5vh; translate: -50% 0; width: min(46vw, 16rem); height: .42rem; border-radius: 1rem; background: rgb(0 0 0 / .4); overflow: hidden; opacity: 0; transition: opacity .3s; } .zd-stop-gauge > i { display: block; height: 100%; background: #ffb65c; transform-origin: 0 50%; scale: 0 1; }
+.zd-print { position: absolute; right: 1.6rem; bottom: 1.6rem; margin: 0; padding: .55rem .55rem .7rem; background: #f7f1e4; rotate: 2.5deg; box-shadow: 0 .6rem 1.6rem rgb(0 0 0 / .4); display: grid; gap: .45rem; } .zd-print img { width: min(38vw, 17rem); display: block; } .zd-print a { color: #3a2a1c; font-weight: 700; text-align: center; padding: .3rem; }

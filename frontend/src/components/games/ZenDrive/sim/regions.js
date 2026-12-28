@@ -87,10 +87,12 @@ export function createRegions(seed = 1, layout = 'random', turns = []) {
     return (best.site ??= { from: best.from + 1000, to: best.to - 1000 });
   }
   /** Nowhere to stop for the view: in the woods, or on a bridge. */
+  /** Neither on or by a bridge nor at a fork. */
+  function free(s) { const b = bridgeNear(s); return !((s > b.from - 150 && s < b.to + 150) || inFork(s, 430, 1450)); }
   function shut(s) { const b = bridgeNear(s); return at(s, share).forest > 0.02 || (s > b.from - 150 && s < b.to + 150) || inFork(s, 430, 1450); }
   function inFork(s, before, after) { const k = forkNear(s); return !!k && s > k.s - before && s < k.s + after; }
   /** Arc length of the middle of the nth stretch of a kind. */
   function find(type, n = 0) { for (let i = 0; ; i++) { while (list.length <= i) grow(); if (list[i].type === type && list[i].to > FIRST && n-- === 0) return (Math.max(list[i].from, 0) + list[i].to) / 2; } }
-  return { layout, turns: forked ? turns : [], forks, forkNear, inFork, parting, at, name, height, bridgeNear, fairNear, shut, find, index, list };
+  return { layout, turns: forked ? turns : [], forks, forkNear, inFork, parting, at, name, height, bridgeNear, fairNear, shut, free, find, index, list };
 }
 const CLASSIC_FAIR = { from: 3400, to: 5000 };

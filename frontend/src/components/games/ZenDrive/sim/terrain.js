@@ -8,6 +8,7 @@ import { createSites } from './sites.js';
 import { createFields } from './fields.js';
 import { TRACK } from './bridges.js';
 import { CHUNK, createLattice } from './lattice.js';
+import { createStopPlan, STOP_BARE, STOP_WATER } from './stops.js';
 
 export const SEA_LEVEL = 0;
 const STACK_CELL = 120;
@@ -26,19 +27,25 @@ export function createTerrain(road, seed = 1) {
     return { sea: sea / n, land: land / n, blocked: blocked / n, breaks, layers: layers.size, drop, height: eye, bend: Math.abs(f.curvature) };
   }
   /** Best mix nearby: plenty of sea, but framed by headlands, with the edge close and the road straight. */
+  const probed2 = {};
   function scout(near) {
     // This can be triggered from inside height(), so its scratch values must survive.
     const shared = [zFrame, nearFrame, pull, stackFrame], kept = shared.map(o => ({ ...o })); let best = near, top = -1e9; scouting = true;
     // Never in the woods, on a bridge or at the carnival's turn-off; if that leaves nothing close by, look further.
-    const no = s => { const P = pier.near(s); return regions.shut(s) || (regions.at(s, probed).fields > 0 && !!fields.village(s, 230)) || (!!P && Math.abs(P.s - s) < 330) || sites.near(s).some(p => p.sea && Math.abs(p.s - s) < 150); }; let spots = []; for (const far of [560, 980, 1540]) { for (let s = near - far; s <= near + far; s += 140) if (!no(s)) spots.push(s); if (spots.length) break; }
-    for (const s of spots) { const o = outlook(s), score = o.layers * 0.55 + Math.min(o.breaks, 5) * 0.35 - Math.abs(o.sea - 0.62) * 3.2 - o.blocked * 5 - o.drop * 0.012 + Math.min(o.height, 45) * 0.018 - o.bend * 160; if (score > top) { top = score; best = s; } }
+    // Never on a bridge or at the carnival's turn-off, and always in the country the stop was planned for.
+    const home = stopCountry(near), no = s => { const P = pier.near(s); return !regions.free(s) || regions.name(s) !== home.name || (home.name === 'fields' && regions.at(s, probed).fields < 0.97) || (regions.at(s, probed).fields > 0 && !!fields.village(s, 230)) || (!!P && Math.abs(P.s - s) < 330) || sites.near(s).some(p => p.side < 0 && Math.abs(p.s - s) < (p.sea ? 150 : p.half + 74)); }; let spots = []; for (const far of [560, 980, 1540]) { for (let s = home.s - far; s <= home.s + far; s += 140) if (Math.abs(s - near) <= 1540 && !no(s)) spots.push(s); if (spots.length) break; } if (!spots.length) best = home.s;
+    const sea = !['fields', 'forest'].includes(home.name); // where no sea is to be had, a straight and level bit of road will do
+    for (const s of spots) { if (!sea) { const f = road.at(s, {}), score = -Math.abs(f.curvature) * 160 - Math.abs(f.grade) * 45 - Math.abs(s - near) / 4000; if (score > top) { top = score; best = s; } continue; } const o = outlook(s), score = o.layers * 0.55 + Math.min(o.breaks, 5) * 0.35 - Math.abs(o.sea - 0.62) * 3.2 - o.blocked * 5 - o.drop * 0.012 + Math.min(o.height, 45) * 0.018 - o.bend * 160 - Math.abs(road.at(s, probed2).grade) * 22; if (score > top) { top = score; best = s; } }
     scouting = false; shared.forEach((o, i) => Object.assign(o, kept[i])); return best;
   }
 
+  /** The country a stop near s is planned for, and the nearest free spot in it. Cheap: no looking around. */
+  function stopCountry(near) { for (let d = 0; d <= 1400; d += 70) for (const e of d ? [1, -1] : [1]) if (regions.free(near + e * d)) return { s: near + e * d, name: regions.name(near + e * d) }; return { s: near, name: regions.name(near) }; }
+  const planned = n => START_S + n * 4200 + (hash2(n, 5, seed) - 0.5) * 900;
   /** Scenic pull-offs on the sea side, roughly every 4 km (index 0 is the start). */
   function viewpoint(n) {
     let v = viewpoints.get(n);
-    if (!v) { v = { s: START_S }; viewpoints.set(n, v); if (n > 0) v.s = scout(START_S + n * 4200 + (hash2(n, 5, seed) - 0.5) * 900); }
+    if (!v) { v = { s: START_S }; viewpoints.set(n, v); if (n > 0) v.s = scout(planned(n)); }
     return v;
   }
   function pulloff(s) {
@@ -54,6 +61,9 @@ export function createTerrain(road, seed = 1) {
 
   const land = {}, shape = {}, walls = {}, probed = {}, fields = createFields({ road, seed }), sites = createSites({ road, seed, fields });
   /** 0 to 1: near an overlook in the countryside, where the fields give way and the sea comes close. */
+  /** Room behind the rail for what a stop is there for, 0 to 1. A coin viewer wants the drop close instead. */
+  const plan = createStopPlan({ country: n => (n === 0 ? 'cliffs' : stopCountry(planned(n)).name), seed });
+  function apron(s) { if (scouting) return 0; let best = 0; const n = Math.round((s - START_S) / 4200); for (let k = Math.max(0, n - 1); k <= n + 1; k++) if (!['coin', 'hydrophone', 'foghorn'].includes(plan(k))) best = Math.max(best, 1 - smoothstep(16, 40, Math.abs(s - viewpoint(k).s))); return best; }
   function bay(s) { if (scouting) return 0; let best = 0; const n = Math.round((s - START_S) / 4200); for (let k = Math.max(0, n - 1); k <= n + 1; k++) best = Math.max(best, 1 - smoothstep(60, 200, Math.abs(s - viewpoint(k).s))); return best; }
   /** Where a low wall runs along the sea side of the road: metres from the centre line, or 0 for none. In the town it has
    *  openings, wide enough to drive down to the beach. */
@@ -67,7 +77,7 @@ export function createTerrain(road, seed = 1) {
 
   /** Distance from the road's centre to the edge of the land: woods stand well back from the sea, the pass hangs over it. */
   function shoreline(z, pullAmount) {
-    const w = regionsAt(road.sAtZ(z), shape), plain = cliffline(z, pullAmount) + 195 * regions.parting(road.sAtZ(z)); if (w.fields) return lerp(plain, Math.max(lerp(172 + 46 * noise(z / 380, 5.5), 36, bay(road.sAtZ(z))), 13 + pullAmount * 17), w.fields); if (!(w.forest || w.town || w.pass)) return plain;
+    const w = regionsAt(road.sAtZ(z), shape), plain = cliffline(z, pullAmount) + 195 * regions.parting(road.sAtZ(z)); if (w.fields) return lerp(plain, Math.max(172 + 46 * noise(z / 380, 5.5), 13 + pullAmount * 17), w.fields); if (!(w.forest || w.town || w.pass)) return plain;
     return Math.max(lerp(lerp(plain + 190 * w.forest, 24, w.town), 15 + 5 * noise(z / 90, 9.1), w.pass), 13 + pullAmount * 17);
   }
   function cliffline(z, pullAmount) {
@@ -146,7 +156,21 @@ export function createTerrain(road, seed = 1) {
   }
 
   /** Ground height. `lod` skips the exact road projection for distant columns. */
-  function height(x, z, info) { const s = road.sAtZ(z); if (info) info.spur = 99; return spurLand(s, x, z, sites.clear(s, x, z, pier.carve(x, z, coast(x, z, info))), info); }
+  function height(x, z, info) { const s = road.sAtZ(z); if (info) info.spur = 99; return spurLand(s, x, z, sites.clear(s, x, z, pier.carve(x, z, levelled(s, x, z, coast(x, z, info)))), info); }
+  /** Every stop stands on one plane, as steep along the road as the road is there and level across it, so that a fence is
+   *  straight and nothing hangs in the air; with a hollow in it where there is to be water. */
+  const pads = new Map(), at = {}, roadside = {};
+  function pad(s) {
+    if (scouting) return null; const n = Math.round((s - START_S) / 4200); for (let k = Math.max(0, n - 1); k <= n + 1; k++) { const v = viewpoint(k); if (Math.abs(v.s - s) > 62) continue; let p = pads.get(k); if (!p) { const f = road.at(v.s, {}), kind = plan(k), near = ['coin', 'hydrophone', 'foghorn'].includes(kind); p = { s: v.s, x: f.x, z: f.z, y: f.y - 0.14, cos: Math.cos(f.heading), sin: Math.sin(f.heading), heading: f.heading, grade: (road.at(v.s + 16, {}).y - road.at(Math.max(0, v.s - 16), {}).y) / 32, far: near ? 19.4 : 31, kind, bare: STOP_BARE[kind] ?? [], water: STOP_WATER[kind] ?? null }; pads.set(k, p); } return p; }
+    return null;
+  }
+  const onPad = (p, x, z) => { const dx = x - p.x, dz = z - p.z; at.out = dz * p.sin - dx * p.cos; at.along = dx * p.sin + dz * p.cos; return at; }, ring = (e, out, along) => Math.hypot((out - e[0]) / e[2], (along - e[1]) / e[3]);
+  function levelled(s, x, z, h) {
+    const p = pad(s); if (!p) return h; const { out, along } = onPad(p, x, z), k0 = (1 - smoothstep(23, 44, Math.abs(along))) * smoothstep(5.4, 7.4, out) * (1 - smoothstep(p.far, p.far + 10, out)); if (k0 <= 0) return h; road.project(x, z, roadside); const k = k0 * smoothstep(5.4, 7.4, roadside.lateral); if (k <= 0) return h; // where the road bends round it, the road comes first
+    let y = p.y + p.grade * along; if (p.water) y -= 0.75 * (1 - smoothstep(0.72, 1.06, ring(p.water, out, along))); return lerp(h, y, k);
+  }
+  /** Where nothing grows at a stop: under what is built, in the water, and no trees at all. */
+  function bare(s, x, z, trees = false) { const p = pad(s); if (!p) return false; const { out, along } = onPad(p, x, z); if (trees) return out > 5 && out < p.far + 4 && Math.abs(along) < 27; return (p.water && ring(p.water, out, along) < 1.12) || p.bare.some(e => ring(e, out, along) < 1); }
 
   // --- Forks: the other road, as far as its tunnel ---------------------------------------------------------------------------
   const spurs = new Map(), spurAt = {}, spurOn = {};
@@ -199,7 +223,7 @@ export function createTerrain(road, seed = 1) {
       return sites.level(s, x, z, natural(x, z, zFrame, q, p));
     }
     road.project(x, z, nearFrame);
-    const d = nearFrame.lateral, flatSea = HALF_WIDTH + 1.5 + pulloff(nearFrame.s) * 13, flatLand = HALF_WIDTH + 2.1;
+    const d = nearFrame.lateral, flatSea = HALF_WIDTH + 1.5 + pulloff(nearFrame.s) * 13 + apron(nearFrame.s) * 10, flatLand = HALF_WIDTH + 2.1;
     if (info) { info.lateral = d; info.s = nearFrame.s; info.pull = pulloff(nearFrame.s); }
     const land = sites.level(s, x, z, natural(x, z, zFrame, q, p));
     const edge = d > 0 ? flatSea : flatLand;
@@ -231,7 +255,7 @@ export function createTerrain(road, seed = 1) {
     out.height = lerp(paved, ground, smoothstep(HALF_WIDTH, HALF_WIDTH + 0.7, a));
     out.offroad = a > HALF_WIDTH + 0.5 && !(fork && a < HALF_WIDTH + 7 && Math.abs(other.lateral) < HALF_WIDTH + 7) && !(d > 0 && d < HALF_WIDTH + 13 && p > 0.5);
     out.gravel = d > 0 && d < HALF_WIDTH + 13 && p > 0.5 ? 1 : 0;
-    if (d < 0 && a < 80 && sites.paved(pull.s, x, z) > 0.5) { out.offroad = false; out.gravel = 1; } // a forecourt
+    if (a < 80 && sites.paved(pull.s, x, z) > 0.5) { out.offroad = false; out.gravel = 1; } // a forecourt
     return out;
   }
 
@@ -254,7 +278,7 @@ export function createTerrain(road, seed = 1) {
     return r;
   }
 
-  return { fields, bay, railway, pier, sites, spur, portals, top, wallAt, span, onBridge, outlook, hasRail, lighthouse, height, drawn, surface, pulloff, viewpoint, shoreline, dropOnSeaSide, noise, fbm };
+  return { fields, bay, stopCountry: n => (n === 0 ? 'cliffs' : stopCountry(planned(n)).name), railway, pier, sites, spur, portals, top, wallAt, span, onBridge, outlook, hasRail, lighthouse, height, pad, bare, drawn, surface, pulloff, viewpoint, shoreline, dropOnSeaSide, noise, fbm };
 }
 
 export const START_S = 2400;

@@ -3,7 +3,10 @@ import { TACH } from '../sim/car.js';
 import { VEHICLES } from '../sim/vehicles.js';
 import { CLUSTERS, angleAt, createNeedle, drums, swing } from './dashModel.js';
 import { signed } from './distance.js';
-import { drawViewer } from './viewerIcon.js';
+import { drawStop } from './stopIcon.js';
+
+let ahead = 'coin'; // what the next stop is for
+const drawViewer = (g, x, y, k) => drawStop(g, ahead, x, y, k); export const setAhead = kind => { ahead = kind; };
 
 export const hasDash = id => id in FACES;
 export const dashSize = id => ({ w: FACES[id].w, h: FACES[id].h });

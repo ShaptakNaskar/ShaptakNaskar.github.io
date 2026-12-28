@@ -20,7 +20,7 @@ export const MOMENTS = {
   birds: { often: 1, where: (c, s) => c.day > 0.3 && c.rain < 0.3 && c.open(s) },
   balloon: { often: 1.6, where: (c, s) => c.day > 0.6 && c.rain < 0.05 && c.wind < 1.4 && c.mist < 3 && c.meadow(s, -78, 26) },
   breakdown: { often: 0.04, where: (c, s) => c.open(s) && !c.rail(s) && c.straight(s) },
-  sheep: { often: 0.5, where: (c, s) => c.day > 0.25 && (c.is(s, 'fields') || c.is(s, 'cliffs')) && c.open(s) && !c.rail(s) && c.straight(s) },
+  sheep: { often: 0.5, where: (c, s) => c.day > 0.25 && (c.is(s, 'fields') || c.is(s, 'cliffs')) && c.open(s) && !c.rail(s) && c.straight(s) && Math.abs(c.hill(s, -24)) < 3.5 },
   deer: { often: 1.1, where: (c, s) => c.is(s, 'forest') && c.open(s) && !c.rail(s) },
   duster: { often: 1.6, where: (c, s) => c.day > 0.7 && c.rain < 0.05 && c.mist < 3 && c.is(s, 'fields') && c.is(s + 500, 'fields') && c.open(s) },
   whale: { often: 0.8, where: (c, s) => c.mist < 6 && c.sea(s, 70, 190) !== null },
@@ -34,13 +34,17 @@ export const MOMENTS = {
   ...MORE_MOMENTS,
 };
 export const KINDS = Object.keys(MOMENTS);
+// Which side of the road: these are written for the land side but can as well be on the other; those belong to one.
+const EITHER = ['balloon', 'lanterns', 'horses', 'parachutes', 'dustdevil', 'airship', 'visitor', 'geese', 'duster', 'sheep', 'deer', 'bear', 'bale'], LAND = ['beacons', 'paragliders', 'skiers', 'avalanche'], SEA = ['whale', 'dolphins', 'ship', 'airshow', 'kites', 'regatta', 'skier', 'galleon', 'submarine', 'trawler', 'kitesurf', 'helicopter', 'banner', 'starlings', 'drones'];
 /** The sky a surprise needs: the hour and weather to set, and the same as its own rules see it. */
 export const skyFor = kind => { const when = MOMENTS[kind].when, mist = kind === 'ship'; return { hour: when === 'night' ? 22.5 : when === 'dusk' ? DUSK : 15, weather: mist ? 'mist' : 'clear', sky: { night: when === 'night' ? 1 : when === 'dusk' ? 0.5 : 0, rain: 0, fog: mist ? 40 : 1, wind: 0.8, cloud: 0.3 } }; };
 
 export function createMoments({ road, terrain, seed = 1 }) {
-  const random = mulberry32((seed ^ 0x5bd1e995) >>> 0), { regions } = road, f = {}, share = {}, count = {}; let wanted = null, look = 0, wait = 40 + random() * 70, now = null, sky = { night: 0, rain: 0, fog: 1, wind: 0.8, cloud: 0.3 }, passed = null, recent = [], others = [];
+  let dice = mulberry32((seed ^ 0x5bd1e995) >>> 0); const random = () => dice(), { regions } = road, f = {}, share = {}, count = {}; let wanted = null, look = 0, wait = 40 + random() * 70, now = null, sky = { night: 0, rain: 0, fog: 1, wind: 0.8, cloud: 0.3 }, passed = null, recent = [], others = [];
   /** World place of (s, d): d metres to the sea side; y: on the ground, or `up` above the road. */
-  const place = (s, d, up) => { road.at(Math.max(0, s), f); const x = f.x - Math.cos(f.heading) * d, z = f.z + Math.sin(f.heading) * d; return { x, z, y: up === undefined ? terrain.height(x, z) : f.y + up, heading: f.heading }; };
+  const spotAt = (s, d, up) => { road.at(Math.max(0, s), f); const x = f.x - Math.cos(f.heading) * d, z = f.z + Math.sin(f.heading) * d; return { x, z, y: up === undefined ? terrain.height(x, z) : f.y + up, heading: f.heading }; };
+  // Some can happen on either side: then everything about them is laid out mirrored. `turned`: -1 while such a one is on.
+  let turned = 1, tally = 0; const place = (s, d, up) => spotAt(s, d * turned, up);
   const deep = (s, d) => { const p = place(s, d); return p.y < -4.5; };
   const c = {
     get day() { return 1 - sky.night; }, get rain() { return sky.rain; }, get mist() { return sky.fog; }, get wind() { return sky.wind; }, get cloud() { return sky.cloud; },
@@ -90,13 +94,13 @@ export function createMoments({ road, terrain, seed = 1 }) {
     sheep(at) { // a flock is taken across, a dog behind it
       const flock = Array.from({ length: 13 }, (_, i) => part('sheep', { ds: (random() - 0.5) * 9, d: -9.5 - i * 0.85 - random() * 1.6, v: 0, bob: random() * TAU })), dog = part('dog', { ds: 0, d: -23, v: 0, bob: 0 }), man = part('person', { ds: 6, d: -8.6, i: 3, v: 0, stick: 1 }), all = [...flock, dog]; let begun = false, soon = false; // soon: the traffic is stopped for them a little before they start
       return { parts: [...all, man], block: () => (all.some(p => Math.abs(p.d) < 6.6) || (soon && all.some(p => p.d < 6.6)) ? at.s : null), update(dt, car, m) { const ahead = m.ahead(at.s), eta = (ahead - 12) / Math.max(car.v, 0.1), room = stopping(car.v) + 14; soon = ahead > -5 && ahead < Math.max(380, car.v * 20); if (!begun && ahead < Math.max(240, car.v * 13.5)) begun = true; const push = begun ? 1 : 0;
-        for (const p of all) { const on = Math.abs(p.d) < 5.9, need = (6.4 - p.d) / 2.7, close = ahead < room + car.v * 1.5 && ahead > -9; let go = push * (p.k === 'dog' ? 2.9 : 2.5); if (ahead > -14 && !on && p.d < 0 && (eta < need + room / Math.max(car.v, 1) + 1.4 || ahead < 24) && car.v > 1.2) go = 0; if (!on && p.d < 0 && ((ahead > -14 && ahead < 16) || busy(at.s))) go = 0; if (on && close) go = 7.5; if (p.d > 13 + p.seed * 7) go = 0; p.v = damp(p.v, go, on && close ? 9 : 3, dt); p.d += p.v * dt; const q = place(at.s + p.ds + Math.sin(p.d * 0.4 + p.seed * 6) * 0.7, p.d); p.bob += p.v * dt * 3.4; set(p, q, Math.abs(Math.sin(p.bob)) * 0.07 * Math.min(1, p.v)); p.yaw = q.heading - Math.PI / 2 + Math.sin(p.d * 0.5 + p.seed * 9) * 0.25; }
+        for (const p of all) { const on = Math.abs(p.d) < 5.9, need = (6.4 - p.d) / 2.7, close = ahead < room + car.v * 1.5 && ahead > -9; let go = push * (p.k === 'dog' ? 2.9 : 2.5); if (ahead > -14 && !on && p.d < 0 && (eta < need + room / Math.max(car.v, 1) + 1.4 || ahead < 24) && car.v > 1.2) go = 0; if (!on && p.d < 0 && ((ahead > -14 && ahead < 16) || busy(at.s))) go = 0; if (on && close) go = 7.5; if (p.d > 13 + p.seed * 7) go = 0; p.v = damp(p.v, go, on && close ? 9 : 3, dt); p.d += p.v * dt; const q = place(at.s + p.ds + Math.sin(p.d * 0.4 + p.seed * 6) * 0.7, p.d); p.bob += p.v * dt * 3.4; set(p, q, Math.abs(Math.sin(p.bob)) * 0.07 * Math.min(1, p.v)); p.yaw = q.heading - Math.PI / 2 * turned + Math.sin(p.d * 0.5 + p.seed * 9) * 0.25; }
         set(man, place(at.s + man.ds, man.d)); man.yaw = road.at(at.s, f).heading - Math.PI / 2; man.wave = begun ? 0.5 : 0; return ahead < -170; } };
     },
     deer(at) { // three of them, across in a few bounds, well ahead
       const herd = Array.from({ length: 3 }, (_, i) => part('deer', { d: -30 - i * 7, ds: i * 3.4 + random() * 2, v: 0, leap: random(), stag: i === 0 ? 1 : 0 })); let gone = false, soon = false;
       return { parts: herd, block: () => (herd.some(p => Math.abs(p.d) < 7) || (soon && herd.some(p => p.d < 7)) ? at.s : null), update(dt, car, m) { const ahead = m.ahead(at.s), room = stopping(car.v) + 10, lead = room + car.v * 4.6 + 20; soon = ahead > -5 && ahead < lead + car.v * 8 + 60; if (!gone && ahead < lead) gone = true; let done = 0;
-        for (const p of herd) { const cross = (7 - p.d) / 11.5, may = ahead - car.v * cross > room; let go = gone ? 11.5 : 0; if (p.d < -6.4 && ((!may && ahead > -20) || busy(at.s))) go = 0; p.v = damp(p.v, go, 5, dt); p.d += p.v * dt; p.leap += p.v * dt / 6.4; const q = place(at.s + p.ds, p.d), k = p.leap % 1; p.h = Math.sin(k * Math.PI) * 1.25 * Math.min(1, p.v / 6); set(p, q, p.h); p.pitch = Math.cos(k * Math.PI) * -0.3 * Math.min(1, p.v / 6); p.yaw = q.heading - Math.PI / 2; if (p.d > 46) { p.hidden = true; done++; } } return done === 3 || ahead < -190; } };
+        for (const p of herd) { const cross = (7 - p.d) / 11.5, may = ahead - car.v * cross > room; let go = gone ? 11.5 : 0; if (p.d < -6.4 && ((!may && ahead > -20) || busy(at.s))) go = 0; p.v = damp(p.v, go, 5, dt); p.d += p.v * dt; p.leap += p.v * dt / 6.4; const q = place(at.s + p.ds, p.d), k = p.leap % 1; p.h = Math.sin(k * Math.PI) * 1.25 * Math.min(1, p.v / 6); set(p, q, p.h); p.pitch = Math.cos(k * Math.PI) * -0.3 * Math.min(1, p.v / 6); p.yaw = q.heading - Math.PI / 2 * turned; if (p.d > 46) { p.hidden = true; done++; } } return done === 3 || ahead < -190; } };
     },
     duster(at, car) { // low over the crops beside the road, spraying, then up and over
       const way = car.dir, side = -46, plane = part('duster'), trail = Array.from({ length: 64 }, () => part('puff', { t: 9, wide: 1 })); let u = 1250, drop = 0;
@@ -141,15 +145,19 @@ export function createMoments({ road, terrain, seed = 1 }) {
   Object.assign(build, moreBuilders({ place, set, part, road, terrain, random, busyVillage: s => { const v = terrain.fields.village(s); return { o: v ? v.s + v.at : s, side: v ? v.side : 1 }; } }));
 
   /** The same for a spot in the world, seen from s: in front, and no hill between. */
-  function sees(s, dir, x, y, z, wide = 0.74) { const e = place(s, dir * 1.95, 2.3), yaw = e.heading + (dir < 0 ? Math.PI : 0), dx = x - e.x, dz = z - e.z, fw = dx * Math.sin(yaw) + dz * Math.cos(yaw); if (fw <= 0 || Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)) > fw * wide) return false; const far = Math.hypot(dx, dz), side = Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)); for (const o of [4.2, 12.6]) { const t = o / side; if (t < 1 && terrain.height(e.x + dx * t, e.z + dz * t) + 1.05 > e.y + (y - e.y) * t) return false; } for (const m of NEAR) { const t = m / far; if (t < 1 && terrain.height(e.x + dx * t, e.z + dz * t) + 0.85 > e.y + (y - e.y) * t) return false; } for (let k = 1; k < 9; k++) { const t = k / 9; if (terrain.height(e.x + dx * t, e.z + dz * t) > e.y + (y - e.y) * t) return false; } return true; } // near by there are walls, rails and grass as well
+  function sees(s, dir, x, y, z, wide = 0.74) { const e = spotAt(s, dir * 1.95, 2.3), yaw = e.heading + (dir < 0 ? Math.PI : 0), dx = x - e.x, dz = z - e.z, fw = dx * Math.sin(yaw) + dz * Math.cos(yaw); if (fw <= 0 || Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)) > fw * wide) return false; const far = Math.hypot(dx, dz), side = Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)); for (const o of [4.2, 12.6]) { const t = o / side; if (t < 1 && terrain.height(e.x + dx * t, e.z + dz * t) + 1.05 > e.y + (y - e.y) * t) return false; } for (const m of NEAR) { const t = m / far; if (t < 1 && terrain.height(e.x + dx * t, e.z + dz * t) + 0.85 > e.y + (y - e.y) * t) return false; } for (let k = 1; k < 9; k++) { const t = k / 9; if (terrain.height(e.x + dx * t, e.z + dz * t) > e.y + (y - e.y) * t) return false; } return true; } // near by there are walls, rails and grass as well
   /** Could anything of it show, in front and over the hills? Fences and walls do not count: a tall thing looks over them. */
-  function exposed(car, x, y, z) { const e = place(car.s, car.dir * 1.95, 2.4), yaw = e.heading + (car.dir < 0 ? Math.PI : 0), dx = x - e.x, dz = z - e.z, fw = dx * Math.sin(yaw) + dz * Math.cos(yaw); if (fw <= 0 || Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)) > fw * 1.2) return false; for (let k = 1; k < 48; k++) { const t = k / 48; if (terrain.height(e.x + dx * t, e.z + dz * t) > e.y + (y - e.y) * t + 0.5) return false; } return true; }
+  function exposed(car, x, y, z) { const e = spotAt(car.s, car.dir * 1.95, 2.4), yaw = e.heading + (car.dir < 0 ? Math.PI : 0), dx = x - e.x, dz = z - e.z, fw = dx * Math.sin(yaw) + dz * Math.cos(yaw); if (fw <= 0 || Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)) > fw * 1.2) return false; for (let k = 1; k < 48; k++) { const t = k / 48; if (terrain.height(e.x + dx * t, e.z + dz * t) > e.y + (y - e.y) * t + 0.5) return false; } return true; }
   /** Would someone on the road see something `up` metres above (s, d) in good time? Tried from several distances on the way. */
   function visible(s, d, up, dir, from, need = from.length - 1) {
     const to = place(s, d); to.y = Math.max(to.y, 0) + up; let good = 0; for (const away of from) if (sees(s - dir * away, dir, to.x, to.y, to.z)) good++; return good >= need;
   }
-  /** Look for a place for this kind, from `s` on in the way the car goes. */
+  /** Look for a place for this kind, from `s` on in the way the car goes; if it does not care, first on the side that has had less. */
   function spot(kind, s, dir, v) {
+    if (!EITHER.includes(kind)) return find(kind, s, dir, v); const was = turned, first = tally > 0 ? -1 : 1;
+    for (const side of [first, -first]) { turned = side; const at = find(kind, s, dir, v); if (at) { turned = was; at.turned = side; return at; } } turned = was; return null;
+  }
+  function find(kind, s, dir, v) {
     if (kind === 'train') { const b = regions.bridgeNear(s + dir * 200); return b.kind === 'viaduct' ? { bridge: b, dir, s: (b.from + b.to) / 2 } : null; } const lead = { sheep: Math.max(560, v * 17.5), deer: Math.max(420, v * 11), stars: 0, airshow: 700, ship: 520, duster: 640, whale: 420 + v * 6, dolphins: 380 + v * 5, wedding: Math.max(640, v * 11), birds: FAR(v) * 0.8, balloon: Math.max(640, v * 16) }[kind] ?? MOMENTS[kind].lead?.(v) ?? FAR(v);
     for (let q = 0; q <= 420; q += 20) { const at = s + dir * (lead + q); if (at < 60) return null; if (MOMENTS[kind].where(c, at)) { const range = { whale: [70, 190], dolphins: [50, 130], ship: [120, 250], airshow: [120, 420] }[kind] ?? MOMENTS[kind].range; const d = range ? c.sea(at, ...range) : 0, look = { whale: [d, 3, [d * 1.9 + v * 1.4, d * 1.9, d * 1.9 - v * 1.2], 3], dolphins: [d, 1, [d * 1.7 + 40 + v * 3, d * 1.7 + 40 + v, d * 1.7], 3], ship: [d + 30, 13, [(d + 30) * 1.45 + v * 2.4, (d + 30) * 1.45 + v, (d + 30) * 1.45, (d + 30) * 1.45 - 25], 4], balloon: [-78, 9, [420, 300, 200, 140]], lanterns: [c.is(at, 'town') ? 27 : -60, 12, [400, 280, 180, 120]], kites: [24, 16, [380, 240, 140]], sheep: [0, 0.9, [Math.max(230, v * 9), stopping(v) + 60, stopping(v) + 20], 3], deer: [0, 1.2, [stopping(v) + v * 3 + 20, stopping(v) + v * 1.5 + 20, stopping(v) + 20], 3] }[kind] ?? MOMENTS[kind].look?.(d, v); if (look && !visible(at, look[0], look[1], dir, look[2], look[3])) continue;
       // What moves needs room to do it.
@@ -158,7 +166,7 @@ export function createMoments({ road, terrain, seed = 1 }) {
       if (kind === 'airshow' && ![1400, 1050, 750, 480].every(gap => { const u = (gap + 25 * v) / (1 + v / 92), F = place(s, 0, 0), k = 150 + 190 * smoothstep(900, -900, u), a = F.heading, y = F.y + 90, x = F.x + Math.sin(a) * dir * u - Math.cos(a) * k, z = F.z + Math.cos(a) * dir * u + Math.sin(a) * k; return sees(s + dir * v * (2300 - u) / 92, dir, x, y, z, 0.8); })) return null;
       return { s: at, s0: s, d }; } } return null;
   }
-  function start(kind, car, at) { count[kind] = (count[kind] ?? 0) + 1; now = { kind, t: 0, at, said: [], ahead: s => (s - now.car.s) * now.car.dir, say: w => now.said.push(w), car, ...build[kind](at, car) }; now.update(0, car, now);
+  function start(kind, car, at) { turned = at.turned ?? 1; tally += turned < 0 || SEA.includes(kind) ? -1 : LAND.includes(kind) || EITHER.includes(kind) ? 1 : 0; count[kind] = (count[kind] ?? 0) + 1; now = { kind, t: 0, at, said: [], ahead: s => (s - now.car.s) * now.car.dir, say: w => now.said.push(w), car, ...build[kind](at, car) }; now.update(0, car, now);
     const [k, size] = MOMENTS[kind].big ?? []; if (k && now.parts.some(p => p.k === k && !p.hidden && Math.hypot(p.x - car.x, p.z - car.z) < size / 0.0095 && exposed(car, p.x, p.y + size * 0.45, p.z))) { now = null; count[kind]--; return null; } // it would appear in plain sight
     recent = [...recent, kind].slice(-6); return now; }
   const api = {
@@ -169,14 +177,16 @@ export function createMoments({ road, terrain, seed = 1 }) {
     force(kind, car) { const at = spot(kind, car.s, car.dir, car.v); return at ? start(kind, { ...car }, at) : null; },
     /** This one next, as soon as there is a place for it. */
     want(kind) { wanted = kind; },
-    clear() { now = null; wait = 25 + random() * 60; passed = null; },
+    /** Begin again as if nothing had been, the same way every time: for the performance test. */
+    replay(n) { dice = mulberry32((seed * 31 + n * 7919 + 1) >>> 0); now = null; tally = 0; recent = []; for (const k in count) delete count[k]; },
+    clear() { now = null; tally = 0; wait = 25 + random() * 60; passed = null; },
     /** car: { s, d, v, dir, x, y, z, yaw }. Returns what is going on, or null. */
     update(dt, car, weather, cars = []) {
       if (weather) sky = weather; others = cars; if (now) { now.said.length = 0; now.t += dt; now.car = car; if (now.update(dt, car, now)) { now = null; wait = lerp(WAIT[0], WAIT[1], random() ** 1.3); } return now; }
       // Every viaduct has its train, the first time you come to it.
       const b = regions.bridgeNear(car.s + car.dir * 200); if (b.kind === 'viaduct' && car.v > 7) { const mouth = car.dir > 0 ? b.from - TRACK.reach : b.to + TRACK.reach, gap = (mouth - car.s) * car.dir, key = b.from + car.dir; if (gap > 0 && gap < 34 + car.v * 1.5 && passed !== key) { passed = key; return start('train', car, { bridge: b, dir: car.dir, s: (b.from + b.to) / 2 }); } if (gap > 0 && gap < 900) return null; }
       if (wanted && wanted !== 'train') { look -= dt; if (car.v < 9 || look > 0) return null; look = 0.4; const at = spot(wanted, car.s, car.dir, car.v); if (!at) return null; const k = wanted, on = start(k, car, at); if (on) wanted = null; return on; }
-      wait -= dt * (car.v > 5 ? 1 : 0); if (wait > 0) return null; const list = KINDS.filter(k => MOMENTS[k].often && !recent.slice(-3).includes(k)).map(k => [k, MOMENTS[k].often * (recent.includes(k) ? 0.3 : 1) / (1 + (count[k] ?? 0) * 0.55)]);
+      wait -= dt * (car.v > 5 ? 1 : 0); if (wait > 0) return null; const list = KINDS.filter(k => MOMENTS[k].often && !recent.slice(-3).includes(k)).map(k => [k, MOMENTS[k].often * (recent.includes(k) ? 0.3 : 1) / (1 + (count[k] ?? 0) * 0.55) * Math.exp(clamp(tally * 0.3, -1.2, 1.2) * (SEA.includes(k) ? 1 : LAND.includes(k) ? -1 : 0))]);
       // Try them in a weighted random order: what does not fit here gives way to the next.
       while (list.length) { let r = random() * list.reduce((a, [, w]) => a + w, 0), i = 0; while (i < list.length - 1 && (r -= list[i][1]) > 0) i++; const [k] = list.splice(i, 1)[0], at = spot(k, car.s, car.dir, car.v); const on = at && start(k, car, at); if (on) return on; } wait = 6; return null;
     },

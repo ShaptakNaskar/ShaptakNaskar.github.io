@@ -26,7 +26,7 @@ export function createTurning({ fork, road, seed, level }) {
         if (main) { let kind = null; for (const o of main.cars) if (o.dir < 0) { if (asked && o.s > fork.s + GIVE + 6 + (o.hold !== null ? 0 : o.v * o.v / 4) && (!kind || o.s < kind.s)) kind = o; } for (const o of main.cars) if (o.dir < 0) o.hold = o === kind || (asked && o.hold !== null && o.s > o.hold) ? fork.s + GIVE : null; asked = false; }
       } else { joining.length = 0; side.merging = null; side.quiet = player.s < fork.s + FORK.portal + 90; side.to = Infinity; for (const c of side.cars) c.hold = null; } // the mouth is out of sight by then
       side.update(dt, far ? { s: player.s, lateral: 60, v: player.v } : player, dark, wet);
-      if (far && main && fork.side < 0) for (let i = main.cars.length - 1; i >= 0; i--) { const c = main.cars[i], d = c.s - fork.s; if (c.dir < 0 || c.stunned > 0) continue; if (d < -120 && d > -420 && !seen.has(c.id)) seen.set(c.id, random() < 0.4); if (d >= JOIN && d < JOIN + 12 && seen.get(c.id) && side.clearAt(c.s, 1)) { seen.delete(c.id); main.cars.splice(i, 1); side.cars.push(c); } }
+      if (far && main && fork.side < 0) for (let i = main.cars.length - 1; i >= 0; i--) { const c = main.cars[i], d = c.s - fork.s; if (c.dir < 0 || c.free) continue; if (d < -120 && d > -420 && !seen.has(c.id)) seen.set(c.id, random() < 0.4); if (d >= JOIN && d < JOIN + 12 && seen.get(c.id) && side.clearAt(c.s, 1)) { seen.delete(c.id); main.cars.splice(i, 1); side.cars.push(c); } }
     },
   });
 }

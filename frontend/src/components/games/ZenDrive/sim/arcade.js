@@ -27,7 +27,7 @@ const PLAIN = { grip: 1, pull: 1, drag: 1 };
 /** Every value the car keeps between steps starts here. One left out turns into NaN and quietly breaks a rule. */
 export function createMotion({ x = 0, z = 0, y = 0, yaw = 0 } = {}) {
   return { x, z, y, yaw, vx: 0, vz: 0, vy: 0, yawRate: 0, pathRate: 0, steer: 0, throttle: 0, brake: 0, rpm: 0, gear: 1, shiftTime: 0, autoCooldown: 0,
-    distance: 0, speed: 0, slip: 0, drift: 0, driftTime: 0, driftOut: 0, swing: 0, kick: 0, grounded: true, longAcceleration: 0, lateralAcceleration: 0, wheelAngle: 0, turning: 0, tapped: 0, pinned: 0, refused: 0, flying: 0, brakeTap: 0, driftFrom: 0, demand: 0, engaged: 1, clutch: 0, load: 0, skid: 0, reverse: false, restReady: true };
+    distance: 0, speed: 0, slip: 0, drift: 0, driftTime: 0, driftOut: 0, swing: 0, kick: 0, grounded: true, longAcceleration: 0, lateralAcceleration: 0, wheelAngle: 0, turning: 0, tapped: 0, pinned: 0, refused: 0, flying: 0, brakeTap: 0, driftFrom: 0, demand: 0, engaged: 1, clutch: 0, load: 0, skid: 0, reverse: false, restReady: true, held: 0 };
 }
 
 export function shiftGear(m, direction, H = HANDLING) {
@@ -40,8 +40,8 @@ export function stepMotion(m, input, tach, surface, dt, transmission = 'automati
   const D = H.drift, steerIn = clamp(input.steer || 0, -1, 1), gas = clamp(input.throttle || 0, 0, 1), stop = clamp(input.brake || 0, 0, 1), hand = !!input.handbrake;
   const forwardX = Math.sin(m.yaw), forwardZ = Math.cos(m.yaw), along = m.vx * forwardX + m.vz * forwardZ, speed0 = Math.hypot(m.vx, m.vz);
 
-  // Reverse: stop, release the brake, press it again.
-  if (speed0 < 0.4) { if (!stop) m.restReady = true; if (m.reverse && gas && !stop) m.reverse = false; else if (!m.reverse && m.restReady && stop && !gas) m.reverse = true; } else if (!m.reverse && along > 1) m.restReady = false;
+  // Reverse: stop, then press the brake again, or just keep holding it for a moment.
+  m.held = speed0 < 0.4 && stop > 0.3 && !gas ? m.held + dt : 0; if (speed0 < 0.4) { if (!stop || m.held > 0.3) m.restReady = true; if (m.reverse && gas && !stop) m.reverse = false; else if (!m.reverse && m.restReady && stop && !gas) m.reverse = true; } else if (!m.reverse && along > 1) m.restReady = false;
   const backing = m.reverse || along < -0.4, throttle = m.reverse ? stop : stop ? 0 : gas, brake = m.reverse ? gas : stop;
   m.throttle = approach(m.throttle, throttle, 0.05, dt); m.brake = approach(m.brake, brake, 0.04, dt);
   const fast = smoothstep(18, 62, speed0), turningIn = Math.abs(steerIn) > Math.abs(m.steer) && steerIn * m.steer >= 0;

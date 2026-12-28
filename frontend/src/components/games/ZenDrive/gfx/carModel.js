@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { patch } from './shared.js';
 import { HEADLIGHTS, APPLY_LIGHTS, V_WORLD, V_WORLD_POST } from './ground.js';
 import { TACH } from '../sim/car.js';
+import { HEAD } from './cameraRig.js';
 import { clamp, damp } from '../sim/noise.js';
 
 export const PAINTS = [
@@ -45,6 +46,8 @@ export const makePaint = o => patch(new THREE.MeshPhysicalMaterial({ clearcoat: 
 export const makeGlass = (tint = 0.42) => patch(new THREE.MeshStandardMaterial({ color: 0x020303, roughness: 0.03, metalness: 0, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }), 'zd-glass', {
   ...V, fPars: `${HEADLIGHTS} uniform float uTint;`, uniforms: { uTint: { value: tint } }, fEnd: 'float fr=pow(1.-abs(dot(normalize(vViewPosition),normal)),4.);gl_FragColor=vec4(min(outgoingLight,vec3(40.))*(.75+fr),clamp(uTint+fr*.5,0.,.96));',
 });
+/** What a car is covered in after a while off the road. */
+export const MUD = new THREE.Color(0.17, 0.115, 0.065);
 const AXIS = new THREE.Vector3(0, 0, 1), turned = new THREE.Quaternion(), top = new THREE.Vector3();
 /** A car going over turns about its middle, not about the ground between its wheels, and lies on its side as wide as it is. From inside it is not shown. */
 export function rollOver(root, p, view) {
@@ -106,14 +109,14 @@ export function createCarModel(assets) {
 
   const contact = makeContact(2.75, 5.3); root.add(contact);
 
-  const lamp = { head: 0, tail: 0 }, target = { a: new THREE.Color(), b: new THREE.Color(), t: new THREE.Color() };
-  function setPaint(id, instant) { const p = PAINTS.find(x => x.id === id) ?? PAINTS[0]; target.a.setRGB(...p.a); target.b.setRGB(...p.b); target.t.setRGB(...p.trim); M.paint1.roughness = p.rough; M.paint1.metalness = p.metal; M.paint2.roughness = 0.3; M.paint2.metalness = 0.5; if (instant) { M.paint1.color.copy(target.a); M.paint2.color.copy(target.b); M.trim.color.copy(target.t); } }
+  const lamp = { head: 0, tail: 0 }, target = { a: new THREE.Color(), b: new THREE.Color(), t: new THREE.Color() }, soiled = new THREE.Color(), clean = { rough: 0.3, metal: 0.3 };
+  function setPaint(id, instant) { const p = PAINTS.find(x => x.id === id) ?? PAINTS[0]; target.a.setRGB(...p.a); target.b.setRGB(...p.b); target.t.setRGB(...p.trim); clean.rough = p.rough; clean.metal = p.metal; M.paint2.roughness = 0.3; M.paint2.metalness = 0.5; if (instant) { M.paint1.color.copy(target.a); M.paint2.color.copy(target.b); M.trim.color.copy(target.t); } }
   setPaint('signal', true);
   const eul = new THREE.Euler(0, 0, 0, 'YXZ');
   function update(car, dt, view) {
-    const p = car.pose, m = car.motion, k = 1 - Math.exp(-dt * 7); M.paint1.color.lerp(target.a, k); M.paint2.color.lerp(target.b, k); M.trim.color.lerp(target.t, k);
+    const p = car.pose, m = car.motion, k = 1 - Math.exp(-dt * 7); const soil = (car.grime ?? 0); M.paint1.color.lerp(soiled.copy(target.a).lerp(MUD, soil * 0.62), k); M.paint2.color.lerp(soiled.copy(target.b).lerp(MUD, soil * 0.62), k); M.paint1.roughness = clean.rough + (0.85 - clean.rough) * soil; M.paint1.metalness = clean.metal * (1 - soil); M.trim.color.lerp(target.t, k);
     root.position.set(view.x, view.y, view.z); root.quaternion.setFromEuler(eul.set(p.groundPitch, p.yaw, p.groundRoll)); rollOver(root, p, view); // sit on the ground plane
-    body.rotation.set(p.pitch + (p.joltPitch ?? 0), 0, p.roll + (p.joltRoll ?? 0)); body.position.y = p.heave + (p.jolt ?? 0);
+    const sway = view.cockpit ? HEAD : 1; body.rotation.set((p.pitch + (p.joltPitch ?? 0)) * sway, 0, (p.roll + (p.joltRoll ?? 0)) * sway); body.position.y = (p.heave + (p.jolt ?? 0)) * sway;
     wheels.forEach((w, i) => { w.hub.position.y = w.y - 0.004 + car.wheels[i].travel; w.hub.rotation.y = w.front ? m.wheelAngle : 0; w.spin.rotation.x = car.wheels[i].spin; });
     steer.quaternion.setFromAxisAngle(YOKE, -m.steer * 1.15); boss.rotation.y = -m.steer * 1.15;
     lamp.head = damp(lamp.head, view.lights, 9, dt); lamp.tail = damp(lamp.tail, car.braking ? 1 : 0, car.braking ? 40 : 14, dt);

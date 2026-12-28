@@ -7,16 +7,16 @@ import { WHITE, CREAM, IRON, STEEL, RED, TEAL, GOLD, BLUE, GREEN, STONE, WOOD, L
 
 const PI = Math.PI, TAU = PI * 2, ROAD = -PI / 2, BRICK = [0.34, 0.13, 0.08], SAND = [0.50, 0.42, 0.28], LAWN = [0.10, 0.20, 0.05], POOL = [0.05, 0.36, 0.44], PINK = [0.60, 0.24, 0.30], ORANGE = [0.60, 0.22, 0.03], DARK = [0.03, 0.03, 0.035], CONCRETE = [0.36, 0.36, 0.34], LEAF = [0.07, 0.17, 0.05], FOLIAGE = [0.085, 0.135, 0.032], BLOSSOM = [0.62, 0.36, 0.40], BRIGHT = [RED, TEAL, GOLD, BLUE, GREEN, ORANGE];
 const cone = (r, h, x, y, z, n = 12) => new THREE.ConeGeometry(r, h, n).translate(x, y + h / 2, z), ball = (r, x, y, z, n = 1) => new THREE.IcosahedronGeometry(r, n).translate(x, y, z), dome = (r, x, y, z, n = 18) => new THREE.SphereGeometry(r, n, 7, 0, TAU, 0, PI / 2).translate(x, y, z), hoop = (r, w, x, y, z, turn = 0, arc = TAU) => new THREE.TorusGeometry(r, w, 6, 20, arc).rotateY(turn).translate(x, y, z);
-const some = (k, n, fn) => { for (let i = 0; i < n; i++) fn(i, n); };
+export const some = (k, n, fn) => { for (let i = 0; i < n; i++) fn(i, n); };
 /** Walls, a pitched roof, a door and windows to the road. */
-function house(k, x, z, w, l, h, c, roof, { cross = false, rise = w * 0.32, door = 0, rows = 1, lit = 0.5 } = {}) {
+export function house(k, x, z, w, l, h, c, roof, { cross = false, rise = w * 0.32, door = 0, rows = 1, lit = 0.5 } = {}) {
   k.box(w, h, l, x, 0, z, c); k.roof(w + 1, rise, l + 1, x, h, z, roof, cross); k.block(x, z, w, l); if (door !== null) k.box(0.14, 2.2, 1.2, x - w / 2 - 0.03, 0, z + door, WOOD);
   const n = Math.max(2, Math.floor(l / 3)); for (let q = 0; q < rows; q++) for (let i = 0; i < n; i++) { const at = (i - (n - 1) / 2) * (l / n); if (!q && door !== null && Math.abs(at - door) < 1.5) continue; k.glass(1.2, 1.3, x - w / 2 - 0.05, 1.8 + q * 3, z + at, ROAD, k.r() < lit ? 0.2 : 0.8); }
 }
-const bench = (k, x, z, turn = 0, c = PALE) => k.small(() => { k.box(0.5, 0.08, 1.8, x, 0.45, z, c, turn); k.box(0.08, 0.5, 1.8, x + Math.cos(turn) * 0.25, 0.5, z - Math.sin(turn) * 0.25, c, turn); for (const e of [-0.7, 0.7]) k.box(0.4, 0.45, 0.08, x + Math.sin(turn) * e, 0, z + Math.cos(turn) * e, IRON, turn); });
-const flag = (k, x, z, h, c) => { k.tube(0.08, 0.05, h, x, 0, z, WHITE, 6); k.box(0.04, 1, 1.7, x, h - 1.1, z + 0.9, c); k.solid(x, z, 0.2); };
-const sign = (k, x, z, c, w = 3, h = 1.5, y = 2.4) => { for (const e of [-1, 1]) k.box(0.16, y + h, 0.16, x, 0, z + e * (w / 2 - 0.2), WOOD); k.box(0.2, h, w, x + 0.02, y, z, c); k.small(() => { for (const e of [-0.28, 0.12]) k.box(0.05, 0.16, w * 0.66, x - 0.11, y + h * (0.5 + e), z, WHITE); }); k.solid(x, z, 0.5); };
-const bush = (k, x, z, s = 0.8, c = LEAF) => k.put(ball(s, x, s * 0.7, z).scale(1, 1, 1), k.worn(c));
+export const bench = (k, x, z, turn = 0, c = PALE) => k.small(() => { k.box(0.5, 0.08, 1.8, x, 0.45, z, c, turn); k.box(0.08, 0.5, 1.8, x + Math.cos(turn) * 0.25, 0.5, z - Math.sin(turn) * 0.25, c, turn); for (const e of [-0.7, 0.7]) k.box(0.4, 0.45, 0.08, x + Math.sin(turn) * e, 0, z + Math.cos(turn) * e, IRON, turn); });
+export const flag = (k, x, z, h, c) => { k.tube(0.08, 0.05, h, x, 0, z, WHITE, 6); k.box(0.04, 1, 1.7, x, h - 1.1, z + 0.9, c); k.solid(x, z, 0.2); };
+export const sign = (k, x, z, c, w = 3, h = 1.5, y = 2.4) => { for (const e of [-1, 1]) k.box(0.16, y + h, 0.16, x, 0, z + e * (w / 2 - 0.2), WOOD); k.box(0.2, h, w, x + 0.02, y, z, c); k.small(() => { for (const e of [-0.28, 0.12]) k.box(0.05, 0.16, w * 0.66, x - 0.11, y + h * (0.5 + e), z, WHITE); }); k.solid(x, z, 0.5); };
+export const bush = (k, x, z, s = 0.8, c = LEAF) => k.put(ball(s, x, s * 0.7, z).scale(1, 1, 1), k.worn(c));
 /** A tree's crown: many small rough lumps, light above and dark below. One smooth ball looks like a toy next to the real trees.
  *  Made once for each colour and count, three of each, then turned and set down again and again: an orchard of lumps took 14 ms. */
 const crowns = new Map();
@@ -26,7 +26,7 @@ function lumps(c, n) {
     for (let q = 0; q < count; q++) tone.set([c[0] * m, c[1] * m * 0.92, c[2] * m], q * 3); g.deleteAttribute('uv'); g.setAttribute('color', new THREE.BufferAttribute(tone, 3)); return g; }))); crowns.set(key, three); return three;
 }
 const crown = (k, x, y, z, R, c, n = 34) => k.list.push(k.one(lumps(c, n)).clone().rotateY(k.r() * TAU).scale(R, R, R).translate(x, y, z));
-const sheet = (k, w, l, x, z, c, y = 0.05) => k.box(w, y, l, x, 0, z, c);
+export const sheet = (k, w, l, x, z, c, y = 0.05) => k.box(w, y, l, x, 0, z, c);
 
 export const MORE = {
   observatory(k) {

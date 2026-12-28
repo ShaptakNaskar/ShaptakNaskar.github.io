@@ -28,7 +28,7 @@ export function createCar({ road, terrain, hasRail, solids = () => [], contact =
   const surface = {}, probe = {};
   const wheels = [0, 1, 2, 3].map(() => ({ y: 0, spin: 0, travel: 0, soil: soilAt(0, 10, 0, false), bump: 0 })); // FL FR RL RR
   const car = {
-    spec: CAR, motion: createMotion(), prev: { x: 0, y: 0, z: 0, yaw: 0 }, wheels,
+    grime: 0, spec: CAR, motion: createMotion(), prev: { x: 0, y: 0, z: 0, yaw: 0 }, wheels,
     pose: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, groundPitch: 0, groundRoll: 0, tumble: 0 },
     surface, transmission: 'automatic', wetness: 0, impact: 0, impactSide: 1, scrape: 0, landing: 0, braking: false, input: { throttle: 0, brake: 0, steer: 0, handbrake: false },
   };
@@ -54,32 +54,34 @@ export function createCar({ road, terrain, hasRail, solids = () => [], contact =
   const sides = {}, deck = {}; let shoved = false;
   /** Whatever pushed it, the whole step is no longer than its speed allows. */
   function noSnap(m, before) { if (!shoved) return; shoved = false; const p = car.prev, gone = Math.hypot(m.x - p.x, m.z - p.z), most = Math.max(before, m.speed) * RATE + 0.004; if (gone > most) { m.x = p.x + (m.x - p.x) * most / gone; m.z = p.z + (m.z - p.z) * most / gone; } }
-  function barrier(m, key, at, thick, base, high, bounce, turnTo, turnRate) {
-    const d = surface.lateral, heading = m.yaw - surface.heading, reach = Math.abs(Math.cos(heading)) * CAR.halfWidth + Math.abs(Math.sin(heading)) * CAR.length / 2 + thick;
+  function barrier(m, key, at, thick, base, high, bounce, turnTo, turnRate, most = 99) {
+    const d = surface.lateral, heading = m.yaw - surface.heading, reach = Math.min(most, Math.abs(Math.cos(heading)) * CAR.halfWidth + Math.abs(Math.sin(heading)) * CAR.length / 2 + thick);
     if (m.y > base + high || m.y < base - 1.2) { sides[key] = undefined; return; }
     if (sides[key] === undefined || Math.abs(d - at) > reach + 0.05) sides[key] = d < at ? -1 : 1; const side = sides[key], over = reach - (d - at) * side; if (over <= 0) return;
-    const rx = Math.cos(surface.heading) * side, rz = -Math.sin(surface.heading) * side, into = m.vx * rx + m.vz * rz, push = Math.min(over, Math.max(0.004, m.speed * RATE * 0.35)); // r: from the car into the barrier
+    const rx = Math.cos(surface.heading) * side, rz = -Math.sin(surface.heading) * side, into = m.vx * rx + m.vz * rz, slide = m.vx * Math.sin(surface.heading) + m.vz * Math.cos(surface.heading), push = Math.min(over, Math.max(0.004, m.speed * RATE * 0.35)); // r: from the car into the barrier
     m.x -= rx * push; m.z -= rz * push; shoved = true; car.scrape = Math.max(car.scrape, clamp(m.speed / 25, 0, 1)); if (into <= 0) return;
     m.vx -= rx * into * bounce; m.vz -= rz * into * bounce; m.drift = 0; const slow = Math.exp(-RATE * 0.9 - into * 0.016); m.vx *= slow; m.vz *= slow;
-    m.yawRate += (clamp(turnTo(heading), -1.6, 1.6) - m.yawRate) * turnRate; car.impact = Math.max(car.impact, into); car.impactSide = d < at ? 1 : -1; // straighten along it
+    // Sliding along it turns the car along it, whichever way it faces; running straight into it does not.
+    m.yawRate += (clamp(turnTo(heading), -1.6, 1.6) - m.yawRate) * turnRate * clamp((Math.abs(slide) - 2) / 8, 0, 1); car.impact = Math.max(car.impact, into); car.impactSide = d < at ? 1 : -1; // straighten along it
   }
-  const along = h => -h * 5, alongEither = h => -Math.atan2(Math.sin(2 * h), Math.cos(2 * h)) * 2;
+  const alongEither = h => -Math.atan2(Math.sin(2 * h), Math.cos(2 * h)) * 2;
 
+  // (The last number: a bus is longer than a bridge is wide, and must not be held by both sides at once.)
   /** Parapets on both sides of a bridge, and the walls of a tunnel, which have no outside. */
   function collideParapet(m) {
-    if (surface.tunnel) { for (const e of [-1, 1]) { sides[e] = -e; barrier(m, e, e * (HALF_WIDTH + 0.12), 0, m.y, 1, 1.2, along, 0.10); } return; }
+    if (surface.tunnel) { for (const e of [-1, 1]) { sides[e] = -e; barrier(m, e, e * (HALF_WIDTH + 0.12), 0, m.y, 1, 1.03, alongEither, 0.10, HALF_WIDTH - 0.3); } return; }
     if (surface.under || !terrain.span || terrain.span(surface.s) < 0.02 || Math.abs(surface.lateral) > HALF_WIDTH + 8) { sides[1] = sides[-1] = undefined; return; }
-    const y = road.at(surface.s, deck).y; for (const e of [-1, 1]) barrier(m, e, e * (HALF_WIDTH + 0.12), 0, y, 1.1, 1.2, along, 0.10);
+    const y = road.at(surface.s, deck).y; for (const e of [-1, 1]) barrier(m, e, e * (HALF_WIDTH + 0.12), 0, y, 1.1, 1.03, alongEither, 0.10, HALF_WIDTH - 0.3);
   }
   /** Low walls: the sea wall in town, the stones on the pass. */
   function collideWall(m) {
     const d = surface.lateral, at = d > HALF_WIDTH && d < 22 && terrain.wallAt ? terrain.wallAt(surface.s) : 0; if (!at) { sides.wall = undefined; return; }
-    barrier(m, 'wall', at, 0.28, surface.height, 1.1, 1.22, alongEither, 0.08);
+    barrier(m, 'wall', at, 0.28, surface.height, 1.1, 1.03, alongEither, 0.08);
   }
   /** A guard rail is a soft wall: it takes the sideways speed and some paint. */
   function collideRail(m) {
     if (surface.lateral < 0 || surface.lateral > RAIL_OFFSET + 8 || !hasRail(surface.s)) { sides.rail = undefined; return; }
-    barrier(m, 'rail', RAIL_OFFSET, 0, road.at(surface.s, deck).y, 0.95, 1.25, along, 0.10);
+    barrier(m, 'rail', RAIL_OFFSET, 0, road.at(surface.s, deck).y, 0.95, 1.05, alongEither, 0.10);
   }
 
   const rail = {};
@@ -88,7 +90,7 @@ export function createCar({ road, terrain, hasRail, solids = () => [], contact =
     if (!surface.part || !terrain.pier) return; const fx = Math.sin(m.yaw), fz = Math.cos(m.yaw);
     for (const k of [CAR.reach, 0, -CAR.reach]) {
       if (!terrain.pier.railing(m.x + fx * k, m.z + fz * k, CAR.halfWidth * 0.95, rail)) continue; m.x += rail.x * rail.over; m.z += rail.z * rail.over; shoved = true; const into = -(m.vx * rail.x + m.vz * rail.z); car.scrape = Math.max(car.scrape, clamp(m.speed / 25, 0, 1)); if (into <= 0) continue;
-      m.vx += rail.x * into * 1.2; m.vz += rail.z * into * 1.2; const slow = Math.exp(-into * 0.016); m.vx *= slow; m.vz *= slow; m.drift = 0; m.yawRate = clamp(m.yawRate + (fz * rail.x - fx * rail.z) * k * into * 0.08, -1.4, 1.4); if (into > 0.5) { car.impact = Math.max(car.impact, into); car.impactSide = rail.x * fz - rail.z * fx > 0 ? 1 : -1; }
+      m.vx += rail.x * into * 1.04; m.vz += rail.z * into * 1.04; const slow = Math.exp(-into * 0.016); m.vx *= slow; m.vz *= slow; m.drift = 0; m.yawRate = clamp(m.yawRate + (fz * rail.x - fx * rail.z) * k * into * 0.08, -1.4, 1.4); if (into > 0.5) { car.impact = Math.max(car.impact, into); car.impactSide = rail.x * fz - rail.z * fx > 0 ? 1 : -1; }
     }
   }
 
@@ -99,10 +101,10 @@ export function createCar({ road, terrain, hasRail, solids = () => [], contact =
       const along = clamp((o.x - m.x) * fx + (o.z - m.z) * fz, -CAR.reach, CAR.reach + 0.1), cx = m.x + fx * along, cz = m.z + fz * along;
       const dx = cx - o.x, dz = cz - o.z, d = Math.hypot(dx, dz) || 0.001, over = o.r + CAR.halfWidth * 0.905 - d; if (over <= 0) continue;
       const nx = dx / d, nz = dz / d, into = -(m.vx * nx + m.vz * nz); m.x += nx * over; m.z += nz * over; shoved = true;
-      if (into > 0) { m.drift = 0; m.vx += nx * into * 1.18; m.vz += nz * into * 1.18; m.yawRate = clamp(m.yawRate + (fz * nx - fx * nz) * along * into * 0.10, -1.6, 1.6); car.impact = Math.max(car.impact, into); car.impactSide = nx * fz - nz * fx > 0 ? 1 : -1; }
+      if (into > 0) { m.drift = 0; m.vx += nx * into * 1.04; m.vz += nz * into * 1.04; m.yawRate = clamp(m.yawRate + (fz * nx - fx * nz) * along * into * 0.10, -1.6, 1.6); car.impact = Math.max(car.impact, into); car.impactSide = nx * fz - nz * fx > 0 ? 1 : -1; }
     }
     // Between two of them that stand closer than the car is wide, one pushes it into the other: then it does not fit, and stays where it was.
-    if (shoved) for (const o of solids(m.x, m.z)) { const now = inside(o, m.x, m.z, fx, fz); if (now > 0.03 && now >= inside(o, car.prev.x, car.prev.z, fx, fz)) { m.x = car.prev.x; m.z = car.prev.z; m.vx = m.vz = 0; m.speed = 0; break; } }
+    if (shoved) { let now = 0.03, then = 0; for (const o of solids(m.x, m.z)) { now = Math.max(now, inside(o, m.x, m.z, fx, fz)); then = Math.max(then, inside(o, car.prev.x, car.prev.z, fx, fz)); } if (now > 0.03 && now > then + 1e-4) { m.x = car.prev.x; m.z = car.prev.z; m.vx = m.vz = 0; m.speed = 0; } }
   }
   const inside = (o, x, z, fx, fz) => { const k = clamp((o.x - x) * fx + (o.z - z) * fz, -CAR.reach, CAR.reach + 0.1); return o.r + CAR.halfWidth * 0.905 - Math.hypot(x + fx * k - o.x, z + fz * k - o.z); };
 

@@ -21,11 +21,11 @@ export function standOn(m, from, height, spec, still, dt, out) {
   const fall = (height(m.x + s * a, m.z + c * a) - height(m.x - s * a, m.z - c * a)) / (2 * a), side = (height(m.x + c * b, m.z - s * b) - height(m.x - c * b, m.z + s * b)) / (2 * b);
   let gx = s * fall + c * side, gz = c * fall - s * side, steep = Math.hypot(gx, gz);
   const step = STEP + 0.95 * Math.hypot(m.x - from.x, m.z - from.z);
-  if (gap < -step || (gap < -0.03 && -2 * G * gap > m.vx * m.vx + m.vz * m.vz)) { // higher than any wheel rolls over, or than it has the speed for: it ran into a bank
-    const n = steep || 1, ux = gx / n, uz = gz / n, into = m.vx * ux + m.vz * uz; m.x = from.x; m.z = from.z; h = height(m.x, m.z) + REST; if (into > 0) { m.vx -= ux * into; m.vz -= uz * into; out.wall = into; } gap = m.y - h; if (gap < -STEP) { m.y += Math.min(-gap - STEP, 2.5 * dt); m.vy = Math.max(m.vy, 0); m.grounded = true; out.steep = steep; out.gx = gx; out.gz = gz; m.speed = Math.hypot(m.vx, m.vz); return; }
+  if (gap < -step || (gap < -0.03 && h - from.y > 0.03 && 2 * G * (h - from.y) > m.vx * m.vx + m.vz * m.vz)) { // higher than any wheel rolls over, or than it has the speed for: it ran into a bank
+    const n = steep || 1, ux = gx / n, uz = gz / n, into = m.vx * ux + m.vz * uz; m.x = from.x; m.z = from.z; h = height(m.x, m.z) + REST; if (into > 0) { m.vx -= ux * into; m.vz -= uz * into; out.wall = into; } gap = m.y - h; if (gap < -0.002) { m.y += Math.min(-gap, (gap < -STEP ? 2.5 : 0.8) * dt); /* the wheels climb out, so that a small edge never holds it for good */ m.vy = Math.max(m.vy, 0); m.grounded = true; out.steep = steep; out.gx = gx; out.gz = gz; m.speed = Math.hypot(m.vx, m.vz); return; }
   }
-  if (gap <= 0) { // lifted to the ground, and it pays for the lift
-    const paid = -2 * G * gap, v2 = m.vx * m.vx + m.vz * m.vz; if (v2 > 0.01) { const k = Math.sqrt(Math.max(0, 1 - paid / v2)); m.vx *= k; m.vz *= k; } m.y = h;
+  if (gap <= 0) { // lifted to the ground, and it pays for what it climbs; what gravity took in this step costs nothing
+    const paid = 2 * G * Math.max(0, Math.min(-gap, h - from.y)), v2 = m.vx * m.vx + m.vz * m.vz; if (v2 > 0.01) { const k = Math.sqrt(Math.max(0, 1 - paid / v2)); m.vx *= k; m.vz *= k; } m.y = h;
   }
   const n = 1 / Math.sqrt(1 + gx * gx + gz * gz), into = -(m.vy - gx * m.vx - gz * m.vz) * n; // speed into the ground, square to it
   if (into > 0 && gap <= 0) { out.hit = into; if (!was) out.since = 0; m.vx -= gx * n * into; m.vz -= gz * n * into; m.vy += n * into;
