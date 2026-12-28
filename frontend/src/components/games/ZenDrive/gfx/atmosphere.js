@@ -43,14 +43,16 @@ void main(){float az=(vUv.x-.5)*6.2831853,v=vUv.y*2.-1.;float el=sign(v)*v*v*1.5
 
 export const CLOUDS = /* glsl */`
 float cloudShape(vec2 p){vec2 w=uWind*uTime*.0009;float a=texture(uNoise,p*.021+w).r,b=texture(uNoise,p*.083+w*1.7+.3).b,c=texture(uNoise,p*.31+w*2.4).g;return a*.62+b*.27+c*.13;}
-vec4 clouds(vec3 d,vec3 sky){if(d.y<.004)return vec4(0.);
+// No early exit below the horizon: with one, Direct3D warns (X3595) about the texture reads in the loop. It is cleared at the end
+// instead. Giving the reads their slopes silences it too, but costs a third more on an Intel HD 530.
+vec4 clouds(vec3 d,vec3 sky){float up=step(.004,d.y);d.y=max(d.y,.004);
  float t=1.7/(d.y+.055);vec2 p=d.xz*t;float cut=mix(.72,.34,uCloud);float n=cloudShape(p);float dn=smoothstep(cut,cut+.24,n);
  vec2 cp=d.xz*(5.2/(d.y+.12));float ci=smoothstep(.42,.95,texture(uNoise,vec2(cp.x*.013+cp.y*.009,cp.y*.019-cp.x*.008)+uWind*uTime*.0004).r*.75+texture(uNoise,cp*.05).g*.3)*.34;
  vec3 l=uKeyDir;vec2 sd=normalize(l.xz+1e-4)*min(2.2,length(l.xz)/max(l.y,.12));float sh=0.;for(int i=1;i<4;i++)sh+=smoothstep(cut,cut+.3,cloudShape(p+sd*float(i)*.16));
  float mu=max(dot(d,l),0.);float lit=exp(-sh*.95)*(1.-.45*dn)+.10;float silver=pow(mu,14.)*(1.-dn)*2.6+pow(mu,3.)*.35;
  vec3 col=uKeyColor*(lit*(.17+silver*.20))+uAmbient*(.55+.25*(1.-dn));
  vec3 cc=uKeyColor*(.10+pow(mu,6.)*.22)+uAmbient*.5;
- float a=dn*.96;vec3 rgb=mix(cc,col,a);a=1.-(1.-a)*(1.-ci);float hz=smoothstep(.0,.20,d.y);a*=hz*mix(1.,.72,uNight);return vec4(mix(sky,rgb,smoothstep(.0,.26,d.y)),a);}
+ float a=dn*.96;vec3 rgb=mix(cc,col,a);a=1.-(1.-a)*(1.-ci);float hz=smoothstep(.0,.20,d.y);a*=hz*mix(1.,.72,uNight)*up;return vec4(mix(sky,rgb,smoothstep(.0,.26,d.y)),a);}
 `;
 
 const DOME = /* glsl */`

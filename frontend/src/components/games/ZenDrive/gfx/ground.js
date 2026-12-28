@@ -103,7 +103,10 @@ export function createGroundMaterials(assets) {
      float grit=smoothstep(4.25,4.75,abs(d)+(n2.r-.5)*.55);Mat g=take(p/4.,3.,dx/4.,dy/4.);col=mix(col,g.a*.8,grit*.75);
      float rough=mix(.82,.62,track*.6)+.1*(a.r-.5);rough=mix(rough,.5,paint);float hollow=smoothstep(.45,.68,n1.r*.55+n3.g*.45+track*.10);float pud=uWet*hollow;
      col*=1.-uWet*.42;rough=mix(rough,.30,uWet);rough=mix(rough,.035,pud);
-     diffuseColor.rgb=col;gR=rough;vec3 t=vec3(a.n.x,0.,a.n.y)*.55*(1.-pud)*(1.-paint*.5)*smoothstep(90.,15.,dist);if(uRain>.02&&dist<46.){vec2 rp=vWp.xz*5.2;vec3 rg=vec3(0.);for(int k=0;k<2;k++){vec2 c=floor(rp)+float(k)*17.;vec4 h=textureLod(uNoise,(c+.5)/512.,0.);vec2 o=fract(rp)-.5-(h.rg-.5)*.5;float ph=fract(uTime*1.5+h.a*7.+h.b*3.);float r=length(o);float ring=sin((r-ph*.42)*38.)*smoothstep(.13,.0,abs(r-ph*.42))*(1.-ph)*step(h.a,.35+.6*uRain);rg.xz+=o/max(r,.02)*ring;rp=rp*1.31+5.;}t+=rg*.15*uRain*smoothstep(46.,8.,dist)*(.35+.65*pud);}
+     diffuseColor.rgb=col;gR=rough;vec3 t=vec3(a.n.x,0.,a.n.y)*.55*(1.-pud)*(1.-paint*.5)*smoothstep(90.,15.,dist);
+     // Rings of rain. Their slopes are taken outside the block (see post.js): far off, where a ring is smaller than a pixel, they calm it down.
+     vec2 e0=floor(vWp.xz*5.2)/512.,e1=floor(vWp.xz*5.2*1.31+5.)/512.,e0x=dFdx(e0),e0y=dFdy(e0),e1x=dFdx(e1),e1y=dFdy(e1);
+     if(uRain>.02&&dist<46.){vec2 rp=vWp.xz*5.2;vec3 rg=vec3(0.);for(int k=0;k<2;k++){vec2 c=floor(rp)+float(k)*17.;vec4 h=textureGrad(uNoise,(c+.5)/512.,k==0?e0x:e1x,k==0?e0y:e1y);vec2 o=fract(rp)-.5-(h.rg-.5)*.5;float ph=fract(uTime*1.5+h.a*7.+h.b*3.);float r=length(o);float ring=sin((r-ph*.42)*38.)*smoothstep(.13,.0,abs(r-ph*.42))*(1.-ph)*step(h.a,.35+.6*uRain);rg.xz+=o/max(r,.02)*ring;rp=rp*1.31+5.;}t+=rg*.15*uRain*smoothstep(46.,8.,dist)*(.35+.65*pud);}
      gN=normalize(normalize(vWn)+t);gMirror=clamp(uWet*(.16+.84*pud)*(1.-grit),0.,1.);`,
     fEnd: 'gl_FragColor.a=1.+gMirror;', fNormal: 'normal=normalize((viewMatrix*vec4(gN,0.)).xyz);', fRough: 'roughnessFactor=gR;', fLight: APPLY_LIGHTS,
   });

@@ -237,9 +237,13 @@ pass 16.1/16.9 -> 10.3/11.5, countryside 17.5/16.4 -> 10.6/11.4, village 16.7/19
 The game's own places test, with traffic, by day: cliffs 22.1 -> 11.7, forest 26.3 -> 14.4, town 18.7 -> 10.8, bridge 18.6 -> 10.4, pass 16.3 -> 10.5.
 - Main cause: Direct3D does a whole `if` or loop for every pixel when it holds a texture read without a given mip level. The haze
   pass did the corner shading and wet mirror that way with both off (4.0 -> 1.0 ms). Also in the sky, rock and road rain.
-- Same fault fixed on Low, Medium and High (live), picture identical with the clock held (`same.mjs`). Work PC, day / night:
+- Same fault fixed on Low, Medium and High (live), picture nearly the same with the clock held (`same.mjs`; rain rings on the far road were busier, put right afterwards). Work PC, day / night:
   cliffs Low 20.4/21.2 -> 16.9/18.2, Medium 32.4/34.4 -> 28.2/30.4, High 43.3/45.9 -> 36.7/39.5; forest Low 30.5/32.1 -> 27.4/28.8,
-  Medium by day 48.0 -> 44.8. The sky still has it on those levels (about 0.4 ms).
+  Medium by day 48.0 -> 44.8. The sky still has it on those levels.
+- Cloud loop, Direct3D warning X3595 (live): early exit below the horizon removed, result cleared at the end. Warning gone,
+  sky the same on all four levels, no time saved. Giving the slopes instead cost 0.16 to 0.19 ms more on Lite. One sky pass on the work
+  PC: Lite 0.5 (day) 0.9 (night), Low 1.1, Medium 1.3 to 1.6, High 1.7 to 2.2 ms.
+- Comparing pictures: ImageMagick 7's AE here does not count pixels. Use `count.py` / `cmp.py`, and always a control (live against live).
 - Lite only: land drawn last (all levels, same picture), one shadow sample except on road and land, lower texture filtering,
   headlights and leaf glow worked out per corner, middle tree model up close while the finest one still throws the leaf shadow.
 - Tried and dropped: middle model's leaf shadow (light flickers over the road), one shadow sample on the road (stepped car shadow),
