@@ -70,6 +70,8 @@ export function createSites({ road, seed = 1, fields }) {
   const world = (p, u, v) => ({ x: p.x + p.cos * u * p.side + p.sin * v, z: p.z - p.sin * u * p.side + p.cos * v });
   /** How much a point belongs to level ground, 0 to 1. */
   function pad(p, x, z, margin = MARGIN) { if (!p.half || p.sea) return 0; local(p, x, z, q); if (q.u < 0) return 0; const out = Math.max(Math.abs(q.v) - p.half, q.u - p.deep, 0); return out >= margin ? 0 : 1 - smoothstep(0, margin, out); }
+  /** How firmly a place holds the ground up to the road's edge, 0 to 1. */
+  function hold(s, x, z) { let k = 0; for (const p of near(s)) k = Math.max(k, pad(p, x, z, 12)); return k; }
   // The harbour is a platform over the beach: a ramp down, then the quay.
   const QUAY = { from: 30, half: 24, ramp: 8, drop: 2.6 }, quay = p => p.y - QUAY.drop, slope = (p, u) => lerp(p.y - 0.05, quay(p), smoothstep(HALF_WIDTH + 1, QUAY.from, u));
   /** The land at a harbour: graded down to the quay from the road, level beside its near end, then a bank into the water. It
@@ -94,5 +96,5 @@ export function createSites({ road, seed = 1, fields }) {
   }
   /** Everything between two points of the road, for building. */
   function between(s0, s1) { near(s0); return near(s1).concat(near(s0)).filter((p, i, a) => p.s >= s0 && p.s < s1 && a.indexOf(p) === i); }
-  return { near, level, clear, paved, reserved, mouth, at, between, world, local, QUAY, list };
+  return { near, level, hold, clear, paved, reserved, mouth, at, between, world, local, QUAY, list };
 }

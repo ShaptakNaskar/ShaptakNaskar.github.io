@@ -227,7 +227,8 @@ export function createTerrain(road, seed = 1) {
     if (info) { info.lateral = d; info.s = nearFrame.s; info.pull = pulloff(nearFrame.s); }
     const land = sites.level(s, x, z, natural(x, z, zFrame, q, p));
     const edge = d > 0 ? flatSea : flatLand;
-    const t = smoothstep(edge, edge + (d > 0 ? 13 : 20), Math.abs(d));
+    // At a place the forecourt is level a few steps from the tarmac: what stands there is built level, and would hang over a falling verge.
+    let t = smoothstep(edge, edge + (d > 0 ? 13 : 20), Math.abs(d)); const firm = sites.hold(s, x, z); if (firm > 0) t = Math.max(t, lerp(t, smoothstep(HALF_WIDTH + 0.9, HALF_WIDTH + 6, Math.abs(d)), firm));
     // Verge falls away slightly so rain and grass both have somewhere to go.
     const verge = nearFrame.y + nearFrame.bank * clamp(d, -HALF_WIDTH, HALF_WIDTH) - 0.09 - 0.05 * Math.max(0, Math.abs(d) - HALF_WIDTH);
     const bored = regions.forkNear(nearFrame.s); if (bored?.taken) { const up = hill(land, nearFrame.y, Math.abs(d), nearFrame.s - bored.s, x, z, true); if (up) return lerp(lerp(verge, land, t), up[1], up[0]); }
