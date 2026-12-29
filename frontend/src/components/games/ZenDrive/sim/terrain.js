@@ -253,7 +253,7 @@ export function createTerrain(road, seed = 1) {
     if (a <= HALF_WIDTH) { out.height = pull.y + pull.bank * d; out.offroad = false; return out; }
     const paved = pull.y + pull.bank * clamp(d, -HALF_WIDTH, HALF_WIDTH);
     const p = pulloff(pull.s);
-    const ground = drawn(x, z);
+    const ground = sites.edge(pull.s, x, z, drawn(x, z));
     out.height = lerp(paved, ground, smoothstep(HALF_WIDTH, HALF_WIDTH + 0.7, a));
     out.offroad = a > HALF_WIDTH + 0.5 && !(fork && a < HALF_WIDTH + 7 && Math.abs(other.lateral) < HALF_WIDTH + 7) && !(d > 0 && d < HALF_WIDTH + 13 && p > 0.5);
     out.gravel = d > 0 && d < HALF_WIDTH + 13 && p > 0.5 ? 1 : 0;

@@ -14,7 +14,7 @@ const learned = () => { try { return new Set(JSON.parse(localStorage.getItem(KEY
 
 /** Which one thing to teach right now, if any. Each is shown until done, once. */
 function lesson(known, h, game, clock) {
-  const v = game.car.motion.speed;
+  const v = game.car.motion.speed; if (game.stuck > 2.5) return 'reset'; // however often it has been shown
   if (!known.has('go')) return 'go'; if (!known.has('steer') && v > 5) return 'steer';
   if (!known.has('drift') && known.has('steer') && v > 17 && h.road.some(p => Math.abs(p.x) > 14 && p.z < 170)) return 'drift';
   if (!known.has('cruise') && !game.cruise && h.steady > 6 && known.has('steer')) return 'cruise'; if (!known.has('reset') && h.dirt > 0.9 && v < 4 && clock > 8) return 'reset';

@@ -95,16 +95,21 @@ export function createCar({ road, terrain, hasRail, solids = () => [], contact =
   }
 
   /** Trees, poles and boulders are upright cylinders; the car is three circles. */
-  function collideSolids(m) {
-    const fx = Math.sin(m.yaw), fz = Math.cos(m.yaw);
+  function collideSolids(m, before) {
+    const fx = Math.sin(m.yaw), fz = Math.cos(m.yaw), v0 = m.vx * fx + m.vz * fz, go = (m.x - car.prev.x) * fx + (m.z - car.prev.z) * fz; // what the pedals alone would do, along the car
     for (const o of solids(m.x, m.z)) {
       const along = clamp((o.x - m.x) * fx + (o.z - m.z) * fz, -CAR.reach, CAR.reach + 0.1), cx = m.x + fx * along, cz = m.z + fz * along;
       const dx = cx - o.x, dz = cz - o.z, d = Math.hypot(dx, dz) || 0.001, over = o.r + CAR.halfWidth * 0.905 - d; if (over <= 0) continue;
       const nx = dx / d, nz = dz / d, into = -(m.vx * nx + m.vz * nz); m.x += nx * over; m.z += nz * over; shoved = true;
       if (into > 0) { m.drift = 0; m.vx += nx * into * 1.04; m.vz += nz * into * 1.04; m.yawRate = clamp(m.yawRate + (fz * nx - fx * nz) * along * into * 0.10, -1.6, 1.6); car.impact = Math.max(car.impact, into); car.impactSide = nx * fz - nz * fx > 0 ? 1 : -1; }
     }
-    // Between two of them that stand closer than the car is wide, one pushes it into the other: then it does not fit, and stays where it was.
-    if (shoved) { let now = 0.03, then = 0; for (const o of solids(m.x, m.z)) { now = Math.max(now, inside(o, m.x, m.z, fx, fz)); then = Math.max(then, inside(o, car.prev.x, car.prev.z, fx, fz)); } if (now > 0.03 && now > then + 1e-4) { m.x = car.prev.x; m.z = car.prev.z; m.vx = m.vz = 0; m.speed = 0; } }
+    // Where it ends up is decided by noSnap: no push is quicker than the car. So a long car that spins, or one between two
+    // posts closer than it is wide, could still be left inside one. None of these ends deeper than it began: first the post
+    // stops the turning; then only the way along the car is open, which is also the way out again; and if not even that, it stays.
+    if (!shoved) return; const list = solids(m.x, m.z), { x, z, yaw } = car.prev, px = Math.sin(yaw), pz = Math.cos(yaw), deep = (X, Z, ax, az) => { let k = 0; for (const o of list) k = Math.max(k, inside(o, X, Z, ax, az)); return k; };
+    const gone = Math.hypot(m.x - x, m.z - z), k = Math.min(1, (Math.max(before, m.speed) * RATE + 0.004) / (gone || 1)), X = x + (m.x - x) * k, Z = z + (m.z - z) * k, was = deep(x, z, px, pz), most = Math.max(0.03, was + 1e-4);
+    if (deep(X, Z, fx, fz) <= most) return; m.yaw = yaw; m.drift = 0; if (deep(X, Z, px, pz) <= most) { m.yawRate *= -0.15; return; } m.yawRate = 0;
+    if (deep(x + px * go, z + pz * go, px, pz) <= was + 1e-5) { m.x = x + px * go; m.z = z + pz * go; m.vx = px * v0; m.vz = pz * v0; m.speed = Math.abs(v0); } else { m.x = x; m.z = z; m.vx = m.vz = 0; m.speed = 0; }
   }
   const inside = (o, x, z, fx, fz) => { const k = clamp((o.x - x) * fx + (o.z - z) * fz, -CAR.reach, CAR.reach + 0.1); return o.r + CAR.halfWidth * 0.905 - Math.hypot(x + fx * k - o.x, z + fz * k - o.z); };
 
@@ -132,7 +137,7 @@ export function createCar({ road, terrain, hasRail, solids = () => [], contact =
     if (surface.wild) { if (m.grounded && surface.hold < 1) grasp(m, vx, vz, surface.hold); standOn(m, car.prev, heightAt, CAR, m.speed < 0.6 && !input.throttle && !m.reverse, RATE, touch); if (touch.wall > 1.5) { m.drift = 0; car.impact = Math.max(car.impact, touch.wall); car.impactSide = touch.gx * fz - touch.gz * fx > 0 ? -1 : 1; } } else touch.steep = 0;
     if (m.grounded && aloft) { // back on the ground: the body keeps going down, and the heavier it is the further
       const sink = surface.wild ? touch.hit : surface.rise - falling; if (aloft > 0.1 && sink > 0.8) { const hit = Math.min(7, sink); joltV -= hit * 0.16 * (0.7 + 0.3 * CAR.mass); joltPitchV += hit * 0.05; car.landing = Math.max(car.landing, hit); } aloft = 0; }
-    const before = m.speed; collideRail(m); collideWall(m); collideParapet(m); collideRailings(m); collideSolids(m); noSnap(m, before);
+    const before = m.speed; collideRail(m); collideWall(m); collideParapet(m); collideRailings(m); collideSolids(m, before); noSnap(m, before);
     const hit = contact(m, CAR); if (hit > 0.3) { car.impact = Math.max(car.impact, hit); car.impactSide = contact.side ?? 1; }
     settle(RATE);
   }

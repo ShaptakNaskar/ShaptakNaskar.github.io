@@ -73,7 +73,7 @@ export function createSites({ road, seed = 1, fields }) {
   /** How firmly a place holds the ground up to the road's edge, 0 to 1. */
   function hold(s, x, z) { let k = 0; for (const p of near(s)) k = Math.max(k, pad(p, x, z, 12)); return k; }
   // The harbour is a platform over the beach: a ramp down, then the quay.
-  const QUAY = { from: 30, half: 24, ramp: 8, drop: 2.6 }, quay = p => p.y - QUAY.drop, slope = (p, u) => lerp(p.y - 0.05, quay(p), smoothstep(HALF_WIDTH + 1, QUAY.from, u));
+  const BANK = 1.7, QUAY = { from: 30, half: 24, ramp: 8, drop: 2.6 }, quay = p => p.y - QUAY.drop, slope = (p, u) => lerp(p.y - 0.05, quay(p), smoothstep(HALF_WIDTH + 1, QUAY.from, u));
   /** The land at a harbour: graded down to the quay from the road, level beside its near end, then a bank into the water. It
    *  eases into the coast on either side, wider to the sides than ahead, so nothing looks set down on a lawn. */
   function shore(p, x, z, h) {
@@ -94,7 +94,12 @@ export function createSites({ road, seed = 1, fields }) {
     for (const p of near(s)) { if (!p.sea) continue; local(p, x, z, q); const a = Math.abs(q.v); if (q.u < HALF_WIDTH - 0.3 || q.u > p.deep || a > (q.u < QUAY.from ? QUAY.ramp : QUAY.half)) continue; out.height = slope(p, q.u); out.offroad = false; out.part = 'quay'; return out; }
     return null;
   }
+  /** The land beside a harbour's paving, banked up to it over a metre and a half where it lies a step lower, so that no wheel meets a kerb it cannot see. */
+  function edge(s, x, z, land) {
+    let best = land; for (const p of near(s)) { if (!p.sea) continue; local(p, x, z, q); const { u } = q, a = Math.abs(q.v); if (u < HALF_WIDTH || u > p.deep || a > QUAY.half + BANK) continue;
+      for (const [u0, u1, w] of [[HALF_WIDTH, QUAY.from, QUAY.ramp], [QUAY.from, p.deep, QUAY.half]]) { const d = Math.hypot(Math.max(u0 - u, 0, u - u1), Math.max(a - w, 0)); if (d >= BANK) continue; const top = slope(p, Math.min(u1, Math.max(u0, u))), up = top - land; if (up > 0 && up < 1.3) best = Math.max(best, land + up * (1 - d / BANK) * (1 - smoothstep(1, 1.3, up))); } } return best;
+  }
   /** Everything between two points of the road, for building. */
   function between(s0, s1) { near(s0); return near(s1).concat(near(s0)).filter((p, i, a) => p.s >= s0 && p.s < s1 && a.indexOf(p) === i); }
-  return { near, level, hold, clear, paved, reserved, mouth, at, between, world, local, QUAY, list };
+  return { near, level, hold, clear, paved, reserved, mouth, at, edge, between, world, local, QUAY, list };
 }

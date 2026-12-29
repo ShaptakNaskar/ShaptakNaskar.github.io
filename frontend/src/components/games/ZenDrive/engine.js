@@ -195,7 +195,7 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
       if (driving && game.cruise) { if (c.brake > 0.05 || c.handbrake) { game.cruise = 0; emit('cruise', 0); } else if (c.throttle < 0.05) c = { ...c, throttle: clamp((game.cruise - car.motion.speed) * 0.6 + 0.22, 0, 1) }; }
       if (game.state === 'stop' && game.play) playOn(dt);
       const away = !!passage.shaft; obstacles = away || car.surface.tunnel ? [] : terrain.pier.solids(car.motion.x, car.motion.z, 14, overlooks.solids(car.motion.x, car.motion.z, car.surface.s, world.near(car.motion.x, car.motion.z, 14, vegetation.trunks(car.motion.x, car.motion.z, 14, moments.solids(car.motion.x, car.motion.z, [])))));
-      const before = car.motion.distance; car.update(dt, c);
+      const before = car.motion.distance; car.update(dt, c); game.stuck = (c.throttle > 0.4 || c.brake > 0.4) && !c.handbrake && car.motion.speed < 0.6 ? (game.stuck ?? 0) + dt : 0; // on the pedal and going nowhere, in seconds
       if (!passage.shaft) { const q = car.surface, k = road.regions.forkNear(q.s ?? 0), d = k ? q.s - k.s : -1e9; if (k && !k.taken && d > -900 && d < FORK.exit) tube.entry(terrain.spur(k.s + 10).road, k); else if (!k?.taken || d > FORK.exit + 900) tube.clear(); }
       try { if (passage.job) passage.job.work(performance.now() + (game.loadMs ?? 7)); passage.update(dt, car, current()); if (passage.shaft && passage.time > PATIENCE) throw new Error('the tunnel took too long'); }
       catch (e) { console.warn('Out by the old road:', e); const { fork } = passage.shaft, turns = passage.turns; blink(() => { game.toTurns(turns, fork.s + FORK.tail); }); passage.job = { ready: () => false, work() {}, cancel() {} }; passage.time = -1e9; }

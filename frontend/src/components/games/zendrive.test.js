@@ -815,6 +815,27 @@ test('a graphics chip a little too slow for the screen: turns are left out, fram
   const fast = drive(5), edge = drive(8.8), slow = drive(20), dumb = drive(5, false); assert.ok(fast.fps > 119, `${fast.fps} fps with time to spare`); assert.ok(edge.fps > 110 && edge.worst < 17, JSON.stringify(edge)); assert.ok(slow.most <= 4 && slow.worst < 26 && slow.fps > 48, JSON.stringify(slow)); assert.ok(dumb.worst < 110 && dumb.fps > 9, JSON.stringify(dumb));
 });
 
+test('found by a million drives: no hidden kerb beside a harbour ramp, and a car pinched between two posts gets out again', () => {
+  let quays = 0, worst = [0]; for (let seed = 1; seed < 40 && quays < 6; seed++) {
+    const { road, terrain } = world(seed), o = {}; terrain.sites.near(30000); for (const p of terrain.sites.list.filter(p => p.sea && p.s < 30000)) { quays++;
+      for (let u = 6.5; u < 29; u += 0.5) for (const e of [-1, 1]) { let was = null; for (let v = 5; v < 13; v += 0.05) { const w = terrain.sites.world(p, u, v * e), h = terrain.surface(w.x, w.z, o).height; if (was !== null && Math.abs(h - was) > worst[0]) worst = [Math.abs(h - was), seed, p.s, u, v * e]; was = h; } } }
+    void road; }
+  assert.ok(quays >= 3, `only ${quays} harbours`); assert.ok(worst[0] < 0.06, `a step of ${worst[0].toFixed(2)} m within 5 cm: ${worst}`);
+  for (const [id, posts] of [['bus', [[0.434, 1.231], [1.906, -1.797]]], ['bokaroo', [[-0.03, -1.489], [1.012, 1.125]]], ['tiara', [[1.148, 1.421], [-0.741, -0.977]]]]) for (const back of [false, true]) {
+    const { road, terrain } = world(21), list = [], car = createCar({ road, terrain, hasRail: terrain.hasRail, vehicle: id, solids: () => list }), over = { bus: [0.029, 0.002], bokaroo: [0.025, 0.033], tiara: [0.08, 0.036] }[id]; car.place(4000, 0); const m = car.motion, s = Math.sin(m.yaw), c = Math.cos(m.yaw), x = m.x, z = m.z;
+    posts.forEach(([a, l], i) => list.push({ x: x + s * a + c * l, z: z + c * a - s * l, r: Math.abs(l) - car.spec.halfWidth * 0.905 + over[i] })); for (let i = 0; i < 300; i++) car.update(1 / 60, { throttle: back ? 0 : 1, brake: back ? 1 : 0, steer: 0, handbrake: false }); assert.ok(Math.hypot(m.x - x, m.z - z) > 3, `${id} stays wedged going ${back ? 'back' : 'ahead'}: ${Math.hypot(m.x - x, m.z - z).toFixed(2)} m`);
+  }
+});
+
+test('a car spinning beside a post is stopped by it: the nose never swings through', () => {
+  for (const id of ['bus', 'phoenix', 'lasley']) for (const spin of [-4, 4]) for (const ahead of [0.6, 0.9]) {
+    const { road, terrain } = world(21), list = [], car = createCar({ road, terrain, hasRail: terrain.hasRail, vehicle: id, solids: () => list }), half = car.spec.halfWidth * 0.905, reach = car.spec.reach; car.place(4000, 0); const m = car.motion, s = Math.sin(m.yaw), c = Math.cos(m.yaw), a = reach * ahead, l = Math.sign(spin) * (half + 0.4);
+    list.push({ x: m.x + s * a + c * l, z: m.z + c * a - s * l, r: 0.35 }); m.yawRate = spin; m.vx = s * 2; m.vz = c * 2; m.speed = 2; let deep = 0;
+    for (let i = 0; i < 180; i++) { car.update(1 / 60, { throttle: 0, brake: 0, steer: Math.sign(spin), handbrake: false }); if (i < 12) m.yawRate = spin; const o = list[0], fx = Math.sin(m.yaw), fz = Math.cos(m.yaw), k = Math.max(-reach, Math.min(reach + 0.1, (o.x - m.x) * fx + (o.z - m.z) * fz)); deep = Math.max(deep, o.r + half - Math.hypot(m.x + fx * k - o.x, m.z + fz * k - o.z)); }
+    assert.ok(deep < 0.13, `${id} turning ${spin}, post at ${a.toFixed(1)} m: ${deep.toFixed(2)} m inside it`);
+  }
+});
+
 test('the car wash: brushes touch the car, never go through it, each other or the frame, from the bike to the bus', async () => {
   const { createPlay, WASH, follow } = await import('./ZenDrive/sim/stops.js'), { outlineOf } = await import('./ZenDrive/gfx/outline.js'), { stopShapes } = await import('./ZenDrive/gfx/stopShapes.js'), THREE = await import('three'), R = WASH.radius, place = (x, z, up = 0) => ({ x: -x, y: up, z, heading: 0 });
   const box = (w, h, l, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), new THREE.MeshStandardMaterial()); m.position.set(0, y + h / 2, z); return m; }, car = (...parts) => { const g = new THREE.Group(); g.add(...parts); g.position.set(40, 9, -70); g.rotation.y = 1.1; return g; };
