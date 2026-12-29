@@ -5,6 +5,7 @@ import { createRoad, HALF_WIDTH } from './road.js';
 import { FORK } from './regions.js';
 import { createPier } from './places.js';
 import { createSites } from './sites.js';
+import { createBoards } from './boards.js';
 import { createFields } from './fields.js';
 import { TRACK } from './bridges.js';
 import { CHUNK, createLattice } from './lattice.js';
@@ -279,7 +280,8 @@ export function createTerrain(road, seed = 1) {
     return r;
   }
 
-  return { fields, bay, stopCountry: n => (n === 0 ? 'cliffs' : stopCountry(planned(n)).name), railway, pier, sites, spur, portals, top, wallAt, span, onBridge, outlook, hasRail, lighthouse, height, pad, bare, drawn, surface, pulloff, viewpoint, shoreline, dropOnSeaSide, noise, fbm };
+  const made = { fields, bay, stopCountry: n => (n === 0 ? 'cliffs' : stopCountry(planned(n)).name), railway, pier, sites, spur, portals, top, wallAt, span, onBridge, outlook, hasRail, lighthouse, height, pad, bare, drawn, surface, pulloff, viewpoint, shoreline, dropOnSeaSide, noise, fbm };
+  made.boards = createBoards({ road, terrain: made, seed }); return made;
 }
 
 export const START_S = 2400;

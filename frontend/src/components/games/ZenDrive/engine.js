@@ -6,6 +6,7 @@ import { oneShadow } from './gfx/oneShadow.js';
 import { createAtmosphere } from './gfx/atmosphere.js';
 import { createPost } from './gfx/post.js';
 import { loadAssets } from './gfx/assets.js';
+import { readyBoards } from './gfx/boards.js';
 import { createGroundMaterials } from './gfx/ground.js';
 import { createWorld } from './gfx/world.js';
 import { createVegetation } from './gfx/vegetation.js';
@@ -18,6 +19,7 @@ import { createTraffic } from './sim/traffic.js';
 import { createTurning } from './sim/turning.js';
 import { createMoments, skyFor } from './sim/moments.js';
 import { createMomentModels } from './gfx/moments.js';
+import { outlineOf } from './gfx/outline.js';
 import { loadGarageModel } from './gfx/garageModel.js';
 import { createRecorder, runTest } from './perf.js';
 import { loadBikeModel } from './gfx/bikeModel.js';
@@ -25,7 +27,7 @@ import { VEHICLES } from './sim/vehicles.js';
 import { createEffects } from './gfx/effects.js';
 import { createOverlookModel } from './gfx/overlooks.js';
 import { createOverlooks, SIGHTS, STORM_LINE } from './sim/overlooks.js';
-import { createPlay, STOPS } from './sim/stops.js';
+import { createPlay, STOPS, WASH } from './sim/stops.js';
 import { setAhead } from './ui/dashes.js';
 import { createLandmarks } from './gfx/landmarks.js';
 import { buildPlaces } from './gfx/places.js';
@@ -35,6 +37,7 @@ import { createPassage, SHAFT } from './sim/tunnel.js';
 import { FORK } from './sim/regions.js';
 import { createRoad } from './sim/road.js';
 import { createTerrain, START_S } from './sim/terrain.js';
+import { ADVERTS } from './sim/adverts.js';
 import { createCar } from './sim/car.js';
 import { clamp, damp, lerp, smoothstep } from './sim/noise.js';
 import { createGovernor, tooSoon } from './governor.js';
@@ -64,7 +67,7 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
   let disposed = false; const cleanup = [() => renderer.dispose()];
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, 1, 0.25, 15000); scene.matrixWorldAutoUpdate = true;
   U.uNoise.value = makeNoiseTexture(512); cleanup.push(() => U.uNoise.value?.dispose()); onProgress?.(0.05, 'Surveying the coast');
-  const assets = await loadAssets(renderer, { textureSize: quality.texture, onProgress: p => onProgress?.(0.05 + p * 0.55, 'Unloading the car') }); cleanup.push(() => assets.dispose());
+  const lettering = readyBoards(), assets = await loadAssets(renderer, { textureSize: quality.texture, onProgress: p => onProgress?.(0.05 + p * 0.55, 'Unloading the car') }); cleanup.push(() => assets.dispose()); await lettering;
   if (disposed) return null;
 
   const atmosphere = createAtmosphere(renderer), post = createPost(renderer), materials = createGroundMaterials(assets); scene.add(atmosphere.dome); cleanup.push(() => atmosphere.dispose(), () => post.dispose(), () => materials.dispose());
@@ -325,10 +328,11 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
     },
     /** While developing, `?bridge=arch` in the address: a new drive starts just before a bridge of that kind. */
     /** For trying things out: straight to a stop, a roadside place or a situation, a little way before it. */
-    toTry({ stop, place, scene, hour, inside }) {
+    toTry({ stop, place, scene, advert, hour, inside }) {
       let w = settings.seed, s = null; const now = Number.isFinite(hour) ? hour : game.hour;
       for (let tries = 0; tries < 60 && s === null; tries++) {
         const R = createRoad({ seed: w, curves: settings.curves }), t = createTerrain(R, w); if (stop) { const o = createOverlooks({ road: R, terrain: t, seed: w }); for (let n = stop === 'coin' ? 0 : 1; n < 30 && s === null; n++) if (o.plan(n) === stop) s = t.viewpoint(n).s - 340; }
+        else if (advert) { t.boards.near(22000); const q = t.boards.list.find(o => o.line === 0 && o.s < 22000 && (advert === 'signs' ? o.form === 'row' : advert === 'billboard' ? o.form !== 'row' : ADVERTS[o.advert].say.join(' ').toLowerCase().includes(advert.toLowerCase()))); if (q) s = q.s - 260; }
         else if (place) { t.sites.near(26000); const L = t.sites.list.filter(p => p.kind === place && p.s < 26000), q = L.find(p => p.side < 0) ?? L[0]; if (q) s = q.s - 260; }
         else for (let q = 2600; q < 26000 && s === null; q += 20) { const free = !t.sites.near(q).some(p => Math.abs(p.s - q) < 200); if (scene === 'crash' ? free && Math.abs(R.at(q + 80, {}).curvature) < 1 / 900 && [0, 60, 120, 180].every(d => t.hasRail(q + d)) : R.regions.name(q) === 'pass' && free && !t.onBridge(q) && R.at(q, {}).y > 110) s = q; }
         if (s === null) w = w % 1e9 + 1;
@@ -366,7 +370,8 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
     openStopHere(o) {
       return blink(() => {
         if (game.state !== 'drive' || game.parkedAt !== o.n) return; const env = { night: U.uNight.value, rain: weather.rain, hour: game.hour }, place = (x, z, up = 0) => { const q = o.spot(o.s + z, x); return { x: q.x, y: q.y + up, z: q.z, heading: q.heading }; };
-        const p = createPlay(o.stop, { place, random: Math.random, env, car: () => ({ x: car.motion.x, y: car.pose.ground ?? car.motion.y, z: car.motion.z, roof: car.spec.height ?? 1.3 }) }); p.env = env; p.nudge = { x: 0, y: 0 }; p.tapNext = o.stop !== 'coffee' && !STOPS[o.stop].hold && !['hide', 'stars', 'panorama', 'rainbarn'].includes(o.stop); game.viewing = o.n; game.play = p; rig.stop = p; skyAsked = null; game.cruise = 0; game.setState('stop');
+        let outline = null; if (o.stop === 'carwash') { const back = Math.cos(car.motion.yaw - o.spot(o.s, WASH.at).heading) < 0; car.place(o.s, WASH.at, back ? Math.PI : 0); outline = outlineOf(model.root); if (outline && back) Object.assign(outline, { from: -outline.from - (outline.top.length - 1) * outline.step, top: outline.top.reverse(), side: outline.side.reverse() }); } // straight between the rails, in the dark
+        const p = createPlay(o.stop, { place, random: Math.random, env, car: () => ({ outline, x: car.motion.x, y: car.pose.ground ?? car.motion.y, z: car.motion.z, roof: car.spec.height ?? 1.3 }) }); p.env = env; p.nudge = { x: 0, y: 0 }; p.tapNext = o.stop !== 'coffee' && !STOPS[o.stop].hold && !['hide', 'stars', 'panorama', 'rainbarn'].includes(o.stop); game.viewing = o.n; game.play = p; rig.stop = p; skyAsked = null; game.cruise = 0; game.setState('stop');
       });
     },
     leaveStop() { return blink(() => { if (game.state !== 'stop') return; const asked = skyAsked; skyAsked = null; game.play = null; rig.stop = null; if (asked && asked !== 'clear') weather.set(usual()); game.setState('drive'); game.viewing = null; rig.reset(car.motion.yaw); }); }, tapStop() { if (game.play) game.play.tapNext = true; }, pressStop(on) { if (!game.play) return; if (on) game.play.tapNext = true; game.play.pressed = on; }, nudgeStop(x, y) { if (game.play) { game.play.nudge.x += x; game.play.nudge.y += y; } },

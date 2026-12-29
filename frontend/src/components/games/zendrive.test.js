@@ -809,6 +809,22 @@ test('nothing at a stop ever jumps from one place to another, however the button
   assert.deepEqual([...new Set(wrong.map(w => w.replace(/ [\d.]+ m.*/, '')))], [], wrong.slice(0, 6).join('; '));
 });
 
+test('the car wash: brushes touch the car, never go through it, each other or the frame, from the bike to the bus', async () => {
+  const { createPlay, WASH, follow } = await import('./ZenDrive/sim/stops.js'), { outlineOf } = await import('./ZenDrive/gfx/outline.js'), { stopShapes } = await import('./ZenDrive/gfx/stopShapes.js'), THREE = await import('three'), R = WASH.radius, place = (x, z, up = 0) => ({ x: -x, y: up, z, heading: 0 });
+  const box = (w, h, l, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), new THREE.MeshStandardMaterial()); m.position.set(0, y + h / 2, z); return m; }, car = (...parts) => { const g = new THREE.Group(); g.add(...parts); g.position.set(40, 9, -70); g.rotation.y = 1.1; return g; };
+  const CARS = { bike: car(box(0.3, 0.9, 2, 0, 0.1), box(0.8, 0.9, 0.4, 0.9, 0)), small: car(box(1.46, 0.8, 3, 0, 0), box(1.3, 0.5, 1.8, 0.8, -0.3)), wedge: car(box(2.1, 0.7, 4.6, 0, 0), box(1.7, 0.6, 1.6, 0.7, -0.2), box(2.2, 0.15, 0.2, 0.85, 0.5)), bus: car(box(2.3, 2.32, 9.4, 0, 0)) };
+  for (const [id, root] of Object.entries(CARS)) {
+    const o = outlineOf(root), b = new THREE.Box3().setFromObject(root), tall = Math.max(...o.top); assert.ok(Math.abs(tall - (b.max.y - b.min.y)) < 0.01, `${id}: ${tall} m high`); const p = createPlay('carwash', { place, random: Math.random, env: { night: 0, rain: 0, hour: 12 }, car: () => ({ x: 0, y: 0, z: 0, roof: 1.3, outline: o }) });
+    const of = k => p.parts.filter(q => q.k === k), [gantry] = of('gantry'), [left, right] = of('brush'), [roller] = of('roller'); let nearRoof = 9, nearSide = 9;
+    for (let i = 0; i < 1300; i++) {
+      p.update(1 / 60, { tap: i === 5, held: false, steer: 0, y: 0 }); const say = `${id} after ${(i / 60).toFixed(1)} s`; o.top.forEach((y, n) => { const z = o.from + n * o.step, up = Math.hypot(z - roller.z, Math.max(0, roller.y - y)) - R, out = Math.hypot(z - right.z, Math.max(0, Math.abs(right.x) - o.side[n])) - R; assert.ok(up > -WASH.touch - 0.01 && out > -WASH.touch - 0.01, `${say}: a brush is inside the car, ${up.toFixed(2)} ${out.toFixed(2)}`); nearRoof = Math.min(nearRoof, up); nearSide = Math.min(nearSide, out); });
+      assert.ok(Math.abs(left.x - right.x) > 2 * R + 0.1, `${say}: the two upright brushes meet`); assert.ok(Math.abs(right.z - roller.z) > 2 * R + 0.1, `${say}: the roller is in the upright brushes`); assert.ok(Math.abs(right.x) + R < 2.3, `${say}: a brush in the frame`); assert.ok(roller.y + R < WASH.beam * gantry.sy && roller.y - R > 0.05, `${say}: the roller in the beam or the ground`); assert.ok(gantry.z + 0.85 < 6.7 && gantry.z - 0.85 > -6.7, `${say}: the frame in the posts of the roof`); assert.equal(left.sy, gantry.sy);
+    }
+    assert.ok(nearRoof < 0 && nearSide < 0, `${id}: not washed`); assert.equal(p.busy, false, `${id}: never done`);
+  }
+  assert.ok(follow({ from: 0, step: 1, top: [1] }, [1], 9, 0.6) === 0.6); const S = stopShapes((seed, fn) => { let n = 0; const count = new Proxy({}, { get: () => () => { n++; } }); fn(count); return n; }); assert.ok(S.brush() && S.roller() && S.slide() && S.gantry());
+});
+
 test('every car has a cabin that leaves the road in view and shows all its instruments', async () => {
   const { CABINS, cabinKit } = await import('./ZenDrive/gfx/cabin.js'), { VEHICLES } = await import('./ZenDrive/sim/vehicles.js'), { dashSize } = await import('./ZenDrive/ui/dashes.js'), THREE = await import('three');
   assert.deepEqual(Object.keys(CABINS).sort(), Object.keys(VEHICLES).sort(), 'none left out');
@@ -836,4 +852,45 @@ test('nothing at a roadside place hangs in the air: every foot is on the ground 
       for (const g of [r.value.main, r.value.fine]) if (g) { const P = g.attributes.position; for (let i = 0; i < P.count; i++) { const y = P.getY(i); if (Math.abs(y) > 0.021) continue; const x = P.getX(i), z = P.getZ(i), gap = p.y - 0.1 + y - t.drawn(p.x + p.cos * x + p.sin * z, p.z - p.sin * x + p.cos * z); feet++; if (gap > 0.15) loose++; assert.ok(gap < 0.32, `${p.kind} at ${p.s} (seed ${seed}): a foot hangs ${gap.toFixed(2)} m up at ${x.toFixed(1)}, ${z.toFixed(1)}`); } } }
   }
   assert.ok(feet > 40000 && loose / feet < 0.001, `${loose} of ${feet} feet hang`);
+});
+
+test('the drones: a welcome and a few words, spelt in letters there are, and read from the road with time to spare', async () => {
+  const { GREETINGS, WELCOME } = await import('./ZenDrive/sim/adverts.js'), { known, letters } = await import('./ZenDrive/sim/lettering.js'), { DRONES } = await import('./ZenDrive/sim/moreMoments.js'), { createMoments, skyFor } = await import('./ZenDrive/sim/moments.js');
+  assert.equal(new Set(GREETINGS.map(a => a.join(' '))).size, GREETINGS.length); assert.equal(WELCOME.join(' '), "WELCOME TO SAPPY'S ZENDRIVE");
+  for (const say of [WELCOME, ...GREETINGS]) { const all = say.join(' '); assert.ok(say.length <= 3 && say.every(l => l.length && l.length <= 15) && all.split(' ').length <= 7, `too long to read: ${all}`); assert.ok([...all].every(known), `no such letter in: ${all}`); assert.ok(letters(say).points.length <= DRONES, `not enough drones for: ${all}`); }
+  // Driving by: how long is each message whole, ahead of the driver, and its letters at least a degree tall?
+  let shows = 0; const seen = new Set(); for (let seed = 1; seed < 30 && shows < 8; seed++) {
+    const road = createRoad({ seed }), t = createTerrain(road, seed), f = {}, M = createMoments({ road, terrain: t, seed }), v = 27.8; M.sky(skyFor('drones').sky); let s = 3000, m = null; const car = () => { road.at(s, f); return { s, d: 1.95, v, dir: 1, x: f.x - Math.cos(f.heading) * 1.95, y: f.y, z: f.z + Math.sin(f.heading) * 1.95, yaw: f.heading }; };
+    for (; s < 20000 && !m; s += 260) m = M.force('drones', car()); if (!m) continue; shows++; const read = {}, p = m.parts[0]; let was = null, bright = 0;
+    while (M.now) { const c = car(); M.update(1 / 60, c); s += v / 60; if (was !== null) assert.ok(Math.abs(p.a - bright) < 0.02, 'the light must not flash'); if (was && was[1] === 1) for (let i = 0; i < p.n; i += 37) assert.ok(Math.hypot(p.off[i * 3] + p.x - was[0][i * 3], p.off[i * 3 + 1] + p.y - was[0][i * 3 + 1], p.off[i * 3 + 2] + p.z - was[0][i * 3 + 2]) < 6, 'a drone jumped'); bright = p.a; was = [Array.from(p.off, (q, i) => q + [p.x, p.y, p.z][i % 3]), 1];
+      if (!p.words) continue; const dx = p.x - c.x, dz = p.z - c.z, on = dx * Math.sin(c.yaw) + dz * Math.cos(c.yaw), off = Math.abs(dx * Math.cos(c.yaw) - dz * Math.sin(c.yaw)), far = Math.hypot(dx, dz), w = p.words.join(' '), tall = 7 * Math.min(2.1, 128 / letters(p.words).width) / far * 57.3; seen.add(w); if (on > 0 && off < on * 0.62 && (p.y - c.y - 1.2) / far < 0.34 && tall > 1) read[w] = (read[w] ?? 0) + 1 / 60; }
+    const good = Object.entries(read).filter(([, x]) => x >= 2); assert.ok(good.length >= 3 && good.some(([w]) => w === WELCOME.join(' ')), `seed ${seed}: only ${good.length} messages could be read: ${JSON.stringify(read)}`);
+  }
+  assert.equal(shows, 8); assert.ok(seen.size > 9, 'too little variety');
+});
+
+test('forty adverts: short, all different, in letters there are, with a picture that exists and colours that stand out', async () => {
+  const { ADVERTS } = await import('./ZenDrive/sim/adverts.js'), { ART } = await import('./ZenDrive/gfx/boardArt.js'), { layout, COLOURS } = await import('./ZenDrive/gfx/boards.js');
+  assert.ok(ADVERTS.length >= 40); assert.equal(new Set(ADVERTS.map(a => a.say.join(' '))).size, ADVERTS.length, 'one is there twice');
+  const light = h => { const [r, g, b] = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(v => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; }, apart = (a, b) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  ADVERTS.forEach((a, i) => { const all = a.say.join(' ').trim(), [board, ink, mark] = layout.coloursOf(layout.list[i]); assert.ok(a.say.length >= 2 && a.say.length <= 3 && a.say.every((l, n) => l.length <= 15 && (l || (a.row && n === a.say.length - 1))) && all.split(' ').length <= 7, `too long to read: ${all}`); assert.match(all, /^[A-Z0-9 .,!?'&:%-]+$/, `no such letter in: ${all}`); if (a.art) assert.ok(ART[a.art], `no picture ${a.art}`); assert.ok(apart(board, ink) > 4.5 && apart(board, mark) > 3, `${all}: colours too close, ${apart(board, ink).toFixed(1)} and ${apart(board, mark).toFixed(1)}`); });
+  for (const c of COLOURS) assert.ok(apart(c[0], c[1]) > 4.5 && apart(c[0], c[2]) > 3, `${c} too close`); for (const [x, y, w, h] of layout.cells.values()) assert.ok(x >= 0 && x + w <= layout.SIZE && y + h <= layout.HIGH);
+});
+
+test('boards beside the road: seldom, read for two seconds at 100 km/h, on both sides, on the ground, clear of everything, none twice', async () => {
+  const { ADVERTS } = await import('./ZenDrive/sim/adverts.js'), { FORMS } = await import('./ZenDrive/sim/boards.js'); let sides = 0, n = 0;
+  for (const seed of [3, 21, 77, 130]) {
+    const road = createRoad({ seed }), t = createTerrain(road, seed), B = t.boards; for (let s = 0; s < 200000; s += 256) B.near(s); const L = B.list.filter(o => o.s < 200000), heads = L.filter(o => o.line === 0), sayAt = `seed ${seed}`;
+    const other = createTerrain(createRoad({ seed }), seed); other.boards.near(90000); other.boards.near(199900); assert.deepEqual(other.boards.list.slice(0, L.length - 6).map(o => [o.advert, o.line, o.s]), L.slice(0, -6).map(o => [o.advert, o.line, o.s]), 'the same world has the same boards, in whatever order one asks');
+    assert.ok(heads.length > 40 && heads.length < 50, `${sayAt}: ${heads.length} in 200 km`); heads.forEach((o, i) => assert.ok(!i || o.s - heads[i - 1].s >= 3290, `${sayAt}: ${Math.round(o.s - heads[i - 1]?.s)} m after the last`)); assert.ok(heads[0].s < 9000, `${sayAt}: the first at ${heads[0].s}`); assert.equal(new Set(heads.slice(0, ADVERTS.length).map(o => o.advert)).size, Math.min(heads.length, ADVERTS.length), 'none returns before all have been');
+    for (const o of L) {
+      const F = FORMS[o.form], what = `${ADVERTS[o.advert].say[0]} at ${o.s}, ${sayAt}`, f = {}; n++; sides += o.line === 0 ? o.sign : 0; let time = 0; assert.ok(o.y > road.at(o.s).y + 1, what);
+      for (let k = F.from; k > F.to; k -= 1) { road.at(o.s - k, f); const ex = f.x - Math.cos(f.heading) * 1.95, ez = f.z + Math.sin(f.heading) * 1.95, ey = f.y + 1.15; let ok = true; for (const q of [-0.5, 0, 0.5]) { const x = o.x + Math.cos(o.turn) * o.w * q, z = o.z - Math.sin(o.turn) * o.w * q, a = Math.atan2(x - ex, z - ez) - f.heading; if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) > 0.68) ok = false; for (let u = 0.05; u < 1 && ok; u += 0.05) if (t.height(ex + (x - ex) * u, ez + (z - ez) * u) > ey + (o.y + 0.3 - ey) * u) ok = false; } if (ok) time += 1 / 27.8; }
+      assert.ok(time >= (o.form === 'row' ? 1.1 : 1.9), `${what}: read for ${time.toFixed(1)} s`);
+      for (const l of o.legs) { assert.ok(Math.abs(l.y - t.drawn(l.x, l.z)) < 0.01 && l.y < o.y && l.y > 3, `${what}: a leg in the air or the sea`); assert.ok(Math.abs(road.project(l.x, l.z, {}).lateral ?? 9) > HALF_WIDTH + 1.2, `${what}: a leg on the road`); assert.ok(!t.sites.reserved(o.s, l.x, l.z) && !t.pier.reserved(l.x, l.z) && !t.onBridge(o.s) && !t.fields.village(o.s, 20) && !t.pulloff(o.s), `${what}: in the way`); }
+      for (const p of L) if (p !== o) assert.ok(Math.hypot(p.x - o.x, p.z - o.z) > 40, `${what}: two in one place`);
+    }
+  }
+  assert.ok(Math.abs(sides) < n * 0.25, `one-sided: ${sides} of ${n}`);
+  const old = createRoad({ seed: 21, layout: 'classic' }); assert.equal(createTerrain(old, 21).boards.near(9000).length, 0, 'the performance test keeps its old road');
 });

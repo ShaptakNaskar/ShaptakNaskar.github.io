@@ -191,7 +191,7 @@ Conquer '89, Fairheaven LT '80, LCT 3000 '95, Urban '10, Kiri '10, Bokaroo '67, 
 Saba V12 '95, Lasley '67, Bokaroo '67, Placeholder MV6 '83. Town Bus: "Generic Town Bus" by own.guest, CC BY 4.0.
 Sights, CC BY 4.0, simplified: "Humpback Whale (Swimming)" by Connlan_Immure, "Sailboat" by JinnMx, "Hot Air
 Balloon" by cddtreborn, "Fishing Boat" by masterjack20 (repainted), "shipwreck low poly" by compost the second,
-"Biplane" by naticelliers, "Classic Park Bench" by Berk Gedik. Dash lettering: Jost, Michroma, Barlow, OFL.
+"Biplane" by naticelliers, "Classic Park Bench" by Berk Gedik. Dash lettering: Jost, Michroma, Barlow, OFL. Billboard lettering: Anton, Alfa Slab One and Lobster, OFL, cut down to the letters used.
 Scrambler: "Motorcycle - Custom Bike" by kreems, badge removed. Rider: "Wayne Thief" by savounited, given a
 skeleton, gloves and a helmet, jacket print removed. Both CC BY 4.0. More dash lettering, OFL: Chakra Petch,
 Josefin Sans, Oswald, Saira, B612.
@@ -243,6 +243,10 @@ built, so turning round works too. If loading fails or takes 90 s, the car comes
 
 Two traps: whatever stands on the hill is no obstacle under it, and nothing may search the road for a position that is not
 a number.
+
+`sim/adverts.js` holds every advert beside the road and what the drones say; a sponsor is one line there. `sim/boards.js`
+decides where a board can stand and be read for two seconds at 100 km/h, `gfx/boards.js` draws them, `gfx/boardArt.js` has
+the pictures. All lettering shares one two-channel picture; the colours come with each board.
 
 `gfx/signs.js` draws the signs from flat shapes: a picture of the landscape each way leads to, found by asking the road plan
 behind the tunnel. Adding a landscape means adding a picture to `PICTURE`. Adding 4 to a vertex colour's red makes a sign face,

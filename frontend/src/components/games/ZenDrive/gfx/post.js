@@ -93,7 +93,7 @@ void main(){vec2 uv=vUv;float glint=0.;float pane=uInside>.5?smoothstep(.45,.75,
 #endif
  // Film grain. It must be random: a patterned noise turns into a visible cross-hatch once the picture is enlarged.
  vec3 gp=fract(vec3(gl_FragCoord.xyx)*.1031+fract(uTime*7.)*.37);gp+=dot(gp,gp.yzx+33.33);float g=fract((gp.x+gp.y)*gp.z)-.5;a+=g*(.014+.012*uNight)*(1.-l*.6);a*=uFade;
- o=vec4(a,dot(a,vec3(.299,.587,.114)));if(uInside>.5&&textureLod(tColor,vUv,0.).a<-.5)o.a=.5; // the instruments: one even value, so the edge smoothing passes over the lettering and only sharpens it
+ o=vec4(a,dot(a,vec3(.299,.587,.114)));float mark=textureLod(tColor,vUv,0.).a;if((uInside>.5&&mark<-.5)||abs(mark-1.01)<.003)o.a=.5; // the instruments and the boards beside the road: one even value, so the edge smoothing passes over the lettering and only sharpens it
 }`;
 
 // FXAA (quality 12-ish) followed by contrast-adaptive sharpening; also upscales.
