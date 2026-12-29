@@ -18,3 +18,6 @@ export function oneShadow(model) {
   const dispose = model.dispose; model.dispose = () => { made.forEach(m => { m.dispose(); m.geometry.dispose(); m.material.dispose(); }); dispose?.(); };
   return model;
 }
+
+/** One's own car is drawn before the world, so nothing is painted that it then covers: from the seat that is half the picture. */
+export function inFront(model) { model.root.traverse(o => { if (o.isMesh && !o.renderOrder && ![o.material].flat().some(m => m.transparent)) o.renderOrder = -5; }); return model; }

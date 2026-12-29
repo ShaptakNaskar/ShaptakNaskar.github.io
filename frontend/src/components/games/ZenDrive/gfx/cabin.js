@@ -70,11 +70,14 @@ function cabinMaterial(uniforms) {
     fLight: `${APPLY_LIGHTS} reflectedLight.indirectDiffuse*=vMat.w*.72;reflectedLight.indirectSpecular*=vMat.w*mix(.55,1.,vMat.y);`, fEnd: 'gl_FragColor.a=0.;' });
 }
 
+/** The screens are painted in main memory, so the graphics chip never has to stop for them. */
+const SCREEN = { alpha: false, willReadFrequently: true };
+
 /** A flat piece of the instruments' sheet, facing the driver: a disc for a dial, a rectangle for a plate or a screen.
     at: its middle; tilt: how far it leans back toward the eye; uv: [middle x, middle y, radius] or [x, y, w, h] on the sheet. */
 function pane({ at: [x, y, z], r, w, h, tilt = 0, uv }, box) {
   const g = r ? new THREE.CircleGeometry(r, 40) : new THREE.PlaneGeometry(w, h ?? w * uv[3] / uv[2]), a = g.attributes.uv, [x0, y0, bw, bh] = r ? [uv[0] - uv[2], uv[1] - uv[2], uv[2] * 2, uv[2] * 2] : uv;
-  for (let i = 0; i < a.count; i++) a.setXY(i, (x0 + bw * a.getX(i)) / box.w, 1 - (y0 + bh * (1 - a.getY(i))) / box.h); return g.toNonIndexed().rotateY(Math.PI).rotateX(tilt).translate(x, y, z);
+  for (let i = 0; i < a.count; i++) a.setXY(i, (x0 + bw * a.getX(i)) / box.w, (y0 + bh * (1 - a.getY(i))) / box.h); return g.toNonIndexed().rotateY(Math.PI).rotateX(tilt).translate(x, y, z);
 }
 
 /** Everything one sees from the seat of this car. body: what it is built into; steer: the group that turns with the wheel, on its mount. */
@@ -82,7 +85,7 @@ export function createCabin(id, { body, steer, mount }) {
   const C = CABINS[id], uniforms = { uSeat: { value: new THREE.Matrix4() }, uGlowAt: { value: new V3(...C.screens[0].at) }, uGlowTop: { value: C.hood ?? 9 }, uGlow: { value: new V3() }, uRoom: { value: new V3() } }, material = cabinMaterial(uniforms), root = new THREE.Group(), meshes = []; root.name = 'cabin'; body.add(root);
   const add = (build, parent, name) => { if (!build) return; const k = cabinKit(); build(k); const m = new THREE.Mesh(k.merge(), material); m.name = name; m.receiveShadow = true; m.castShadow = false; parent.add(m); meshes.push(m); };
   add(C.build, root, 'cabin-body'); if (steer) { add(C.wheel, steer, 'cabin-wheel'); add(C.column, mount, 'cabin-column'); } const home = mount?.position.y; // from the seat the wheel stands a little lower, clear of the dials
-  const box = dashSize(id, true), W = 1024, k = W / box.w, canvas = document.createElement('canvas'); canvas.width = W; canvas.height = Math.round(box.h * k); const g = canvas.getContext('2d'), texture = new THREE.CanvasTexture(canvas), draw = createDash(); texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 8; texture.generateMipmaps = true; texture.minFilter = THREE.LinearMipmapLinearFilter;
+  const box = dashSize(id, true), W = 1024, k = W / box.w, canvas = document.createElement('canvas'); canvas.width = W; canvas.height = Math.round(box.h * k); const g = canvas.getContext('2d', SCREEN), texture = new THREE.CanvasTexture(canvas), draw = createDash(); texture.flipY = false; texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 8; texture.generateMipmaps = true; texture.minFilter = THREE.LinearMipmapLinearFilter;
   const parts = C.screens.map(s => pane(s, box)), glass = mergeGeometries(parts); parts.forEach(p => p.dispose()); const lit = patch(new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }), 'zd-cabin-screen', { // four looks at a sharper copy instead of one at a blurred one; alpha below nought tells post.js to leave the lettering alone
     fMap: '{vec2 u=vMapUv,x=dFdx(u),y=dFdy(u);diffuseColor.rgb=diffuse*.25*(texture2D(map,u+.125*x+.375*y,-1.1).rgb+texture2D(map,u-.125*x-.375*y,-1.1).rgb+texture2D(map,u+.375*x-.125*y,-1.1).rgb+texture2D(map,u-.375*x+.125*y,-1.1).rgb);}', fEnd: 'gl_FragColor.a=-1.;' }), screen = new THREE.Mesh(glass, lit); screen.name = 'cabin-screen'; root.add(screen); meshes.push(screen);
   const [byDay, byNight] = C.level ?? [0.80, 0.62]; let wait = 0, since = 0;

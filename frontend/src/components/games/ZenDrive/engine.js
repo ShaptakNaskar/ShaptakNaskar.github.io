@@ -2,7 +2,7 @@
 // object returned here.
 import * as THREE from 'three';
 import { U, origin, ORIGIN_STEP, makeNoiseTexture, LITE } from './gfx/shared.js';
-import { oneShadow } from './gfx/oneShadow.js';
+import { inFront, oneShadow } from './gfx/oneShadow.js';
 import { createAtmosphere } from './gfx/atmosphere.js';
 import { createPost } from './gfx/post.js';
 import { loadAssets } from './gfx/assets.js';
@@ -40,7 +40,7 @@ import { createTerrain, START_S } from './sim/terrain.js';
 import { ADVERTS } from './sim/adverts.js';
 import { createCar } from './sim/car.js';
 import { clamp, damp, lerp, smoothstep } from './sim/noise.js';
-import { createGovernor, tooSoon } from './governor.js';
+import { createGovernor, createQueue, tooSoon } from './governor.js';
 import { readyShaders } from './gfx/ready.js';
 
 // lite is for phones that get hot and for computers with only the graphics built into the processor.
@@ -74,7 +74,7 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
   const probe = {}, rain = createRain(), weather = createWeather({ mode: settings.weather, seed: settings.seed }), contact = (m, spec) => { if (game.testing) return 0; let hit = 0; contact.side = 1; for (const t of [passage?.shaft ? null : traffic, turning]) { const h = t?.collide(m, spec.halfWidth, spec.reach, spec.mass) ?? 0; if (h > hit) { hit = h; contact.side = t.hitSide; } } return hit; }; scene.add(rain.mesh); cleanup.push(() => rain.dispose());
   let traffic = null, moments = null, turning = null, trafficModel = null, overlooks = null, overlookModel = null; let obstacles = [], sinking = 0, blinking = null, road, terrain, vegetation, world, landmarks, places, fireworks, car;
   // The garage: the Halcyon is always here, everything else loads on first visit.
-  const garage = new Map([['halcyon', Promise.resolve(oneShadow(createCarModel(assets)))]]), fetchModel = id => { if (!garage.has(id)) garage.set(id, (VEHICLES[id].bike ? loadBikeModel : loadGarageModel)(id, VEHICLES[id]).then(oneShadow).catch(e => { garage.delete(id); throw e; })); return garage.get(id); }; cleanup.push(() => garage.forEach(p => p.then(m => m.dispose(), () => {})));
+  const garage = new Map([['halcyon', Promise.resolve(inFront(oneShadow(createCarModel(assets))))]]), fetchModel = id => { if (!garage.has(id)) garage.set(id, (VEHICLES[id].bike ? loadBikeModel : loadGarageModel)(id, VEHICLES[id]).then(oneShadow).then(inFront).catch(e => { garage.delete(id); throw e; })); return garage.get(id); }; cleanup.push(() => garage.forEach(p => p.then(m => m.dispose(), () => {})));
   let vehicle = settings.vehicle, model = await fetchModel(vehicle).catch(() => { vehicle = 'halcyon'; return fetchModel(vehicle); }), leaving = null, arriving = 1, swap = 0; scene.add(model.root); model.setPaint(settings.paint, true); if (disposed) return null;
   const key = new THREE.DirectionalLight(0xffffff, 1); key.castShadow = true; key.shadow.mapSize.set(quality.shadow, quality.shadow); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.05; key.shadow.radius = 1.6; scene.add(key, key.target);
   const shadowCam = key.shadow.camera; shadowCam.near = 1; shadowCam.far = 420;
@@ -279,10 +279,11 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
     if (game.testing ? !game.governed : !settings.adaptive || game.state !== 'drive') return;
     const to = governor.step(ms, game.dynamicScale); if (to !== game.dynamicScale) { (game.steps ??= []).push(`${game.dynamicScale.toFixed(2)} to ${to.toFixed(2)} at ${governor.mean.toFixed(1)} ms`); if (game.steps.length > 20) game.steps.shift(); game.dynamicScale = to; resize(); }
   }
+  const queue = game.queue = createQueue(renderer.getContext());
   function loop(now) {
-    raf = requestAnimationFrame(loop); const ms = now - last; if (PHONE && tooSoon(ms)) return; last = now; if (ms <= 0) return; const dt = Math.min(ms / 1000, 0.1); game.frameMs = ms; game.fps = damp(game.fps, 1000 / ms, 3, dt);
+    raf = requestAnimationFrame(loop); const ms = now - last; if (PHONE && tooSoon(ms)) return; if (!game.unpaced && queue.full(ms)) return; last = now; if (ms <= 0) return; const dt = Math.min(ms / 1000, 0.1); game.frameMs = ms; game.fps = damp(game.fps, 1000 / ms, 3, dt);
     try {
-      const a = performance.now(); input.update(dt); frame(dt); const b = performance.now(); audio?.update(dt, game, rig, U); const c = performance.now(); emit('frame', dt); const k = game.cost; k.logic = b - a - game.drawing; k.sound = c - b; k.hud = performance.now() - c;
+      const a = performance.now(); input.update(dt); frame(dt); queue.sent(); const b = performance.now(); audio?.update(dt, game, rig, U); const c = performance.now(); emit('frame', dt); const k = game.cost; k.logic = b - a - game.drawing; k.sound = c - b; k.hud = performance.now() - c;
       game.recorder.add(ms, k, { scale: game.dynamicScale, state: game.testing ? 'test' : game.state, built: game.built, programs: renderer.info.programs.length, textures: renderer.info.memory.textures }); adapt(ms);
     } catch (error) { cancelAnimationFrame(raf); onError?.(error); }
   }

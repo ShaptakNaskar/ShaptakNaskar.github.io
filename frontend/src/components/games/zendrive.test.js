@@ -809,6 +809,12 @@ test('nothing at a stop ever jumps from one place to another, however the button
   assert.deepEqual([...new Set(wrong.map(w => w.replace(/ [\d.]+ m.*/, '')))], [], wrong.slice(0, 6).join('; '));
 });
 
+test('a graphics chip a little too slow for the screen: turns are left out, frames never pile up, and a silent driver stops nothing', async () => {
+  const { createQueue } = await import('./ZenDrive/governor.js');
+  const drive = (cost, answers = true) => { let now = 0, free = 0, last = 0, most = 0, worst = 0, frames = 0, kept = 0; const gl = { SYNC_STATUS: 1, UNSIGNALED: 2, SYNC_GPU_COMMANDS_COMPLETE: 3, flush() {}, fenceSync() { free = Math.max(free, now) + cost; kept++; return { done: free }; }, deleteSync() { kept--; }, getSyncParameter: s => (answers && s.done <= now ? 4 : 2) }, q = createQueue(gl); for (let i = 1; i < 2400; i++) { now = i * 1000 / 120; if (q.full(now - last)) continue; worst = Math.max(worst, now - last); last = now; q.sent(); frames++; most = Math.max(most, q.length); assert.equal(kept, q.length, 'every fence is given back'); } return { most, worst, fps: frames / 20 }; };
+  const fast = drive(5), edge = drive(8.8), slow = drive(20), dumb = drive(5, false); assert.ok(fast.fps > 119, `${fast.fps} fps with time to spare`); assert.ok(edge.fps > 110 && edge.worst < 17, JSON.stringify(edge)); assert.ok(slow.most <= 4 && slow.worst < 26 && slow.fps > 48, JSON.stringify(slow)); assert.ok(dumb.worst < 110 && dumb.fps > 9, JSON.stringify(dumb));
+});
+
 test('the car wash: brushes touch the car, never go through it, each other or the frame, from the bike to the bus', async () => {
   const { createPlay, WASH, follow } = await import('./ZenDrive/sim/stops.js'), { outlineOf } = await import('./ZenDrive/gfx/outline.js'), { stopShapes } = await import('./ZenDrive/gfx/stopShapes.js'), THREE = await import('three'), R = WASH.radius, place = (x, z, up = 0) => ({ x: -x, y: up, z, heading: 0 });
   const box = (w, h, l, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), new THREE.MeshStandardMaterial()); m.position.set(0, y + h / 2, z); return m; }, car = (...parts) => { const g = new THREE.Group(); g.add(...parts); g.position.set(40, 9, -70); g.rotation.y = 1.1; return g; };

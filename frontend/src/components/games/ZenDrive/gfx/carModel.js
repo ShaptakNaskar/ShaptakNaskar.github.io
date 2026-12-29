@@ -123,7 +123,7 @@ export function createCarModel(assets) {
     steer.quaternion.setFromAxisAngle(YOKE, -m.steer * 1.15); boss.rotation.y = -m.steer * 1.15;
     lamp.head = damp(lamp.head, view.lights, 9, dt); lamp.tail = damp(lamp.tail, car.braking ? 1 : 0, car.braking ? 40 : 14, dt);
     M.headlight.emissiveIntensity = 1.6 + lamp.head * view.glow * 7; M.brakelight.emissiveIntensity = lamp.head * view.glow * 0.7 + lamp.tail * (3 + view.glow * 5); M.signal.emissiveIntensity = lamp.head * view.glow * 0.25;
-    M.dash.emissiveIntensity = view.dash; contact.material.opacity = view.contact; if (view.cockpit) dash.draw(Math.round(m.speed * 3.6), m.rpm, m.reverse ? 'R' : m.gear ? String(m.gear) : 'N', m.distance / 1000, view.clock);
+    M.dash.emissiveIntensity = view.dash; contact.material.opacity = view.contact;
     M.glass.side = THREE.DoubleSide; M.glass.visible = true;
     for (const c of little) c.visible = !view.cockpit; yoke.rotation.z = m.steer * turns; seat.update(dt, !!view.cockpit, view.see, view.dark ?? 0);
     for (const c of body.children) if (c.name === 'body-glass') c.visible = !view.cockpit;

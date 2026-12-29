@@ -7,6 +7,24 @@ const WINDOW = 1200, SLOW = 17.6, GOOD = 17.2;
  *  A 90 Hz screen is left alone, because skipping there would mean 45. */
 export const tooSoon = ms => ms > 0 && ms < 10;
 
+/** Never more than `most` frames waiting for the graphics chip. Without this a chip that is a little too slow for the screen
+ *  (8.4 ms, 120 Hz) is handed frame after frame until the browser stops everything for 25 to 40 ms; with it a turn is skipped now and then.
+ *  Four, because the answer comes two frames late: two or three cost speed, five lets the stalls back in.
+ *  `full` before a frame: leave this turn out. `sent` after one. */
+export function createQueue(gl, most = 4) {
+  const waiting = [];
+  const drop = () => { const o = waiting.shift(); gl.deleteSync(o); };
+  return {
+    get most() { return most; }, set most(n) { most = n; },
+    full(ms) {
+      while (waiting.length && gl.getSyncParameter(waiting[0], gl.SYNC_STATUS) !== gl.UNSIGNALED) drop();
+      if (waiting.length < most) return false; if (ms < 100) return true; while (waiting.length) drop(); return false; // a driver that never answers must not stop the game
+    },
+    sent() { const s = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); if (s) { waiting.push(s); gl.flush(); } },
+    get length() { return waiting.length; },
+  };
+}
+
 export function createGovernor({ floor = 0.6 } = {}) {
   let sum, n, slow, good, patience, sinceUp, rest, pause, skip, from; // from: where this way down began, and how slow it was there
   const g = {

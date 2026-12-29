@@ -516,3 +516,8 @@ Temporary: `?box=b` drives the old gearbox for the blind test. Delete `sim/boxTe
 - Checked: 60 fps on Lite, Medium and High at 100 km/h, worst frame 16.8 ms, at most 161 / 190 / 203 draws; placing costs at most 4 ms per 256 m. Not checked: work PC, phones.
 - Car wash rebuilt (user: "illegal brush position"; the roller overlapped the upright brushes, and one size went through the bus). `gfx/outline.js` measures the parked car, `follow` in `sim/stops.js` keeps each brush on its outline, the roller runs 1.24 m behind the upright pair, the frame grows with the roof, and the car is set straight between the rails during the blink. Test: "the car wash". Pictures: `workshop/tools/wash.mjs 13 bus scrambler:back`.
 - Try: `?advert=billboard`, `?advert=signs`, `?advert=duck` (any word of an advert), with `&hour=22`; `?surprise=drones`.
+
+## Lag spikes from the seat, 2026-12-29: committed, not pushed
+- The user at 120 Hz, High, 1920 x 1080: 68 to 84 fps with a bar of 25 to 40 ms every few frames. The seat cost 8.4 ms of graphics time against 7.2 from behind, and a frame has 8.3. The browser then queues frames until it has to stop. The governor only looks at the average and is content above 60.
+- `createQueue` in `governor.js` leaves a turn out when four frames are still waiting. Own car drawn before the world (`inFront`, -0.6 ms). Instruments painted in main memory. The Halcyon's old dashboard was painted every frame though hidden; gone.
+- Uncapped at 1920 x 1080: worst frame 85 to 240 ms before, about 15 (once 33) after. `workshop/tools/pace.mjs`, `queue.mjs`; the ordinary 60 Hz tests cannot see this.
