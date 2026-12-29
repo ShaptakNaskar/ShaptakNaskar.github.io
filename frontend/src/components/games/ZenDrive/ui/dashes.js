@@ -57,19 +57,33 @@ const FACES = {
       text(g, gear, 58, 171, F(58), refused ? '#ff5a3c' : ink); reading(g, stop, 80, 219, { font: F(33), small: F(22), colour: '#fbf3e2', icon: 28, gap: 6 });
       const yellow = lit > 0.5 ? '#ffd15c' : '#f6c63f'; pointer(g, R, rev, { tail: -10, tip: 41, w0: 3.6, w1: 1.9, colour: yellow, lift: 2 }); hub(g, R, 7, '#5b5c5c', '#0c0d0e'); pointer(g, S, speed, { tail: -20, tip: 94, w0: 5.6, w1: 2.4, colour: yellow }); hub(g, S, 13, '#5b5c5c', '#0c0d0e'); },
   },
-  // 1983: a wide black box, graph-paper print, orange pointers and a green fluorescent strip along the bottom.
+  // 1983: no needles at all. Glowing tubes behind smoked glass: the speed in figures, the revs climbing the engine's own
+  // power curve, as the digital options of those years had them. Tubes glow the same by day and by night.
   tiara: {
-    w: 330, h: 196, bug: 90, speed: { x: 106, y: 96 }, rev: { x: 254, y: 72 }, font: ['Dash Chakra', 'dash_chakra.woff2'],
-    face(g, { lit, speed, rev, mph, red }) { const ink = lit ? '#9bf0a4' : '#f4f3ec', F = T83, S = this.speed, R = this.rev;
-      const k = g.createLinearGradient(0, 0, 0, 196); k.addColorStop(0, lit ? '#1b1b1c' : '#46474a'); k.addColorStop(1, lit ? '#0c0c0d' : '#1d1e20'); g.fillStyle = k; g.beginPath(); g.roundRect(0, 0, 330, 196, 9); g.fill(); g.fillStyle = '#070808'; g.beginPath(); g.roundRect(7, 7, 316, 182, 4); g.fill();
-      g.strokeStyle = lit ? 'rgb(110 230 130 / .10)' : 'rgb(240 240 225 / .085)'; g.lineWidth = 1; g.beginPath(); for (let x = 19; x < 323; x += 12) { g.moveTo(x + 0.5, 7); g.lineTo(x + 0.5, 146); } for (let y = 14; y < 147; y += 12) { g.moveTo(7, y + 0.5); g.lineTo(323, y + 0.5); } g.stroke();
-      g.fillStyle = '#070808'; for (const [d, r] of [[S, 74], [R, 48]]) { g.beginPath(); g.arc(d.x, d.y, r, 0, 7); g.fill(); }
-      ticks(g, S, speed, speed.tick, 75, 84, 3, ink); ticks(g, S, speed, speed.label, 68, 84, 5.5, ink); numerals(g, S, speed, 61, F(23), ink); text(g, mph ? 'mph' : 'km/h', S.x - 9, S.y + 36, F(14), ink);
-      band(g, R, rev, red, rev.max, 53, 10, '#ff4326'); ticks(g, R, rev, 1, 46, 57, 3.6, ink); numerals(g, R, rev, 40, F(17), ink);
-      g.fillStyle = '#02100a'; g.beginPath(); g.roundRect(12, 148, 306, 37, 3); g.fill(); g.strokeStyle = 'rgb(120 255 170 / .22)'; g.lineWidth = 1; g.stroke(); },
-    live(g, { speed, rev, trip, stop, gear, unit, refused }) { const F = T83, S = this.speed, R = this.rev, glow = '#7dffb0';
-      reading(g, stop, 88, 178, { font: F(33), small: F(21), colour: glow, icon: 28, gap: 7 }); reading(g, [trip.toFixed(1), unit], 262, 178, { font: F(25), small: F(18), colour: glow, gap: 6 }); text(g, gear, 187, 180, F(37), refused ? '#ff5a3c' : '#fff3c4');
-      pointer(g, R, rev, { tail: -9, tip: 51, w0: 3.6, w1: 1.8, colour: '#ff8a1f', lift: 2 }); hub(g, R, 8, '#3d3e40', '#0b0b0c'); pointer(g, S, speed, { tail: -14, tip: 80, w0: 5, w1: 2.4, colour: '#ff8a1f' }); hub(g, S, 13, '#3d3e40', '#0b0b0c'); },
+    w: 330, h: 155, bug: 0, digital: true, font: ['Dash Chakra', 'dash_chakra.woff2'], bars: 34,
+    bar(i) { const u = i / 33, top = 101 - 61 * Math.sin(Math.min(1, u * 1.12) * Math.PI / 2) ** 1.5 + (u > 0.9 ? (u - 0.9) * 46 : 0), x = 20 + u * 289; return [u, x, top]; },
+    face(g, { mph, red, rev }) {
+      const k = g.createLinearGradient(0, 0, 0, 155); k.addColorStop(0, '#24272a'); k.addColorStop(1, '#0c0d0f'); g.fillStyle = k; g.beginPath(); g.roundRect(0, 0, 330, 155, 12); g.fill(); g.fillStyle = '#030605'; g.beginPath(); g.roundRect(7, 7, 316, 141, 7); g.fill();
+      g.strokeStyle = 'rgb(92 245 200 / .06)'; g.lineWidth = 0.7; g.beginPath(); for (let x = 18; x < 316; x += 9.8) { g.moveTo(x, 13); g.lineTo(x, 142); } g.stroke();
+      for (let i = 0; i < this.bars; i++) { const [u, x, top] = this.bar(i); g.fillStyle = u * rev.max >= red ? 'rgb(255 74 52 / .20)' : 'rgb(90 200 175 / .09)'; this.tube(g, x, top); }
+      for (let v = 0; v <= rev.max; v++) text(g, String(v), 23 + v / rev.max * 289, 121, T83(10), v >= red ? '#ff4a34' : 'rgb(150 240 215 / .8)'); segments(g, '888', 24, 20, 46, 'rgb(90 200 175 / .07)', 'transparent'); text(g, mph ? 'mph' : 'km/h', 133, 32, T83(13), '#5cf5c8', 'left');
+      g.strokeStyle = '#5cf5c8'; g.lineWidth = 1.3; g.beginPath(); g.roundRect(279, 126, 27, 18, 3); g.stroke(); },
+    tube(g, x, top, wide = 0) { g.beginPath(); g.moveTo(x - wide, 109 + wide); g.lineTo(x + 6 + wide, 109 + wide); g.lineTo(x + 7 + wide, top - wide); g.lineTo(x + 1 - wide, top + 0.8 - wide); g.closePath(); g.fill(); },
+    live(g, { now, red, trip, stop, gear, unit, refused, cruise, hot }) { const G = '#5cf5c8', on = now.rev / now.max;
+      for (const wide of [1.6, 0]) for (let i = 0; i < this.bars; i++) { const [u, x, top] = this.bar(i); if (u > on || on < 0.02) break; const c = u * now.max >= red ? '255 74 52' : u > 0.74 ? '255 194 74' : '92 245 200'; g.fillStyle = `rgb(${c} / ${wide ? 0.22 : 1})`; this.tube(g, x, top, wide); }
+      const v = String(now.shown), x = 24 + (3 - v.length) * (46 * 0.52 + 46 * 0.13 * 1.35); segments(g, v, x, 20, 46, G, 'transparent'); if (cruise) text(g, 'SET', 133, 48, T83(11), '#ffc24a', 'left');
+      g.fillStyle = '#ffc24a'; drawViewer(g, 25, 136, 0.21); const w = segments(g, stop[0], 38, 127, 15, '#ffc24a', 'transparent'); text(g, stop[1], 42 + w, 142, T83(10), '#ffc24a', 'left'); const q = segments(g, trip.toFixed(1), 150, 127, 15, G, 'transparent'); text(g, unit, 154 + q, 142, T83(10), G, 'left'); text(g, gear, 292.5, 141, T83(17), refused || hot ? '#ff5a3c' : G); },
+    // The same tubes as they sit in the car, set out for the opening of the wheel: its rim would hide the corners.
+    seat: {
+      bar(i) { const u = i / 33; return [u, 24 + u * 276, 121 - 52 * Math.sin(Math.min(1, u * 1.12) * Math.PI / 2) ** 1.4]; },
+      tube(g, x, top, wide = 0) { g.fillRect(x - wide, top - wide, 6 + wide * 2, 124 - top + wide * 2); },
+      face(g, { mph, red, rev }) { g.fillStyle = '#030605'; g.fillRect(0, 0, 330, 155); g.strokeStyle = 'rgb(92 245 200 / .05)'; g.lineWidth = 0.8; g.beginPath(); for (let x = 5; x < 330; x += 10) { g.moveTo(x, 0); g.lineTo(x, 155); } g.stroke();
+        for (let i = 0; i < 34; i++) { const [u, x, top] = this.bar(i); g.fillStyle = u * rev.max >= red ? 'rgb(255 74 52 / .22)' : 'rgb(90 200 175 / .10)'; this.tube(g, x, top); } for (let v = 0; v <= rev.max; v++) text(g, String(v), 27 + v / rev.max * 276, 137, T83(12), v >= red ? '#ff4a34' : 'rgb(150 240 215 / .85)');
+        segments(g, '888', 122, 8, 50, 'rgb(90 200 175 / .06)', 'transparent'); text(g, mph ? 'mph' : 'km/h', 218, 25, T83(13), '#5cf5c8', 'left'); },
+      live(g, { now, red, trip, stop, gear, unit, refused, cruise, hot }) { const G = '#5cf5c8', on = now.rev / now.max; for (const wide of [1.5, 0]) for (let i = 0; i < 34; i++) { const [u, x, top] = this.bar(i); if (u > on || on < 0.02) break; const c = u * now.max >= red ? '255 74 52' : u > 0.74 ? '255 194 74' : '92 245 200'; g.fillStyle = `rgb(${c} / ${wide ? 0.22 : 1})`; this.tube(g, x, top, wide); }
+        const v = String(now.shown); segments(g, v, 122 + (3 - v.length) * 50 * 0.6955, 8, 50, G, 'transparent'); if (cruise) text(g, 'SET', 100, 25, T83(12), '#ffc24a', 'right');
+        g.fillStyle = '#ffc24a'; drawViewer(g, 68, 47, 0.23); text(g, `${stop[0]} ${stop[1]}`, 79, 53, T83(14), '#ffc24a', 'left'); text(g, gear, 232, 58, T83(30), refused || hot ? '#ff5a3c' : G); text(g, `${trip.toFixed(1)} ${unit}`, 165, 152, T83(11), 'rgb(92 245 200 / .85)'); },
+    },
   },
   // 1967: one round clock in the middle of the car with a cream face, and two little ones beside it.
   // The openings are in the car but their faces are blank, so the faces are drawn from the period.
@@ -170,15 +184,16 @@ const FACES = {
 };
 
 export function createDash() {
-  const faces = new Map(), fonts = new Map(); let speed = null, rev = null, was = null;
+  const faces = new Map(), fonts = new Map(); let speed = null, rev = null, was = null, tick = 0, shown = 0;
   const font = ([name, file], done) => { if (fonts.has(name) || typeof FontFace === 'undefined') return; const f = new FontFace(name, `url(${import.meta.env?.BASE_URL ?? '/'}zendrive/${file})`); fonts.set(name, f); f.load().then(() => { document.fonts.add(f); done(); }, () => {}); };
-  function face(id, lit, mph, k) { const key = `${id}|${lit}|${mph}|${k.toFixed(3)}`; let c = faces.get(key); if (c) return c; if (faces.size > 5) faces.clear(); c = document.createElement('canvas'); const box = dashSize(id); c.width = Math.ceil(box.w * k); c.height = Math.ceil(box.h * k); const g = c.getContext('2d'), C = CLUSTERS[id]; g.scale(k, k); FACES[id].face(g, { lit, mph, speed: C.speed[mph ? 'mph' : 'kmh'], rev: C.rev, red: redline(id) }); faces.set(key, c); return c; }
+  function face(id, lit, mph, k, seat) { const key = `${seat}|${id}|${lit}|${mph}|${k.toFixed(3)}`; let c = faces.get(key); if (c) return c; if (faces.size > 5) faces.clear(); c = document.createElement('canvas'); const box = dashSize(id); c.width = Math.ceil(box.w * k); c.height = Math.ceil(box.h * k); const g = c.getContext('2d'), C = CLUSTERS[id]; g.scale(k, k); ((seat && FACES[id].seat) || FACES[id]).face(g, { lit, mph, speed: C.speed[mph ? 'mph' : 'kmh'], rev: C.rev, red: redline(id) }); faces.set(key, c); return c; }
   /** Draws into this car's own box (dashSize), already scaled by k. */
-  function draw(g, id, h, dt, { mph, night, k }) {
-    const F = FACES[id], C = CLUSTERS[id], S = C.speed[mph ? 'mph' : 'kmh']; font(F.font, () => faces.clear()); if (was !== id) { was = id; speed = createNeedle(C.settle.speed); rev = createNeedle(C.settle.rev); speed.x = h.speed; rev.x = h.rpm / 1000; }
-    swing(speed, h.speed, dt); swing(rev, h.rpm / 1000, dt); const box = dashSize(id); g.clearRect(0, 0, box.w, box.h); g.globalAlpha = 1; g.drawImage(face(id, 0, mph, k), 0, 0, box.w, box.h); if (night > 0.01) { g.globalAlpha = Math.min(1, night); g.drawImage(face(id, 1, mph, k), 0, 0, box.w, box.h); g.globalAlpha = 1; }
-    if (h.cruise > 0.05) { const a = angleAt(S, h.cruiseAt), d = F.speed, n = 9 * h.cruise; g.fillStyle = '#ffb52e'; g.strokeStyle = 'rgb(0 0 0 / .75)'; g.lineWidth = 2; g.beginPath(); g.moveTo(...at(d, a, F.bug - 13)); g.lineTo(...at(d, a - n / F.bug, F.bug + 3)); g.lineTo(...at(d, a + n / F.bug, F.bug + 3)); g.closePath(); g.stroke(); g.fill(); } // the held speed, marked on the scale
-    draw.angles = { speed: angleAt(S, speed.x), rev: angleAt(C.rev, rev.x) }; F.live(g, { lit: night, speed: draw.angles.speed, rev: draw.angles.rev, trip: h.trip / (mph ? 1609.34 : 1000), unit: mph ? 'mi' : 'km', stop: signed(h.overlook, mph), refused: h.refused, hot: h.red > 0.5, gear: h.reverse ? 'R' : h.gear ? String(h.gear) : 'N' });
+  function draw(g, id, h, dt, { mph, night, k, seat = false }) {
+    const car = FACES[id], F = (seat && car.seat) || car, C = CLUSTERS[id], S = C.speed[mph ? 'mph' : 'kmh']; font(car.font, () => faces.clear()); if (was !== id) { was = id; speed = createNeedle(C.settle.speed); rev = createNeedle(C.settle.rev); speed.x = h.speed; rev.x = h.rpm / 1000; }
+    swing(speed, h.speed, dt); swing(rev, h.rpm / 1000, dt); const box = dashSize(id); g.clearRect(0, 0, box.w, box.h); g.globalAlpha = 1; g.drawImage(face(id, 0, mph, k, seat), 0, 0, box.w, box.h); if (night > 0.01) { g.globalAlpha = Math.min(1, night); g.drawImage(face(id, 1, mph, k, seat), 0, 0, box.w, box.h); g.globalAlpha = 1; }
+    if (h.cruise > 0.05 && !car.digital) { const a = angleAt(S, h.cruiseAt), d = F.speed, n = 9 * h.cruise; g.fillStyle = '#ffb52e'; g.strokeStyle = 'rgb(0 0 0 / .75)'; g.lineWidth = 2; g.beginPath(); g.moveTo(...at(d, a, F.bug - 13)); g.lineTo(...at(d, a - n / F.bug, F.bug + 3)); g.lineTo(...at(d, a + n / F.bug, F.bug + 3)); g.closePath(); g.stroke(); g.fill(); } // the held speed, marked on the scale
+    tick += dt; if (tick > 0.13 || Math.abs(speed.x - shown) > 9) { tick = 0; shown = speed.x; } // figures change a few times a second, or nobody could read them
+    draw.angles = { speed: angleAt(S, speed.x), rev: angleAt(C.rev, rev.x) }; F.live(g, { now: { rev: rev.x, max: C.rev.max, shown: Math.max(0, Math.round(shown)) }, red: redline(id), cruise: h.cruise > 0.05, lit: night, speed: draw.angles.speed, rev: draw.angles.rev, trip: h.trip / (mph ? 1609.34 : 1000), unit: mph ? 'mi' : 'km', stop: signed(h.overlook, mph), refused: h.refused, hot: h.red > 0.5, gear: h.reverse ? 'R' : h.gear ? String(h.gear) : 'N' });
   }
   return draw;
 }

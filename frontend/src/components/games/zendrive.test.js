@@ -808,3 +808,19 @@ test('nothing at a stop ever jumps from one place to another, however the button
     for (let i = 0; i < 1500; i++) { p.update(1 / 60, { tap: i % every === 5, held: i % every >= 5 && i % every < every * 0.6, steer: 0, y: 0 }); for (const a of p.parts) { if (SHORT.has(a.k)) continue; const b = was.get(a); if (b && !b[3] && !a.hidden) { const d = Math.hypot(a.x - b[0], a.y - b[1], a.z - b[2]); if (d > 0.75) wrong.push(`${kind}: ${a.k} jumps ${d.toFixed(1)} m at ${(i / 60).toFixed(1)} s`); } was.set(a, [a.x, a.y, a.z, a.hidden]); } } }
   assert.deepEqual([...new Set(wrong.map(w => w.replace(/ [\d.]+ m.*/, '')))], [], wrong.slice(0, 6).join('; '));
 });
+
+test('a cabin leaves the windscreen free, shows its instruments, and moves nothing outside the car', async () => {
+  const { CABINS, cabinKit } = await import('./ZenDrive/gfx/cabin.js'), { VEHICLES } = await import('./ZenDrive/sim/vehicles.js');
+  const THREE = await import('three');
+  for (const [id, C] of Object.entries(CABINS)) {
+    const eye = VEHICLES[id].eye, k = cabinKit(); C.build(k); const g = k.merge(); g.computeBoundingBox(); const b = g.boundingBox;
+    assert.ok(b.max.x < 0.72 && b.min.x > -0.72 && b.max.y < 1.2 && b.max.z < 1, `${id}: stays within the shell`); assert.ok(g.attributes.position.count / 3 < 60000, `${id}: ${g.attributes.position.count / 3} triangles`);
+    const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), from = new THREE.Vector3(...eye), ray = new THREE.Raycaster(), first = to => { ray.set(from, to.clone().sub(from).normalize()); ray.far = to.distanceTo(from) - 0.004; return ray.intersectObject(mesh)[0]; };
+    // The road, from where the driver sits: nothing between 12 degrees left and right, from just above the bonnet up.
+    for (let a = -12; a <= 12; a += 3) for (let e = -7; e <= 5; e += 2) { const t = a * Math.PI / 180, u = e * Math.PI / 180, to = from.clone().add(new THREE.Vector3(Math.sin(t) * 2, Math.tan(u) * 2, Math.cos(t) * 2)); assert.ok(!first(to), `${id}: something hides the road at ${a}, ${e}`); }
+    // Every part of the figures and of the revs can be seen past the surround (the wheel is another matter: it turns).
+    const [x, y, z] = C.screen.at, w = C.screen.w, c = Math.cos(C.screen.tilt), s = Math.sin(C.screen.tilt), h = w * 155 / 330; for (let i = -0.45; i <= 0.45; i += 0.15) for (let j = -0.36; j <= 0.42; j += 0.13) for (const way of [1, -1]) { const to = new THREE.Vector3(x + i * w, y + j * h * c, z + way * j * h * s); if (way === 1) assert.ok(!first(to), `${id}: the dash is covered at ${i.toFixed(2)}, ${j.toFixed(2)}`); }
+    g.dispose();
+  }
+  assert.throws(() => cabinKit().frame([0.3, 0.1, 0.01], [0.2, 0.09, 0.01, 0.02], 0.01, 0, 0, 0, [[1, 1, 1], 1]), /opening/, 'an opening that leaves its frame is refused');
+});

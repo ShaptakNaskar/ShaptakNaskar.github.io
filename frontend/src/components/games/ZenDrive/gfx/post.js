@@ -8,9 +8,9 @@ const DEPTH = `uniform sampler2D tDepth; uniform mat4 uInvProj,uInvView; uniform
 float lin(float d){return uNF.x*uNF.y/(uNF.y-d*(uNF.y-uNF.x));}
 vec3 viewPos(vec2 uv){float d=textureLod(tDepth,uv,0.).r;vec4 p=uInvProj*vec4(vec3(uv,d)*2.-1.,1.);return p.xyz/p.w;}`;
 
-const AO = `${HEAD}${DEPTH} uniform vec2 uPx; uniform float uProj,uFrame;
+const AO = `${HEAD}${DEPTH} uniform vec2 uPx; uniform float uProj,uFrame,uNear;
 void main(){vec2 c0=(floor(gl_FragCoord.xy)*2.+.5)*uPx; // pixel centres: at half size vUv falls between texels and one row reads the wrong depth
- float dz=textureLod(tDepth,c0,0.).r;if(dz>=.99999){o=vec4(1.);return;}vec3 p=viewPos(c0);if(-p.z>220.){o=vec4(1.);return;}
+ float dz=textureLod(tDepth,c0,0.).r;if(dz>=.99999){o=vec4(1.);return;}vec3 p=viewPos(c0);if(-p.z>220.||-p.z<uNear){o=vec4(1.);return;} // uNear: a cabin around the camera shades itself; at arm's length this turns everything black
  vec3 dx=viewPos(c0+vec2(uPx.x,0.))-p,dx2=p-viewPos(c0-vec2(uPx.x,0.)),dy=viewPos(c0+vec2(0.,uPx.y))-p,dy2=p-viewPos(c0-vec2(0.,uPx.y));
  vec3 n=normalize(cross(abs(dx.z)<abs(dx2.z)?dx:dx2,abs(dy.z)<abs(dy2.z)?dy:dy2));
  float r=mix(.55,2.2,smoothstep(6.,60.,-p.z)),rs=clamp(r*uProj/-p.z,.004,.10);float ign=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
@@ -111,14 +111,14 @@ export function createPost(renderer) {
   let scene, half, comp, blur, ldr; const down = [], up = [];
   const v2 = () => ({ value: new THREE.Vector2() }), tex = () => ({ value: null });
   const depth = { tDepth: tex(), uInvProj: { value: new THREE.Matrix4() }, uInvView: { value: new THREE.Matrix4() }, uNF: v2() };
-  const ao = pass(AO, { ...depth, uPx: v2(), uProj: { value: 1 }, uFrame: { value: 0 } });
+  const ao = pass(AO, { ...depth, uPx: v2(), uProj: { value: 1 }, uFrame: { value: 0 }, uNear: { value: 0 } });
   const compP = pass(COMP, { ...U, ...depth, tColor: tex(), tAO: tex(), uPx: v2(), uCam: { value: new THREE.Vector3() }, uAO: { value: 1 }, uFog: { value: 1 }, uMist: { value: 0 }, uFloor: { value: 0 }, uGlow: { value: new THREE.Vector4() }, uBeamPos: { value: new THREE.Vector3() }, uBeamDir: { value: new THREE.Vector3(1, 0, 0) }, uBeam: { value: 0 }, uSSR: { value: 1 }, uVP: { value: new THREE.Matrix4() } });
   const blurP = pass(BLUR, { ...depth, tColor: tex(), uPrev: { value: new THREE.Matrix4() }, uAmount: { value: 0.5 } });
   const downP = pass(DOWN, { tColor: tex(), uPx: v2(), uFirst: { value: 0 } });
   const upP = pass(UP, { tColor: tex(), uPx: v2(), uGain: { value: 1 } }, { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, transparent: true });
   const finalP = pass(FINAL, { tColor: tex(), tBloom: tex(), uExposure: { value: 1 }, uBloom: { value: 0.05 }, uTime: U.uTime, uVignette: { value: 0.5 }, uNight: U.uNight, uWarm: { value: 1 }, uFade: { value: 1 }, uPx: v2(), uDrops: { value: 0 }, uSlide: { value: 0 }, uAspect: { value: 1.6 }, uInside: { value: 0 }, uNoise: U.uNoise });
   const screenP = pass(SCREEN, { tColor: tex(), uPx: v2(), uSharp: { value: 0.7 } });
-  const state = { ao: true, motionBlur: 0.5, exposure: 1, bloom: 0.055, vignette: 0.45, fade: 1, samples: 4, mips: MIPS, mirror: true, drops: 0, slide: 0, inside: false, fog: 1, floor: 0, uniforms: compP.uniforms };
+  const state = { ao: true, motionBlur: 0.5, exposure: 1, bloom: 0.055, vignette: 0.45, fade: 1, samples: 4, mips: MIPS, mirror: true, drops: 0, slide: 0, inside: false, near: 0, fog: 1, floor: 0, uniforms: compP.uniforms };
   const disposeAll = () => { for (const t of [scene, half, comp, blur, ldr, ...down, ...up]) { t?.depthTexture?.dispose(); t?.dispose(); } down.length = up.length = 0; };
   function setSize(w, h) {
     for (const m of [compP, finalP]) if (('LITE' in m.defines) !== LITE.on) { if (LITE.on) m.defines.LITE = ''; else delete m.defines.LITE; m.needsUpdate = true; }
@@ -138,7 +138,7 @@ export function createPost(renderer) {
     const w = state.width, h = state.height;
     renderer.setRenderTarget(scene); renderer.clear(); renderer.render(world, camera);
     depth.tDepth.value = scene.depthTexture; depth.uInvProj.value.copy(camera.projectionMatrixInverse); depth.uInvView.value.copy(camera.matrixWorld); depth.uNF.value.set(camera.near, camera.far);
-    if (state.ao) { ao.uniforms.uPx.value.set(1 / w, 1 / h); ao.uniforms.uProj.value = camera.projectionMatrix.elements[0] * 0.5; fullscreen(renderer, ao, half); }
+    if (state.ao) { ao.uniforms.uNear.value = state.near; ao.uniforms.uPx.value.set(1 / w, 1 / h); ao.uniforms.uProj.value = camera.projectionMatrix.elements[0] * 0.5; fullscreen(renderer, ao, half); }
     const c = compP.uniforms; c.tColor.value = scene.texture; c.tAO.value = half.texture; c.uAO.value = state.ao ? 1 : 0; c.uSSR.value = state.mirror && U.uWet.value > 0.05 ? 1 : 0; c.uFog.value = state.fog; c.uMist.value = THREE.MathUtils.smoothstep(state.fog, 9, 30); c.uFloor.value = state.floor; c.uVP.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); c.uPx.value.set(1 / w, 1 / h); c.uCam.value.setFromMatrixPosition(camera.matrixWorld);
     fullscreen(renderer, compP, comp); let src = comp;
     vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
