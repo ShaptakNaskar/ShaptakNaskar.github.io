@@ -809,18 +809,31 @@ test('nothing at a stop ever jumps from one place to another, however the button
   assert.deepEqual([...new Set(wrong.map(w => w.replace(/ [\d.]+ m.*/, '')))], [], wrong.slice(0, 6).join('; '));
 });
 
-test('a cabin leaves the windscreen free, shows its instruments, and moves nothing outside the car', async () => {
-  const { CABINS, cabinKit } = await import('./ZenDrive/gfx/cabin.js'), { VEHICLES } = await import('./ZenDrive/sim/vehicles.js');
-  const THREE = await import('three');
-  for (const [id, C] of Object.entries(CABINS)) {
-    const eye = VEHICLES[id].eye, k = cabinKit(); C.build(k); const g = k.merge(); g.computeBoundingBox(); const b = g.boundingBox;
-    assert.ok(b.max.x < 0.72 && b.min.x > -0.72 && b.max.y < 1.2 && b.max.z < 1, `${id}: stays within the shell`); assert.ok(g.attributes.position.count / 3 < 60000, `${id}: ${g.attributes.position.count / 3} triangles`);
-    const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), from = new THREE.Vector3(...eye), ray = new THREE.Raycaster(), first = to => { ray.set(from, to.clone().sub(from).normalize()); ray.far = to.distanceTo(from) - 0.004; return ray.intersectObject(mesh)[0]; };
-    // The road, from where the driver sits: nothing between 12 degrees left and right, from just above the bonnet up.
-    for (let a = -12; a <= 12; a += 3) for (let e = -7; e <= 5; e += 2) { const t = a * Math.PI / 180, u = e * Math.PI / 180, to = from.clone().add(new THREE.Vector3(Math.sin(t) * 2, Math.tan(u) * 2, Math.cos(t) * 2)); assert.ok(!first(to), `${id}: something hides the road at ${a}, ${e}`); }
-    // Every part of the figures and of the revs can be seen past the surround (the wheel is another matter: it turns).
-    const [x, y, z] = C.screen.at, w = C.screen.w, c = Math.cos(C.screen.tilt), s = Math.sin(C.screen.tilt), h = w * 155 / 330; for (let i = -0.45; i <= 0.45; i += 0.15) for (let j = -0.36; j <= 0.42; j += 0.13) for (const way of [1, -1]) { const to = new THREE.Vector3(x + i * w, y + j * h * c, z + way * j * h * s); if (way === 1) assert.ok(!first(to), `${id}: the dash is covered at ${i.toFixed(2)}, ${j.toFixed(2)}`); }
-    g.dispose();
+test('every car has a cabin that leaves the road in view and shows all its instruments', async () => {
+  const { CABINS, cabinKit } = await import('./ZenDrive/gfx/cabin.js'), { VEHICLES } = await import('./ZenDrive/sim/vehicles.js'), { dashSize } = await import('./ZenDrive/ui/dashes.js'), THREE = await import('three');
+  assert.deepEqual(Object.keys(CABINS).sort(), Object.keys(VEHICLES).sort(), 'none left out');
+  const wrong = []; for (const [id, C] of Object.entries(CABINS)) {
+    const spec = VEHICLES[id], k = cabinKit(); C.build(k); const g = k.merge(), n = g.attributes.position.count / 3; g.computeBoundingBox(); const b = g.boundingBox; if (n >= 60000) wrong.push(`${id}: ${n} triangles`); assert.ok([...g.attributes.position.array].every(Number.isFinite), `${id}: every point is somewhere`);
+    // The bike's clocks are measured from its steering head, which the model file places; the rest from the car itself.
+    const eye = spec.bike ? new THREE.Vector3(0, 0.46, -0.45) : new THREE.Vector3(...spec.eye), box = dashSize(id, true); if (!spec.bike && !(b.max.x < spec.halfWidth && b.min.x > -spec.halfWidth && b.max.y < eye.y + 0.35)) wrong.push(`${id}: sticks out of its shell`);
+    const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), ray = new THREE.Raycaster(), first = (to, short = 0.004) => { ray.set(eye, to.clone().sub(eye).normalize()); ray.far = to.distanceTo(eye) - short; return ray.intersectObject(mesh)[0]; };
+    for (let a = -12; a <= 12; a += 3) for (let e = Math.max(-7, C.sill ?? -7); e <= 5; e += 1.5) { /* sill: where the car's own cowl ends, as the model was made */ const t = a * Math.PI / 180, u = e * Math.PI / 180, to = eye.clone().add(new THREE.Vector3(Math.sin(t) * 2, Math.tan(u) * 2, Math.cos(t) * 2)); if (first(to)) wrong.push(`${id}: something hides the road at ${a}, ${e}`); }
+    // Every dial and plate can be seen past its bezel and the hood (the wheel is another matter: it turns), and is cut from inside the sheet.
+    C.screens.forEach((s, i) => { const [x, y, z] = s.at, c = Math.cos(s.tilt), q = Math.sin(s.tilt), w = s.r ?? s.w / 2, h = s.r ?? (s.h ?? s.w * s.uv[3] / s.uv[2]) / 2, cut = s.r ? [s.uv[0] - s.uv[2], s.uv[1] - s.uv[2], s.uv[0] + s.uv[2], s.uv[1] + s.uv[2]] : [s.uv[0], s.uv[1], s.uv[0] + s.uv[2], s.uv[1] + s.uv[3]]; assert.ok(cut[0] >= 0 && cut[1] >= 0 && cut[2] <= box.w && cut[3] <= box.h, `${id}: screen ${i} is cut from the sheet`);
+      for (let u = -0.84; u <= 0.85; u += 0.28) for (let v = -0.84; v <= 0.85; v += 0.28) { if (s.r ? Math.hypot(u, v) > 0.86 : u ** 4 + v ** 4 > 0.9) continue; /* corners are round */ const hit = first(new THREE.Vector3(x + u * w, y + v * h * c, z + v * h * q)); if (hit) wrong.push(`${id}: screen ${i} is covered at ${u.toFixed(2)}, ${v.toFixed(2)}, by something at ${hit.point.toArray().map(p => p.toFixed(3))}`); } });
+    for (const part of ['wheel', 'column']) if (C[part]) { const q = cabinKit(); C[part](q); const m = q.merge(); assert.ok(m.attributes.position.count / 3 < 26000, `${id}: ${part} ${m.attributes.position.count / 3}`); m.dispose(); } g.dispose();
   }
+  assert.deepEqual(wrong, []);
   assert.throws(() => cabinKit().frame([0.3, 0.1, 0.01], [0.2, 0.09, 0.01, 0.02], 0.01, 0, 0, 0, [[1, 1, 1], 1]), /opening/, 'an opening that leaves its frame is refused');
+});
+
+test('nothing at a roadside place hangs in the air: every foot is on the ground that is drawn', async () => {
+  const { buildSite } = await import('./ZenDrive/gfx/sites.js'); let feet = 0, loose = 0;
+  for (const seed of [7, 77]) {
+    const road = createRoad({ seed }), t = createTerrain(road, seed), Q = t.sites; for (let s = 0; s < 60000; s += 256) Q.near(s);
+    for (const p of [...Q.list]) { if (!p.half || p.sea) continue;
+      const build = buildSite(p, Q, (x, z) => { const w = Q.world(p, x * p.side, z); return t.height(w.x, w.z) - p.y; }, false); let r; do r = build.next(); while (!r.done);
+      for (const g of [r.value.main, r.value.fine]) if (g) { const P = g.attributes.position; for (let i = 0; i < P.count; i++) { const y = P.getY(i); if (Math.abs(y) > 0.021) continue; const x = P.getX(i), z = P.getZ(i), gap = p.y - 0.1 + y - t.drawn(p.x + p.cos * x + p.sin * z, p.z - p.sin * x + p.cos * z); feet++; if (gap > 0.15) loose++; assert.ok(gap < 0.32, `${p.kind} at ${p.s} (seed ${seed}): a foot hangs ${gap.toFixed(2)} m up at ${x.toFixed(1)}, ${z.toFixed(1)}`); } } }
+  }
+  assert.ok(feet > 40000 && loose / feet < 0.001, `${loose} of ${feet} feet hang`);
 });

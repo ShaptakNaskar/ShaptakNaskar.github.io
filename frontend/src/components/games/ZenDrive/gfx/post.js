@@ -58,8 +58,8 @@ ${NOISE}void main(){vec4 c=texture(tColor,vUv);float d=textureLod(tDepth,vUv,0.)
 
 const BLUR = `${HEAD}${DEPTH} uniform sampler2D tColor; uniform mat4 uPrev; uniform float uAmount;
 void main(){vec4 c=texture(tColor,vUv);float d=textureLod(tDepth,vUv,0.).r;vec4 v=uInvProj*vec4(vec3(vUv,d)*2.-1.,1.);vec4 w=uInvView*vec4(v.xyz/v.w,1.);vec4 p=uPrev*w;
- vec2 vel=(vUv-(p.xy/p.w*.5+.5))*uAmount*min(c.a,1.);float l=length(vel);vel*=min(1.,.055/max(l,1e-5));if(l<.0012){o=c;return;}
- float n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));vec3 s=c.rgb;float k=1.;for(int i=0;i<9;i++){float t=(float(i)+n)/9.-.5;vec4 q=textureLod(tColor,vUv+vel*t,0.);float qa=min(q.a,1.);s+=q.rgb*qa;k+=qa;}o=vec4(s/k,c.a);}`;
+ vec2 vel=(vUv-(p.xy/p.w*.5+.5))*uAmount*clamp(c.a,0.,1.);float l=length(vel);vel*=min(1.,.055/max(l,1e-5));if(l<.0012){o=c;return;}
+ float n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));vec3 s=c.rgb;float k=1.;for(int i=0;i<9;i++){float t=(float(i)+n)/9.-.5;vec4 q=textureLod(tColor,vUv+vel*t,0.);float qa=clamp(q.a,0.,1.);s+=q.rgb*qa;k+=qa;}o=vec4(s/k,c.a);}`;
 
 const DOWN = `${HEAD} uniform sampler2D tColor; uniform vec2 uPx; uniform float uFirst;
 vec3 s(float x,float y){vec3 c=texture(tColor,vUv+vec2(x,y)*uPx).rgb;return uFirst>.5?min(c,vec3(60.)):c;}
@@ -93,7 +93,8 @@ void main(){vec2 uv=vUv;float glint=0.;float pane=uInside>.5?smoothstep(.45,.75,
 #endif
  // Film grain. It must be random: a patterned noise turns into a visible cross-hatch once the picture is enlarged.
  vec3 gp=fract(vec3(gl_FragCoord.xyx)*.1031+fract(uTime*7.)*.37);gp+=dot(gp,gp.yzx+33.33);float g=fract((gp.x+gp.y)*gp.z)-.5;a+=g*(.014+.012*uNight)*(1.-l*.6);a*=uFade;
- o=vec4(a,dot(a,vec3(.299,.587,.114)));}`;
+ o=vec4(a,dot(a,vec3(.299,.587,.114)));if(uInside>.5&&textureLod(tColor,vUv,0.).a<-.5)o.a=.5; // the instruments: one even value, so the edge smoothing passes over the lettering and only sharpens it
+}`;
 
 // FXAA (quality 12-ish) followed by contrast-adaptive sharpening; also upscales.
 const SCREEN = `${HEAD} uniform sampler2D tColor; uniform vec2 uPx; uniform float uSharp;

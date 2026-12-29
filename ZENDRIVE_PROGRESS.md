@@ -498,3 +498,12 @@ Temporary: `?box=b` drives the old gearbox for the blind test. Delete `sim/boxTe
 - The contact-shadow pass blackens anything at arm's length: `post.near` leaves it out for cars with a cabin. The eight others are still dark because of it.
 - An opening in `frame()` must lie inside the frame or it is silently filled in; it now throws.
 - Try: `?inside&car=tiara`, `&hour=22`.
+
+## All nine cabins (feedback 3 + 11), 2026-12-29: built, the user drives them next
+- Tiara committed locally as 8f8b55c, not pushed. The other eight are not committed.
+- `gfx/cabins/parts.js`: bezels, plates, doors, wheels, levers. `screens` cuts discs and plates out of one drawn sheet (`clocks()` in `ui/dashes.js`). `room` dims the cabin light, `level` the instruments [day, night], `sill` is where the car's own cowl ends.
+- The rally car had no seat view and no wheel; it has both now (`eye` in `sim/vehicles.js`, `steer` in its cabin). Bike clocks hang on the steering head.
+- One test walks all nine: road in view, every dial uncovered, triangle limits.
+- Seats, roofs and most pillars are still the original models'; mirrors do not reflect.
+- After the user's first drive of the cabins: the car changes for the seat only when the camera is under the roof (`rig.within`, `headroom` in `sim/vehicles.js`), instruments are sampled four times and left alone by the edge smoothing (alpha -1), labels thinned out, the Halcyon has its own wheel. `workshop/tools/fit.mjs` finds numbers that touch on any dial (0 now); it also caught a crash with a held speed in the Halcyon's seat.
+- Roadside places hung in the air near the road (29.7 % of all feet by more than 15 cm, up to 1.8 m of gap in the ground): `sites.hold` makes the forecourt level 6 m from the tarmac. Now 0.02 %, worst 27 cm (one snow plough). Test: "nothing at a roadside place hangs in the air".

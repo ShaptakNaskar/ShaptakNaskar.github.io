@@ -7,7 +7,7 @@ const knob = (k, x, y, z, r, m = PLASTIC, turn = 0.5) => { k.turned([[0, 0.024],
 const vent = (k, x, y, z, w, h) => { k.frame([w + 0.018, h + 0.018, 0.008], [w, h, 0.005], 0.012, x, y, z - 0.012, PLASTIC, { bevel: 0.002 }); k.box(w + 0.004, h + 0.004, 0.004, x, y, z + 0.022, BLACK, { ao: 0.2 }); for (let i = 0; i < 4; i++) k.box(w, 0.0028, 0.017, x, y + (i - 1.5) * h / 4, z + 0.003, SOFT, { r: 0.001, turn: [0.35, 0, 0] }); k.box(0.006, h * 0.5, 0.008, x + 0.004, y, z - 0.009, GREY, { r: 0.002 }); };
 
 export const TIARA = {
-  screen: { at: [-0.352, 0.6835, 0.628], w: 0.312, tilt: 0.24, hood: 0.80 }, lower: 0.020, radio: { at: [0.026, 0.6665, 0.5985], w: 0.092, tilt: 0.12 }, glow: [0.30, 1.0, 0.78],
+  screens: [{ at: [-0.352, 0.6845, 0.628], w: 0.290, tilt: 0.24, uv: [0, 0, 330, 155] }, { at: [0.026, 0.6665, 0.5985], w: 0.092, tilt: 0.12, uv: [0, 155, 205, 27] }], level: [1.7, 0.7], hood: 0.80, lower: 0.020, glow: [0.30, 1.0, 0.78],
   /** What of the old car is taken out while one looks from the seat: x, y, z of a triangle's middle. */
   gone(x, y, z) {
     const a = Math.abs(x); if (z > 0.38 && z < 0.90 && y > 0.30 && y < 0.80 && a < 0.60) return true; if (z > 0.42 && z < 1.05 && y > 0.12 && y < 0.60 && a < 0.62) return true; if (z > 0.54 && z < 0.80 && y > 0.24 && y < 0.835 && a < 0.665) return true; if (z >= 0.80 && z < 0.875 && y > 0.24 && y < 0.803 && a < 0.665) return true;
@@ -61,6 +61,4 @@ export const TIARA = {
   },
   /** Behind it, and still: the column and its two stalks. */
   column(k) { k.box(0.098, 0.060, 0.170, 0, -0.030, 0.112, PLASTIC, { r: 0.020, ao: 0.6 }); for (const s of [-1, 1]) { k.rod([s * 0.04, -0.012, 0.062], [s * 0.138, 0.010, 0.050], 0.0052, BLACK); k.rod([s * 0.112, 0.0042, 0.053], [s * 0.146, 0.0118, 0.049], 0.0082, PLASTIC); k.box(0.003, 0.012, 0.012, s * 0.130, 0.0082, 0.0415, WHITE, { r: 0.001 }); } },
-  /** The strip under the cluster: a clock and a station. */
-  strip(g, y, W, h, { clock }) { g.fillStyle = '#04100c'; g.fillRect(0, y, W, h); g.fillStyle = '#5cf5c8'; g.textBaseline = 'middle'; g.font = '700 54px "Dash Chakra", sans-serif'; g.textAlign = 'left'; g.fillText(clock, 26, y + h / 2 + 3); g.textAlign = 'right'; g.fillText('98.4', W * 0.62 - 26, y + h / 2 + 3); g.fillRect(W * 0.31, y + 14, 3, h - 28); },
 };

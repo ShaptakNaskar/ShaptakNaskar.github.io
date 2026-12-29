@@ -1,4 +1,5 @@
 // The coupé: paint, glass, lamps, live instrument screen, moving parts.
+import { CABINS, createCabin } from './cabin.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { patch } from './shared.js';
@@ -112,7 +113,8 @@ export function createCarModel(assets) {
   const lamp = { head: 0, tail: 0 }, target = { a: new THREE.Color(), b: new THREE.Color(), t: new THREE.Color() }, soiled = new THREE.Color(), clean = { rough: 0.3, metal: 0.3 };
   function setPaint(id, instant) { const p = PAINTS.find(x => x.id === id) ?? PAINTS[0]; target.a.setRGB(...p.a); target.b.setRGB(...p.b); target.t.setRGB(...p.trim); clean.rough = p.rough; clean.metal = p.metal; M.paint2.roughness = 0.3; M.paint2.metalness = 0.5; if (instant) { M.paint1.color.copy(target.a); M.paint2.color.copy(target.b); M.trim.color.copy(target.t); } }
   setPaint('signal', true);
-  const eul = new THREE.Euler(0, 0, 0, 'YXZ');
+  const eul = new THREE.Euler(0, 0, 0, 'YXZ'), yoke = new THREE.Group(), stand = new THREE.Group(), { at, tilt, turns } = CABINS.halcyon.steer; stand.position.fromArray(at); stand.rotation.x = tilt; stand.add(yoke); body.add(stand);
+  const seat = createCabin('halcyon', { body, steer: yoke, mount: stand }), little = [...body.children.filter(c => c.name === 'body-dash'), steerMount]; // from the seat, a wheel and a screen of its own
   function update(car, dt, view) {
     const p = car.pose, m = car.motion, k = 1 - Math.exp(-dt * 7); const soil = (car.grime ?? 0); M.paint1.color.lerp(soiled.copy(target.a).lerp(MUD, soil * 0.62), k); M.paint2.color.lerp(soiled.copy(target.b).lerp(MUD, soil * 0.62), k); M.paint1.roughness = clean.rough + (0.85 - clean.rough) * soil; M.paint1.metalness = clean.metal * (1 - soil); M.trim.color.lerp(target.t, k);
     root.position.set(view.x, view.y, view.z); root.quaternion.setFromEuler(eul.set(p.groundPitch, p.yaw, p.groundRoll)); rollOver(root, p, view); // sit on the ground plane
@@ -123,9 +125,10 @@ export function createCarModel(assets) {
     M.headlight.emissiveIntensity = 1.6 + lamp.head * view.glow * 7; M.brakelight.emissiveIntensity = lamp.head * view.glow * 0.7 + lamp.tail * (3 + view.glow * 5); M.signal.emissiveIntensity = lamp.head * view.glow * 0.25;
     M.dash.emissiveIntensity = view.dash; contact.material.opacity = view.contact; if (view.cockpit) dash.draw(Math.round(m.speed * 3.6), m.rpm, m.reverse ? 'R' : m.gear ? String(m.gear) : 'N', m.distance / 1000, view.clock);
     M.glass.side = THREE.DoubleSide; M.glass.visible = true;
+    for (const c of little) c.visible = !view.cockpit; yoke.rotation.z = m.steer * turns; seat.update(dt, !!view.cockpit, view.see, view.dark ?? 0);
     for (const c of body.children) if (c.name === 'body-glass') c.visible = !view.cockpit;
   }
-  function dispose() { asOne.forEach(g => g.dispose()); frame.dispose(); Object.values(parts).forEach(o => Object.values(o).forEach(g => g.dispose())); new Set(Object.values(M)).forEach(x => x.dispose()); dash.texture.dispose(); contact.geometry.dispose(); contact.material.map.dispose(); contact.material.dispose(); }
+  function dispose() { seat.dispose(); asOne.forEach(g => g.dispose()); frame.dispose(); Object.values(parts).forEach(o => Object.values(o).forEach(g => g.dispose())); new Set(Object.values(M)).forEach(x => x.dispose()); dash.texture.dispose(); contact.geometry.dispose(); contact.material.map.dispose(); contact.material.dispose(); }
   void cabin;
-  return { root, body, lamp, setPaint, update, dispose, hubs };
+  return { root, body, lamp, cabin: seat, setPaint, update, dispose, hubs };
 }

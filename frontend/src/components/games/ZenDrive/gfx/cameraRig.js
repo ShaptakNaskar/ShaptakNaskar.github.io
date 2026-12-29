@@ -16,7 +16,7 @@ const smoother = t => t * t * t * (t * (t * 6 - 15) + 10);
 export const HEAD = 0.25;
 export function createCameraRig(camera, groundAt) {
   const pos = new THREE.Vector3(), quat = new THREE.Quaternion(), fromPos = new THREE.Vector3(), fromQuat = new THREE.Quaternion(), look = new THREE.Vector3(), m = new THREE.Matrix4(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), local = new THREE.Quaternion(), eul = new THREE.Euler(0, 0, 0, 'YXZ');
-  const rig = { mode: 'menu', shot: 1, blend: 1, blendTime: 1, heading: 0, lag: 0, y: null, vy: 0, climb: 0, floor: 0, headPitch: 0, headRoll: 0, gaze: null, gazeRate: 0, pathRate: 0, glance: 0, rush: 0, straight: false, time: 0, shotTime: 0, shake: 0, side: 0, tilt: 0, lookBack: false, viewer: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, fov: 16, held: 0, found: false, since: 0, lost: 0, point: 0, kind: null }, orbit: { yaw: 0.6, pitch: 0.12, dist: 6, fov: 40, x: 0, y: 0 }, motionScale: 1, look: { yaw: 0, pitch: 0 }, pitchLag: 0 };
+  const rig = { mode: 'menu', shot: 1, blend: 1, blendTime: 1, heading: 0, lag: 0, y: null, vy: 0, climb: 0, floor: 0, headPitch: 0, headRoll: 0, gaze: null, gazeRate: 0, pathRate: 0, glance: 0, rush: 0, straight: false, time: 0, shotTime: 0, shake: 0, side: 0, tilt: 0, within: false, lookBack: false, viewer: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, fov: 16, held: 0, found: false, since: 0, lost: 0, point: 0, kind: null }, orbit: { yaw: 0.6, pitch: 0.12, dist: 6, fov: 40, x: 0, y: 0 }, motionScale: 1, look: { yaw: 0, pitch: 0 }, pitchLag: 0 };
   const from = { angle: 0, radius: 1, height: 0, turn: new THREE.Quaternion(), rel: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 50 }, face = new THREE.Quaternion(), heart = new THREE.Vector3(), turn = new THREE.Quaternion(); let primed = false, carYaw = 0, queued = null;
   const inside = mode => mode === 'cockpit' || mode === 'bonnet', driving = mode => DRIVE_CAMS.includes(mode), shortest = a => Math.atan2(Math.sin(a), Math.cos(a));
   /** The rotation that looks straight at the car from p. */
@@ -92,6 +92,8 @@ export function createCameraRig(camera, groundAt) {
       }
       fov = lerp(from.fov, fov, k);
     }
+    // Under the roof or not: on its way in or out the camera decides what the car shows, not the key that was pressed.
+    if (rig.blend >= 1) rig.within = rig.mode === 'cockpit'; else if (spec.eye) { const dx = pos.x - view.x, dz = pos.z - view.z, s = Math.sin(p.yaw), c = Math.cos(p.yaw), x = dx * c - dz * s - spec.eye[0], z = dx * s + dz * c - spec.eye[2], y = pos.y - view.y - spec.eye[1]; rig.within = spec.bike ? Math.hypot(x, y, z) < 0.55 : Math.abs(x) < 0.8 && z > -1.5 && z < 0.7 && y < (spec.headroom ?? 0.24); } else rig.within = false;
     camera.position.copy(pos); camera.quaternion.copy(quat); if (jolt > 1e-5 && rig.mode !== 'photo') { v.set(sx, sy, 0).applyQuaternion(quat); camera.position.add(v); }
     // uClear: through the glass, grass at your feet would fill the view, so it lies down.
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; } camera.near = rig.mode === 'cockpit' ? 0.12 : 0.25; U.uClear.value = rig.mode === 'viewer' ? 34 : 0; camera.updateProjectionMatrix(); camera.updateMatrixWorld();

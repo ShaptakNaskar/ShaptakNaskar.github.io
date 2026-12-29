@@ -7,6 +7,7 @@ import { patch } from './shared.js';
 import { APPLY_LIGHTS, HEADLIGHTS, V_WORLD, V_WORLD_POST } from './ground.js';
 import { MUD, PAINTS, makeContact, makePaint } from './carModel.js';
 import { clamp, damp, lerp, smoothstep } from '../sim/noise.js';
+import { createCabin } from './cabin.js';
 
 const BASE = `${import.meta.env?.BASE_URL ?? '/'}zendrive/`, MASK = 'gl_FragColor.a=0.;', V = { vPars: V_WORLD, vPost: V_WORLD_POST, fPars: HEADLIGHTS };
 const vec = a => new THREE.Vector3(...a), GRIP = [0.285, 1.045, 0.255], PEG = [0.205, 0.365, -0.03], SEAT = [0, 0.80, -0.27]; // hands, feet and hips, in the bike's own space
@@ -27,6 +28,8 @@ export async function loadBikeModel(id, spec) {
   // The lamp lens sits on the fork and the tail light on the frame, so split that mesh by which way it points.
   { const g = geo.lamps, front = [], rear = []; for (let i = 0; i < g.index.count; i += 3) { const t = [0, 1, 2].map(k => g.index.getX(i + k)); (g.attributes.color.getX(t[0]) > 0.5 ? front : rear).push(...t); } const f = g.clone(), r = g.clone(); f.setIndex(front); r.setIndex(rear); f.translate(...info.pivot.map(x => -x)); trash.push(f, r); add(turn, f, M.lamps, 'body-lamp'); add(body, r, M.tail, 'body-tail'); }
   const wheels = info.hubs.map((h, i) => { const hub = new THREE.Group(), spin = new THREE.Group(); hub.position.set(...h); if (i === 0) hub.position.sub(vec(info.pivot)); (i === 0 ? turn : body).add(hub); hub.add(spin); add(spin, geo[`wheel_${i}`], M.trim, `body-wheel${i}`); return { hub, spin }; });
+
+  const cabin = createCabin(id, { body: turn });
 
   // --- Rider ------------------------------------------------------------------------------------------------
   const J = Object.fromEntries(Object.entries(info.joints).map(([k, v]) => [k, vec(v)])), left = v => v.clone(), right = v => new THREE.Vector3(-v.x, v.y, v.z), bones = info.bones.map(n => { const b = new THREE.Bone(); b.name = n; b.matrixAutoUpdate = false; return b; }), B = Object.fromEntries(bones.map(b => [b.name, b])), X = new THREE.Vector3(), Y = new THREE.Vector3(), Zv = new THREE.Vector3();
@@ -65,7 +68,7 @@ export async function loadBikeModel(id, spec) {
   function update(car, dt, view) {
     const p = car.pose, m = car.motion, lean = p.lean ?? 0; M.paint.color.lerp(soiled.copy(target).lerp(MUD, (car.grime ?? 0) * 0.62), 1 - Math.exp(-dt * 7)); M.helmet.color.copy(M.paint.color); root.position.set(view.x, view.y, view.z); root.quaternion.setFromEuler(eul.set(p.groundPitch, p.yaw, 0, 'YXZ')); body.rotation.set(p.pitch * 1.5 + (p.joltPitch ?? 0) * 0.8, 0, lean); body.position.y = p.heave * 0.6 + (p.jolt ?? 0) * 0.7 + Math.abs(Math.sin(lean)) * 0.02;
     state.bars = clamp(m.wheelAngle, -0.5, 0.5) * (1 - smoothstep(4, 22, m.speed) * 0.55); turn.quaternion.setFromAxisAngle(axis, state.bars); wheels[0].spin.rotation.x = car.wheels[0].spin; wheels[1].spin.rotation.x = car.wheels[2].spin; lid.visible = rider.visible = !view.cockpit; arms.visible = !!view.cockpit; pose(lean, dt, car);
-    lamp.head = damp(lamp.head, view.lights, 9, dt); lamp.tail = damp(lamp.tail, car.braking ? 1 : 0, car.braking ? 40 : 14, dt); glow.value.set(0.25 + lamp.head * view.glow * 5, lamp.head * view.glow * 0.6 + lamp.tail * (2.2 + view.glow * 3.5), 0); contact.material.opacity = view.contact * 0.8;
+    lamp.head = damp(lamp.head, view.lights, 9, dt); lamp.tail = damp(lamp.tail, car.braking ? 1 : 0, car.braking ? 40 : 14, dt); glow.value.set(0.25 + lamp.head * view.glow * 5, lamp.head * view.glow * 0.6 + lamp.tail * (2.2 + view.glow * 3.5), 0); contact.material.opacity = view.contact * 0.8; cabin.update(dt, !!view.cockpit, view.see, view.dark ?? 0);
   }
-  return { root, body, lamp, setPaint, update, dispose() { trash.forEach(g => g.dispose()); skeleton.dispose(); Object.values(M).forEach(x => x.dispose()); [colour, rough].forEach(t => t.dispose()); contact.geometry.dispose(); contact.material.map.dispose(); contact.material.dispose(); } };
+  return { root, body, lamp, cabin, setPaint, update, dispose() { cabin.dispose(); trash.forEach(g => g.dispose()); skeleton.dispose(); Object.values(M).forEach(x => x.dispose()); [colour, rough].forEach(t => t.dispose()); contact.geometry.dispose(); contact.material.map.dispose(); contact.material.dispose(); } };
 }
