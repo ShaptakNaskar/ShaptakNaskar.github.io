@@ -279,6 +279,18 @@ test('overlooks frame the sea with land, and every sight has a clear line from i
   assert.ok(framed / coast > 0.8, `framed ${framed}/${coast}`); assert.equal(clear, all, `clear ${clear}/${all}`);
 });
 
+test('a stop planned a little every frame is the same stop, and is ready before anyone needs it', async () => {
+  const { createOverlooks } = await import('./ZenDrive/sim/overlooks.js'), plain = o => JSON.stringify(o);
+  for (const seed of [21, 156]) {
+    const a = world(seed), b = world(seed), now = createOverlooks({ ...a, seed }), early = createOverlooks({ ...b, seed });
+    for (const [n, steps] of [[7, 5], [8, 60], [9, 130]]) { for (let i = 0; i < steps; i++) early.prepare(n); assert.equal(plain(early.get(n)), plain(now.get(n)), `stop ${n} on ${seed}, needed half way`); }
+    for (let n = 3; n < 6; n++) {
+      let frames = 0, before; do { before = early.ready(n); if (!before) { early.prepare(n); b.terrain.height(frames * 3 % 90, n * 4200 + frames); frames++; } } while (!before && frames < 9000);
+      assert.ok(early.ready(n)); assert.ok(frames * 64 / 60 < 2000, `stop ${n} on ${seed}: ${frames} frames, too late at 230 km/h`); assert.equal(plain(early.get(n)), plain(now.get(n)), `stop ${n} on ${seed}`); assert.equal(b.terrain.viewpoint(n).s, a.terrain.viewpoint(n).s);
+    }
+  }
+});
+
 test('scouting for overlooks never disturbs the ground being measured', () => {
   const a = world(21), b = world(21); for (let n = 0; n < 9; n++) b.terrain.viewpoint(n); // a scouts mid-measurement, b did it beforehand
   for (let s = 1500; s < 30000; s += 311) { const f = a.road.at(s, {}); for (const d of [-60, -9, 9, 30, 140]) { const x = f.x - Math.cos(f.heading) * d, z = f.z + Math.sin(f.heading) * d; assert.equal(a.terrain.height(x, z), b.terrain.height(x, z), `at ${s}, ${d}`); } }

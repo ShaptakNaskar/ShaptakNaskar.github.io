@@ -22,22 +22,21 @@ export function createTerrain(road, seed = 1) {
   const viewpoints = new Map(), lights = new Map(); let scouting = false;
 
   /** What a person standing at the rail would see: open sea, headlands, and how near the drop is. */
-  function outlook(s, lateral = 17) {
+  function* outlook(s, lateral = 17) {
     const f = road.at(s, {}), x = f.x - Math.cos(f.heading) * lateral, z = f.z + Math.sin(f.heading) * lateral, eye = f.y + 1.6; let sea = 0, land = 0, blocked = 0, breaks = 0, last = null, drop = 90; const layers = new Set(), n = 21;
-    for (let i = 0; i < n; i++) { const a = f.heading - Math.PI / 2 + (i / (n - 1) - 0.5) * 3.4, dx = Math.sin(a), dz = Math.cos(a); let top = -1, at = 0; for (let d = 14; d < 2300; d *= 1.2) { const y = height(x + dx * d, z + dz * d), e = (Math.max(y, 0) - eye) / d; if (i === 10 && y < 2) drop = Math.min(drop, d); if (y > 1 && e > top) { top = e; at = d; } } const shut = top > 0.003; if (!shut) sea++; else if (at > 110) { land++; layers.add(Math.round(Math.log(at) * 2)); } else blocked++; if (last !== null && shut !== last) breaks++; last = shut; }
+    for (let i = 0; i < n; i++) { const a = f.heading - Math.PI / 2 + (i / (n - 1) - 0.5) * 3.4, dx = Math.sin(a), dz = Math.cos(a); let top = -1, at = 0; for (let d = 14; d < 2300; d *= 1.2) { const y = height(x + dx * d, z + dz * d), e = (Math.max(y, 0) - eye) / d; if (i === 10 && y < 2) drop = Math.min(drop, d); if (y > 1 && e > top) { top = e; at = d; } } const shut = top > 0.003; if (!shut) sea++; else if (at > 110) { land++; layers.add(Math.round(Math.log(at) * 2)); } else blocked++; if (last !== null && shut !== last) breaks++; last = shut; yield; }
     return { sea: sea / n, land: land / n, blocked: blocked / n, breaks, layers: layers.size, drop, height: eye, bend: Math.abs(f.curvature) };
   }
   /** Best mix nearby: plenty of sea, but framed by headlands, with the edge close and the road straight. */
   const probed2 = {};
-  function scout(near) {
-    // This can be triggered from inside height(), so its scratch values must survive.
-    const shared = [zFrame, nearFrame, pull, stackFrame], kept = shared.map(o => ({ ...o })); let best = near, top = -1e9; scouting = true;
+  function* scout(near) {
+    let best = near, top = -1e9;
     // Never in the woods, on a bridge or at the carnival's turn-off; if that leaves nothing close by, look further.
     // Never on a bridge or at the carnival's turn-off, and always in the country the stop was planned for.
-    const home = stopCountry(near), no = s => { const P = pier.near(s); return !regions.free(s) || regions.name(s) !== home.name || (home.name === 'fields' && regions.at(s, probed).fields < 0.97) || (regions.at(s, probed).fields > 0 && !!fields.village(s, 230)) || (!!P && Math.abs(P.s - s) < 330) || sites.near(s).some(p => p.side < 0 && Math.abs(p.s - s) < (p.sea ? 150 : p.half + 74)); }; let spots = []; for (const far of [560, 980, 1540]) { for (let s = home.s - far; s <= home.s + far; s += 140) if (Math.abs(s - near) <= 1540 && !no(s)) spots.push(s); if (spots.length) break; } if (!spots.length) best = home.s;
+    const home = stopCountry(near), no = s => { const P = pier.near(s); return !regions.free(s) || regions.name(s) !== home.name || (home.name === 'fields' && regions.at(s, probed).fields < 0.97) || (regions.at(s, probed).fields > 0 && !!fields.village(s, 230)) || (!!P && Math.abs(P.s - s) < 330) || sites.near(s).some(p => p.side < 0 && Math.abs(p.s - s) < (p.sea ? 150 : p.half + 74)); }; let spots = []; for (const far of [560, 980, 1540]) { for (let s = home.s - far; s <= home.s + far; s += 140) { if (Math.abs(s - near) <= 1540 && !no(s)) spots.push(s); yield; } if (spots.length) break; } if (!spots.length) best = home.s;
     const sea = !['fields', 'forest'].includes(home.name); // where no sea is to be had, a straight and level bit of road will do
-    for (const s of spots) { if (!sea) { const f = road.at(s, {}), score = -Math.abs(f.curvature) * 160 - Math.abs(f.grade) * 45 - Math.abs(s - near) / 4000; if (score > top) { top = score; best = s; } continue; } const o = outlook(s), score = o.layers * 0.55 + Math.min(o.breaks, 5) * 0.35 - Math.abs(o.sea - 0.62) * 3.2 - o.blocked * 5 - o.drop * 0.012 + Math.min(o.height, 45) * 0.018 - o.bend * 160 - Math.abs(road.at(s, probed2).grade) * 22; if (score > top) { top = score; best = s; } }
-    scouting = false; shared.forEach((o, i) => Object.assign(o, kept[i])); return best;
+    for (const s of spots) { if (!sea) { const f = road.at(s, {}), score = -Math.abs(f.curvature) * 160 - Math.abs(f.grade) * 45 - Math.abs(s - near) / 4000; if (score > top) { top = score; best = s; } continue; } const o = yield* outlook(s), score = o.layers * 0.55 + Math.min(o.breaks, 5) * 0.35 - Math.abs(o.sea - 0.62) * 3.2 - o.blocked * 5 - o.drop * 0.012 + Math.min(o.height, 45) * 0.018 - o.bend * 160 - Math.abs(road.at(s, probed2).grade) * 22; if (score > top) { top = score; best = s; } }
+    return best;
   }
 
   /** The country a stop near s is planned for, and the nearest free spot in it. Cheap: no looking around. */
@@ -46,8 +45,16 @@ export function createTerrain(road, seed = 1) {
   /** Scenic pull-offs on the sea side, roughly every 4 km (index 0 is the start). */
   function viewpoint(n) {
     let v = viewpoints.get(n);
-    if (!v) { v = { s: START_S }; viewpoints.set(n, v); if (n > 0) v.s = scout(planned(n)); }
+    if (!v) { v = { s: START_S }; viewpoints.set(n, v); if (n > 0) { v.s = quietly(() => { const steps = early?.n === n ? early.steps : scout(planned(n)); let r; do r = steps.next(); while (!r.done); return r.value; }); } }
     return v;
+  }
+  /** Scouting can be triggered from inside height(), so its scratch values must survive; and no stop may ask for another. */
+  function quietly(work) { const shared = [zFrame, nearFrame, pull, stackFrame], kept = shared.map(o => ({ ...o })); scouting = true; try { return work(); } finally { scouting = false; shared.forEach((o, i) => Object.assign(o, kept[i])); } }
+  /** One small step towards viewpoint(n), for a frame with time to spare. True once it is known; the answer is the same either way. */
+  let early = null;
+  function prepare(n) {
+    if (n <= 0 || viewpoints.has(n)) return true; if (early?.n !== n) early = { n, steps: scout(planned(n)) };
+    viewpoints.set(n, { s: START_S }); let r; try { r = quietly(() => early.steps.next()); } finally { viewpoints.delete(n); } if (!r.done) return false; viewpoints.set(n, { s: r.value }); early = null; return true;
   }
   function pulloff(s) {
     if (scouting) return 0;
@@ -280,7 +287,7 @@ export function createTerrain(road, seed = 1) {
     return r;
   }
 
-  const made = { fields, bay, stopCountry: n => (n === 0 ? 'cliffs' : stopCountry(planned(n)).name), railway, pier, sites, spur, portals, top, wallAt, span, onBridge, outlook, hasRail, lighthouse, height, pad, bare, drawn, surface, pulloff, viewpoint, shoreline, dropOnSeaSide, noise, fbm };
+  const made = { fields, bay, stopCountry: n => (n === 0 ? 'cliffs' : stopCountry(planned(n)).name), railway, pier, sites, spur, portals, top, wallAt, span, onBridge, outlook: (...a) => { const look = outlook(...a); let r; do r = look.next(); while (!r.done); return r.value; }, hasRail, lighthouse, height, pad, bare, drawn, surface, pulloff, viewpoint, prepare, shoreline, dropOnSeaSide, noise, fbm };
   made.boards = createBoards({ road, terrain: made, seed }); return made;
 }
 
