@@ -198,6 +198,16 @@ Josefin Sans, Oswald, Saira, B612.
 Songs: Kevin MacLeod (incompetech.com), CC BY 4.0, http://creativecommons.org/licenses/by/4.0/ : "Chill Wave",
 "Newer Wave", "I Feel You", "Cold Funk", "Dream Culture", "Space 1990-B", "Night in Venice", "Ethernight Club".
 Levelled and compressed.
+Engines (all first-party CC0 or CC BY 3.0/4.0, cut into cycle-aligned loops and levelled):
+- Tiara GT: "2002-Honda-F20C.ogg" by Tyler Riddle (Wikimedia Commons, CC BY 3.0).
+- Saba V12: cheesepuff (freesound.org/s/112075/), Heigh-hoo (freesound.org/s/106559/), victormalloy (freesound.org/s/113212/) — CC0 1.0.
+- Halcyon: jerry.berumen (freesound.org/s/772802/), ikbenraar (freesound.org/s/415276/) — CC BY 4.0.
+- Phoenix 455: pastori666 (freesound.org/s/384057/, CC BY 4.0), VacekH (freesound.org/s/205509/, CC0 1.0), FFKoenigsegg20012017 (freesound.org/s/339703/, CC0 1.0).
+- MV6 Rallye: SkyernAklea (freesound.org/s/623436/) — CC BY 4.0.
+- Bokaroo: deleted_user_1995570 (freesound.org/s/234902/), jodybruchon (freesound.org/s/519577/) — CC0 1.0.
+- Lasley: lovretta (freesound.org/s/141240/) — CC0 1.0.
+- Scrambler 19: valeriocn (freesound.org/s/869327/), demodave (freesound.org/s/502690/), martian (freesound.org/s/148868/) — CC0 1.0.
+- Town Bus: "WWS CityBusMANSG220engine.ogg" by Work With Sounds / Technical Museum of Slovenia (Wikimedia Commons, CC BY 4.0).
 
 ## Taking up a drive again
 

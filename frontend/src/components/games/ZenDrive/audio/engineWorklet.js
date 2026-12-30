@@ -5,13 +5,13 @@
 // A car may also have a recording of a real engine: a few steady loops at known revs. A loop that simply repeats is heard
 // as a thump once a second, so the player keeps jumping to another part of it, at random, between places worked out
 // beforehand that sound alike and are at the same point of the engine's cycle. Outside the recorded revs the
-// synthesised engine takes over: fully at idle, partly near the limiter.
+// synthesised engine takes over: at idle if no idle was recorded, partly near the limiter. `idle` lets more of a good idle through.
 export const ENGINE_WORKLET = /* js */`
 const REC=2.45;
 class ZenEngine extends AudioWorkletProcessor{
  static get parameterDescriptors(){return[{name:'rpm',defaultValue:800,automationRate:'k-rate'},{name:'load',defaultValue:0,automationRate:'k-rate'},{name:'cabin',defaultValue:0,automationRate:'k-rate'},{name:'cyl',defaultValue:6,automationRate:'k-rate'},{name:'size',defaultValue:1,automationRate:'k-rate'},{name:'rough',defaultValue:.35,automationRate:'k-rate'},{name:'whine',defaultValue:1,automationRate:'k-rate'}]}
  constructor(){super();this.p=0;this.r=800;this.l=0;this.amp=[1,.86,1.08,.92,1.05,.89,1.03,.9,1.06,.94,.98,.88];this.env=new Float32Array(12);this.ph=new Float32Array(12);this.last=new Int32Array(12);this.bank8=[0,0,1,0,1,1,0,1];
-  this.d=[0,1].map(()=>({b:new Float32Array(4096),i:0,lp:0}));this.hp=0;this.hx=0;this.lp1=0;this.lp2=0;this.nl=0;this.pop=0;this.popLp=0;this.prev=0;this.il=0;this.tl=0;this.tl2=0;this.w=0;this.rec=null;this.on=0;this.rl=0;this.mix=0;this.port.onmessage=e=>{const m=e.data;this.rec=m&&{x:m.samples,k:m.scale,lv:m.levels.map(v=>({rpm:v.rpm,a:v.at,n:v.len,f:v.fade,j:v.joints,b:v.beat,o:v.first,p:Math.random()*v.len,q:0,c:1,w:0,t:0,wait:0}))};if(!m)this.on=0;};}
+  this.d=[0,1].map(()=>({b:new Float32Array(4096),i:0,lp:0}));this.hp=0;this.hx=0;this.lp1=0;this.lp2=0;this.nl=0;this.pop=0;this.popLp=0;this.prev=0;this.il=0;this.tl=0;this.tl2=0;this.w=0;this.rec=null;this.on=0;this.rl=0;this.mix=0;this.port.onmessage=e=>{const m=e.data;this.rec=m&&{x:m.samples,k:m.scale,idle:m.idle||0,g:m.gain||1,lv:m.levels.map(v=>({rpm:v.rpm,a:v.at,n:v.len,f:v.fade,j:v.joints,b:v.beat,o:v.first,p:Math.random()*v.len,q:0,c:1,w:0,t:0,wait:0}))};if(!m)this.on=0;};}
  // One sample of a loop. p is where it plays; while t<1 the old place q fades out under it.
  read(v,at){const r=this.rec;at-=Math.floor(at/v.n)*v.n;const u=(v.a+at)*r.k,i=u|0,f=u-i,x=r.x;return x[i]*(1-f)+(x[i+1]||0)*f;}
  play(v,step){let y;if(v.t<1){const g=v.t,h=1-g;y=(this.read(v,v.p)*g+this.read(v,v.q)*h)/Math.sqrt(g*g+h*h+2*g*h*v.c);v.t+=step/v.f;v.q+=step;}else y=this.read(v,v.p);
@@ -29,7 +29,7 @@ class ZenEngine extends AudioWorkletProcessor{
   }else this.mix=0;const dm=(this.mix-m0)/N,real=m0>0||this.mix>0,synth=m0<.999||this.mix<.999;
   for(let n=0;n<N;n++){this.r+=(tr-this.r)*.0009;this.l+=(tl-this.l)*.0012;const rpm=this.r,load=this.l;this.w+=(Math.random()-.5)*.002;this.w*=.9995;
    this.p+=rpm/120/sr*(1+this.w*(rpm<1300?1.6:.35));if(this.p>=1)this.p-=1;
-   let zz=0;const mx=m0+dm*n;if(real&&act){let s=0;for(let i=0;i<act.length;i++){const v=act[i];v.w+=v.d;s+=v.w*this.play(v,rpm/v.rpm*44100/sr);}const c=Math.min(.9,(.10+.75*load)*(1-cab*.55)*44100/sr);this.rl+=(s-this.rl)*c;zz=this.rl*REC*(.10+.55*load+.35*load*load)*(.55+.45*Math.min(1,rpm/6500));}
+   let zz=0;const mx=m0+dm*n;if(real&&act){let s=0;for(let i=0;i<act.length;i++){const v=act[i];v.w+=v.d;s+=v.w*this.play(v,rpm/v.rpm*44100/sr);}const lazy=rec.idle*(1-load)*(1-load),c=Math.min(.9,(.10+lazy+.75*load)*(1-cab*.55)*44100/sr);this.rl+=(s-this.rl)*c;zz=this.rl*REC*rec.g*(.10+lazy+.55*load+.35*load*load)*(.55+.45*Math.min(1,rpm/6500));}
    if(!synth){L[n]=zz;R[n]=zz*.94;continue;}
    let a=0,b=0;const white=Math.random()*2-1;
    for(let c=0;c<cyl;c++){const odd=cyl===8?this.bank8[c]:c%2;let q=this.p+c/cyl+(odd?.006*rg:0);q-=Math.floor(q);if(q<this.last[c]/1e6){this.env[c]=this.amp[c]*(.72+.28*Math.random());this.ph[c]=0;}this.last[c]=q*1e6;

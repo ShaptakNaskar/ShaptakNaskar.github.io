@@ -408,7 +408,7 @@ test('weak graphics chips start on Lite, and nobody else does', async () => {
 
 test('a recorded engine plays cleanly at every speed, never repeats, and is on disk and credited', async () => {
   const { ENGINE_WORKLET } = await import('./ZenDrive/audio/engineWorklet.js'), { VEHICLES } = await import('./ZenDrive/sim/vehicles.js'), { readFileSync, statSync } = await import('node:fs'), { fileURLToPath } = await import('node:url'), at = f => fileURLToPath(new URL(f, import.meta.url));
-  const names = Object.values(VEHICLES).map(v => v.engine.recording).filter(Boolean); assert.ok(names.length); assert.match(readFileSync(at('./ZenDrive/ui/SettingsDialog.jsx'), 'utf8'), /Honda F20C recorded by Tyler Riddle, CC BY 3\.0/);
+  const names = Object.values(VEHICLES).map(v => v.engine.recording).filter(Boolean); assert.ok(names.length); assert.match(readFileSync(at('./ZenDrive/ui/SettingsDialog.jsx'), 'utf8'), /Honda F20C recorded by Tyler Riddle, CC BY 3\.0/); for (const [id, by] of Object.entries({ saba: 'cheesepuff', halcyon: 'jerry.berumen', phoenix: 'pastori666', rally: 'SkyernAklea', bokaroo: 'jodybruchon', lasley: 'lovretta', scrambler: 'valeriocn', bus: 'MAN SG 220' })) { assert.ok(names.includes(id), `${id} has a recording`); assert.ok(readFileSync(at('./ZenDrive/ui/SettingsDialog.jsx'), 'utf8').includes(by), `${id}: ${by} is credited`); }
   let Engine; new Function('sampleRate', 'AudioWorkletProcessor', 'registerProcessor', ENGINE_WORKLET)(48000, class { port = {}; }, (n, c) => { Engine = c; });
   for (const name of names) {
     const meta = JSON.parse(readFileSync(at(`../../../public/zendrive/engines/${name}.json`), 'utf8')); assert.ok(statSync(at(`../../../public/zendrive/engines/${name}.flac`)).size < 600e3);

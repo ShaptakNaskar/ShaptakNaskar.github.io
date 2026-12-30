@@ -29,13 +29,15 @@ export function createAudio(settings, onSong = () => {}) {
 
   // Real recordings, for the cars that have one. Fetched the first time that car makes a sound; until it is here, or if
   // it cannot be had, the synthesised engine plays alone.
+  // While developing, `?engine=off` plays the synthesised engine alone.
+  const asked = import.meta.env?.DEV ? new URLSearchParams(location.search).get('engine') : null, version = name => (!name || asked === 'off' ? null : name);
   const recordings = new Map(); let lastEngine = null, hush = 0; // hush: the engine steps back for a moment when the car lands
   function record(name) {
     lastEngine = name ?? null; if (!nodes?.engine) return; if (!name) { nodes.engine.port.postMessage(null); return; }
     if (!recordings.has(name)) recordings.set(name, (async () => {
       const get = async type => { const r = await fetch(`${BASE}engines/${name}.${type}`); if (!r.ok) throw new Error(`No recording for ${name}`); return r; };
       const [meta, sound] = await Promise.all([get('json').then(r => r.json()), get('flac').then(r => r.arrayBuffer()).then(b => ctx.decodeAudioData(b))]);
-      return { samples: sound.getChannelData(0).slice(), scale: sound.length / meta.length, levels: meta.levels };
+      return { samples: sound.getChannelData(0).slice(), scale: sound.length / meta.length, levels: meta.levels, idle: meta.idle, gain: meta.gain };
     })());
     recordings.get(name).then(r => { if (!disposed && lastEngine === name) nodes.engine.port.postMessage(r); }, () => { recordings.delete(name); if (lastEngine === name) nodes.engine.port.postMessage(null); });
   }
@@ -131,7 +133,7 @@ export function createAudio(settings, onSong = () => {}) {
   const LOUDLY = [1, 1];
   function update(dt, game, rig, U) {
     if (!ready || ctx.state !== 'running') return; const t = ctx.currentTime, m = game.car.motion, set = (p, v, k = 0.06) => p.setTargetAtTime(v, t, k), v = m.speed, fast = clamp(v / 66, 0, 1), inside = rig.mode === 'cockpit' ? 1 : 0, active = game.state === 'drive', still = game.state === 'pause' || game.state === 'photo', night = U.uNight.value;
-    if (nodes.engine) { const p = nodes.engine.parameters; const e = game.car.spec.engine; if ((e.recording ?? null) !== lastEngine) record(e.recording); set(p.get('rpm'), clamp(m.rpm, 700, TACH.redlineRPM * 1.1) * e.rev, 0.02); set(p.get('cyl'), e.cyl, 0.001); set(p.get('size'), e.size, 0.001); set(p.get('rough'), e.rough); set(p.get('whine'), e.whine); set(p.get('load'), active ? m.clutch ? 0.12 : heardLoad(m.throttle, m.rpm / TACH.redlineRPM) : 0, 0.03); set(p.get('cabin'), inside, 0.2); set(nodes.engineGain.gain, active ? (0.40 + 0.18 * m.throttle) * (1 - hush) : still ? 0 : 0.0, hush ? 0.015 : active ? 0.08 : 0.5); }
+    if (nodes.engine) { const p = nodes.engine.parameters; const e = game.car.spec.engine, take = version(e.recording); if (take !== lastEngine) record(take); set(p.get('rpm'), clamp(m.rpm, 700, TACH.redlineRPM * 1.1) * e.rev, 0.02); set(p.get('cyl'), e.cyl, 0.001); set(p.get('size'), e.size, 0.001); set(p.get('rough'), e.rough); set(p.get('whine'), e.whine); set(p.get('load'), active ? m.clutch ? 0.12 : heardLoad(m.throttle, m.rpm / TACH.redlineRPM) : 0, 0.03); set(p.get('cabin'), inside, 0.2); set(nodes.engineGain.gain, active ? (0.40 + 0.18 * m.throttle) * (1 - hush) : still ? 0 : 0.0, hush ? 0.015 : active ? 0.08 : 0.5); }
     if (active && m.gear !== lastGear) { lastGear = m.gear; if (v > 2) thump(0.06 * settings.effects, 95, 0.07, 0.8); }
     hush = Math.max(0, hush - dt * 1.8); const touch = m.grounded ? 1 : 0, under = game.car.surface, dusty = under.soil?.dust ?? 1; // stones rattle, grass only swishes
     const quiet = still ? 0 : 1, parked = game.parkedAt ?? game.viewing, spot = parked === null || parked === undefined ? null : game.overlooks.plan(parked), hushed = (game.state === 'stop' && HUSH[game.play?.kind]) || LOUDLY; if (spot) fetchTapes(spot); { const kind = game.state === 'stop' ? game.play?.kind : null, bed = { campfire: 'fire', hydrophone: 'under' }[kind]; if (bed && !hearth) hearth = tape(bed, t, { level: 0.55, loop: true }) || null; else if (!bed && hearth) { const h = hearth; hearth = null; h.g.gain.cancelScheduledValues(t); h.g.gain.setTargetAtTime(0, t, 0.3); h.o.stop(t + 2); } if (hearth && kind === 'hydrophone') set(hearth.g.gain, 0.9 * Math.min(1, (game.play.gauge ?? 0) * 3), 0.25); } /* under water: heard as far as the microphone is down */ fairground(t, game, active ? 1 : 0); smooth.skid = damp(smooth.skid, smoothstep(0.92, 1.7, m.skid) * smoothstep(3, 9, v) * (game.car.surface.offroad ? 0.15 : 1), 14, dt); smooth.off = damp(smooth.off, under.gravel ? 1 : under.dirt ?? (under.offroad ? 1 : 0), 9, dt); smooth.scrape = damp(smooth.scrape, game.car.scrape, 16, dt);
