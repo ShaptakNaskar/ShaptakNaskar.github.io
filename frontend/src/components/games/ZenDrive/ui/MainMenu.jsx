@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { PAINTS } from '../gfx/carModel.js';
 import { VEHICLES } from '../sim/vehicles.js';
+import { FullScreen } from './FullScreen.jsx';
 import { Garage } from './Garage.jsx';
 import { SKY_NAMES } from '../sim/weather.js';
 import { TimeArc } from './TimeArc.jsx';
@@ -27,6 +28,7 @@ export function MainMenu({ game, settings, odometer, onDrive, onChange, onSettin
         <button type="button" onClick={onSettings}>Settings</button>
         <button type="button" onClick={onLeave}>Leave</button>
       </nav>
+      <FullScreen />
       <TimeArc game={game} hour={game.hour} onChange={hour => onChange({ hour })} />
       {odometer > 100 && <p className="zd-odo">{(odometer / 1000).toFixed(1)} km driven so far</p>}
     </section>

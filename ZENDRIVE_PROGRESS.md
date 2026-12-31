@@ -557,3 +557,10 @@ Temporary: `?box=b` drives the old gearbox for the blind test. Delete `sim/boxTe
 - Fixed on the way: choosing another car and going back within 2.6 s made the car invisible.
 - Left if the GT 710 still misses: leaves of near trees (94 of 311), far trees (61), land in the cliffs; joining road slices in smaller steps.
 - Tools: `each.mjs` (graphics time of each thing), `gt.mjs` (page and graphics process), `stut.mjs` (heavy frames), `late.mjs` (shaders made too late), `ab.pics.mjs`, `nine.mjs`, `lamps.mjs`, `levels.mjs` (pictures), `play.mjs` (every car and camera).
+
+## The handheld's four faults, 2026-12-31: fixed, committed
+- Menus (`ui/menuNav.js`): arrows, WASD, Enter, Space and gamepads all move to the nearest thing that way. Steam on the desktop types keys for a gamepad (stick and D-pad arrows, A Enter, B Space), so one press can arrive twice; the second is dropped (`createEcho`, `typed` in `input.js`).
+- Full screen button in the main and pause menus (`ui/FullScreen.jsx`). Hidden where the browser has none (iPhone). Browsers refuse it from a gamepad button alone; the button then says to tap it or press F11.
+- Touch controls come from a touch on the road, or from a tap in a menu only on phones and tablets (`finger` in `input.js`).
+- The stick itself: on the ROG Ally Chrome and Thorium open only Steam's virtual pad (28de:11ff), which stays silent under Steam's desktop layout. Not something a page can change. Settings > Controls says whether a controller is seen and what to do.
+- Time of day was below the screen on phones lying down up to 820 px wide (one-column layout). Checked at nine sizes. The pause menu lying down now shows every item.

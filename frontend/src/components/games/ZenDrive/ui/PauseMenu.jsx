@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { FullScreen } from './FullScreen.jsx';
 import { Keys } from './Keys.jsx';
 import { START_S } from '../sim/terrain.js';
 
@@ -20,6 +21,7 @@ export function PauseMenu({ game, settings, device, onResume, onPhoto, onSetting
         <button type="button" onClick={onHome}>Back to the last overlook</button>
         <button type="button" onClick={onLeave}>Leave</button>
       </nav>
+      <FullScreen />
       <ul className="zd-reminders">{['go', 'slow', 'steer', 'drift', 'camera', 'cruise', 'reset'].map(k => <li key={k}><Keys what={k} device={device} /></li>)}</ul>
     </section>
   );

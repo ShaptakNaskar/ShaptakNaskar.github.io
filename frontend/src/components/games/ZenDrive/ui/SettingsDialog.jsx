@@ -1,10 +1,16 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { SKY_NAMES } from '../sim/weather.js';
 
 const Range = ({ label, value, onChange, min = 0, max = 1, step = 0.05, show = v => `${Math.round(v * 100)}%` }) => <label className="zd-row"><span>{label}</span><input type="range" {...{ min, max, step, value }} aria-valuetext={show(value)} onChange={e => onChange(+e.target.value)} onInput={e => onChange(+e.target.value)} /><output>{show(value)}</output></label>;
 const Choice = ({ label, name, value, options, onChange, note }) => <fieldset className="zd-row"><legend>{label}</legend><div>{options.map(([v, t]) => <label key={v}><input type="radio" name={name} checked={value === v} onChange={() => onChange(v)} /><span>{t}</span></label>)}</div>{note && <small>{note}</small>}</fieldset>;
 
-export function SettingsDialog({ ref, settings: s, changing, onChange, onTest }) {
+/** Says whether the browser lets the game see a gamepad: Steam often keeps it to itself. */
+function Pad({ input }) {
+  const [id, setId] = useState(null); useEffect(() => { const t = setInterval(() => setId(input.current?.pad ?? null), 500); return () => clearInterval(t); }, [input]);
+  return <p className="zd-credit" role="status">{id ? <>Controller: {id.replace(/\s*\((STANDARD GAMEPAD )?.*$/i, '')}.</> : 'Controller: none seen yet. Press one of its buttons. If Steam is running it may be holding on to it: start the browser from Steam, or choose the Gamepad template for the Desktop Layout in Steam’s controller settings.'}</p>;
+}
+
+export function SettingsDialog({ ref, input, settings: s, changing, onChange, onTest }) {
   return (
     <dialog ref={ref} className="zd-settings" aria-labelledby="zd-settings-title" closedby="any">
       <header><h1 id="zd-settings-title">Settings</h1><form method="dialog"><button autoFocus>Done</button></form></header>
@@ -27,7 +33,7 @@ export function SettingsDialog({ ref, settings: s, changing, onChange, onTest })
         <section><h2>Sound</h2>
           <Range label="Overall" value={s.master} onChange={v => onChange({ master: v })} /><Range label="Car" value={s.effects} onChange={v => onChange({ effects: v })} /><Range label="Coast" value={s.ambience} onChange={v => onChange({ ambience: v })} /><Range label="Music" value={s.music} onChange={v => onChange({ music: v })} />
           <Choice label="On the road" name="tunes" value={s.tunes} options={[['songs', 'Songs'], ['calm', 'Quiet music']]} onChange={v => onChange({ tunes: v })} /></section>
-        <section className="zd-keys"><h2>Controls</h2><dl>{[['W S A D or arrows', 'Drive'], ['Space', 'Drift: tap it while steering'], ['C', 'Camera'], ['B', 'Look back'], ['K', 'Cruise'], ['L', 'Headlights'], ['P', 'Photo'], ['N', 'Next song'], ['F3', 'Performance'], ['R', 'Back on the road'], ['H', 'Hide the instruments']].map(([k, t]) => <div key={k}><dt>{k}</dt><dd>{t}</dd></div>)}</dl>
+        <section className="zd-keys"><h2>Controls</h2><Pad input={input} /><dl>{[['W S A D or arrows', 'Drive'], ['Space', 'Drift: tap it while steering'], ['C', 'Camera'], ['B', 'Look back'], ['K', 'Cruise'], ['L', 'Headlights'], ['P', 'Photo'], ['N', 'Next song'], ['F3', 'Performance'], ['R', 'Back on the road'], ['H', 'Hide the instruments']].map(([k, t]) => <div key={k}><dt>{k}</dt><dd>{t}</dd></div>)}</dl>
           <p className="zd-credit">Car based on “Car Concept” by Eric Chadwick and Unity Fan, CC BY 4.0, modified. Other cars by Daniel Zhabotinsky, and the bus by own.guest. The scrambler is by kreems and its rider by savounited. All CC BY 4.0, modified. Ground textures from Poly Haven (CC0). Trees grown with ez-tree (MIT). Overlook sights by Connlan_Immure, JinnMx, cddtreborn, masterjack20, compost the second, naticelliers and Berk Gedik, CC BY 4.0, modified. Songs by Kevin MacLeod (incompetech.com), CC BY 4.0, shortened in file size and levelled: Chill Wave, Newer Wave, I Feel You, Cold Funk, Dream Culture, Space 1990-B, Night in Venice, Ethernight Club. Engine recordings, all cut into loops and levelled: Tiara GT from a Honda F20C recorded by Tyler Riddle, CC BY 3.0 (Wikimedia Commons); Halcyon from recordings by jerry.berumen and ikbenraar (Freesound, CC BY 4.0); Phoenix 455 from pastori666 (CC BY 4.0), VacekH and FFKoenigsegg20012017 (CC0, Freesound); MV6 Rallye from SkyernAklea (Freesound, CC BY 4.0); Saba V12 from cheesepuff, Heigh-hoo and victormalloy (Freesound, CC0); Bokaroo from deleted_user_1995570 and jodybruchon (Freesound, CC0); Lasley from lovretta (Freesound, CC0); Scrambler 19 from valeriocn, demodave and martian (Freesound, CC0); Town Bus from a MAN SG 220 by Work With Sounds / Technical Museum of Slovenia (Wikimedia Commons, CC BY 4.0). Sounds at the stops: sheep by earthcalling (public domain), foghorn of East Brother Island by Elwood P. Dowd, fire by Dma62 and herring gull by Sonothèque ADVL (CC0), ship’s siren by Work With Sounds / Museum of Municipal Engineering (CC BY 4.0), humpback whales and harbor seal from the U.S. National Park Service, Glacier Bay, and under water by Thomas Bresson (CC BY 4.0); all cut and levelled. Type: Overpass, Jost, Michroma, Barlow, Chakra Petch, Josefin Sans, Oswald, Saira, B612, Anton, Alfa Slab One and Lobster (OFL).</p></section>
       </div>
     </dialog>

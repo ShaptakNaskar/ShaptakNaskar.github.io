@@ -967,3 +967,24 @@ test('boards beside the road: seldom, read for two seconds at 100 km/h, on both 
   assert.ok(Math.abs(sides) < n * 0.25, `one-sided: ${sides} of ${n}`);
   const old = createRoad({ seed: 21, layout: 'classic' }); assert.equal(createTerrain(old, 21).boards.near(9000).length, 0, 'the performance test keeps its old road');
 });
+
+test('menus: arrows go to the nearest thing that way, and a press that Steam sends twice counts once', async () => {
+  const { towards, createEcho } = await import('./ZenDrive/ui/menuNav.js'), box = (left, top, w = 100, h = 30) => ({ left, top, right: left + w, bottom: top + h });
+  const menu = [box(0, 0), box(0, 40), box(0, 80, 40), box(50, 80, 40), box(100, 80, 40), box(0, 120), box(400, 60, 300, 100)];
+  assert.equal(towards(menu, 0, 0, 1), 1); assert.equal(towards(menu, 1, 0, 1), 2, 'into a row of colours, at its beginning'); assert.equal(towards(menu, 2, 1, 0), 3); assert.equal(towards(menu, 3, 0, 1), 5, 'past the rest of the row'); assert.equal(towards(menu, 5, 0, -1), 2);
+  assert.equal(towards(menu, 1, 1, 0), 6, 'across to the time of day'); assert.notEqual(towards(menu, 6, -1, 0), -1); assert.equal(towards(menu, 0, 0, -1), -1, 'nothing above the first'); assert.equal(towards(menu, -1, 0, 1), -1);
+  const echo = createEcho(150); assert.equal(echo('0,1', 'pad', 0), false); assert.equal(echo('0,1', 'key', 16), true); assert.equal(echo('0,1', 'pad', 100), false, 'the same button again, quickly'); assert.equal(echo('ok', 'key', 110), false, 'something else'); assert.equal(echo('ok', 'pad', 400), false, 'long after');
+});
+
+test('a tap in a menu does not bring the touch controls to a handheld, and Steam\u2019s typed keys do not drive', async () => {
+  const { createInput } = await import('./ZenDrive/input.js'), heard = {}, was = ['addEventListener', 'removeEventListener', 'matchMedia', 'navigator'].map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]); let pads = [], agent = 'X11; Linux', fine = true;
+  const put = (k, value) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true }); put('addEventListener', (k, f) => { heard[k] = f; }); put('removeEventListener', () => {}); put('matchMedia', q => ({ matches: q.includes('coarse') ? true : fine })); put('navigator', { getGamepads: () => pads, get userAgent() { return agent; } });
+  try {
+    const pad = (axes, n = 17) => ({ id: 'pad', index: 0, connected: true, mapping: 'standard', axes, buttons: Array.from({ length: n }, () => ({ pressed: false, value: 0 })) }), key = code => ({ code, preventDefault() {}, target: null });
+    const i = createInput(); i.finger(false); assert.equal(i.device, 'keyboard', 'handheld, menu'); i.finger(true); assert.equal(i.device, 'touch', 'handheld, on the road');
+    heard.keydown(key('ArrowLeft')); i.update(0.1); assert.ok(i.state.steer < -0.5, 'Steam only types: that must steer'); assert.equal(i.device, 'keyboard'); heard.keyup(key('ArrowLeft'));
+    pads = [null, pad([-1], 0), pad([0.8, 0, 0, 0])]; i.update(0.1); assert.equal(i.device, 'gamepad'); assert.ok(i.state.steer > 0.5, 'a keyboard that calls itself a joystick is not listened to'); heard.keydown(key('ArrowUp')); i.update(0.1); assert.equal(i.state.throttle, 0, 'typed by Steam'); assert.equal(i.device, 'gamepad'); i.finger(true); assert.equal(i.device, 'gamepad', 'a stray touch');
+    heard.keydown(key('KeyW')); i.update(0.1); assert.equal(i.state.throttle, 1, 'keys Steam does not type always work');
+    pads = []; agent = 'Linux; Android 14'; const phone = createInput(); phone.finger(false); assert.equal(phone.device, 'touch', 'phone, menu');
+  } finally { for (const [k, d] of was) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; }
+});
