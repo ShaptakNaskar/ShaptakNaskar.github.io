@@ -10,7 +10,7 @@ export function oneShadow(model) {
     if (list.length < 2) continue;
     const g = mergeGeometries(list.map(o => { o.updateMatrix(); const n = new THREE.BufferGeometry(); n.setAttribute('position', o.geometry.attributes.position.clone()); const count = o.geometry.attributes.position.count; n.setIndex(o.geometry.index ? [...o.geometry.index.array] : Array.from({ length: count }, (_, i) => i)); return n.applyMatrix4(o.matrix); }));
     if (!g) continue; g.computeBoundingSphere();
-    const m = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ side: list[0].material.side, colorWrite: false, depthWrite: false }), 1); m.setMatrixAt(0, new THREE.Matrix4()); m.name = 'shadow'; m.castShadow = true; m.userData.count = g.index.count;
+    const m = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ side: list[0].material.side, colorWrite: false, depthWrite: false }), 1); m.setMatrixAt(0, new THREE.Matrix4()); m.name = 'shadow'; m.castShadow = true; m.userData.from = list;
     // In the picture itself it is not drawn: a single copy, of which there are none then, costs no command at all.
     m.onBeforeRender = () => { m.count = 0; }; m.onAfterRender = m.onBeforeShadow = () => { m.count = 1; };
     list[0].parent.add(m); list.forEach(o => { o.castShadow = false; }); made.push(m);

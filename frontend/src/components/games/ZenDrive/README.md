@@ -102,6 +102,18 @@ Detail has four levels (`QUALITY` in `engine.js`). Lite is for old computers wit
 half a million pixels at most, a smaller canvas, a 1.6 km view, no sharp reflections on land
 (`LITE` in `gfx/shared.js` compiles shorter shaders). `suggestQuality` picks the first level from the chip's name.
 
+What Lite does differently, all of it invisible at its size (compare pictures full size after any change; small ones hid smeared bark):
+- `gfx/thin.js`: lighter shapes of cars, traffic and bark. The files in `public/zendrive/lod` only list which of the model's own corners
+  to join, so they must be rebuilt with `zendrive-tools/assets/build-lods.mjs` whenever a model changes; a file that does not fit is ignored.
+  From the seat, in the menu and in photos the full car is shown. `gfx/oneMesh.js` makes the Halcyon one mesh with one material.
+- `gfx/easy.js`: no land under deep water, rough land and sea beyond 430 m, and houses, rails, posts and poles as one material. It repeats
+  what `dress`, `props` and `metal` do, so change them together.
+- `gfx/stack.js`: pictures as layers of one texture, so all trees share a material, and all traffic (on every level).
+- Clouds are kept in one picture and painted afresh a sixteenth a frame (`keepClouds`); far trees are cut to their outline.
+
+No shader may be made while driving. `showUnseen` and `shadowCast` in `gfx/ready.js` draw everything once behind the loading screen, and
+`createKeeper` stops the renderer from throwing shaders away. A `ShaderMaterial` that can come and go must never be disposed of.
+
 For every level: slices of road are built over about ten frames while driving, then joined in fours (`join` in
 `gfx/world.js`), and the parts of a car cast one shadow (`gfx/oneShadow.js`). The picture must not change by it.
 

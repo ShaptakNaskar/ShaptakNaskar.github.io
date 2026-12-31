@@ -3,6 +3,7 @@ import { CABINS, createCabin } from './cabin.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { patch } from './shared.js';
+import { oneMesh } from './oneMesh.js';
 import { HEADLIGHTS, APPLY_LIGHTS, V_WORLD, V_WORLD_POST } from './ground.js';
 import { TACH } from '../sim/car.js';
 import { HEAD } from './cameraRig.js';
@@ -86,7 +87,7 @@ export function createCarModel(assets) {
   M.interior1 = patch(new std({ color: 0x0a0a0b, roughness: 0.7, side: THREE.DoubleSide, ...ao }), 'zd-c1', { ...V, fLight: APPLY_LIGHTS, fEnd: end }); M.interior2 = M.interior1; M.mat = M.interior1;
   M.mech = M.black; M.hardware = patch(new std({ color: 0x8a8c90, roughness: 0.4, metalness: 0.9 }), 'zd-c1b', { ...V, fEnd: end });
 
-  const steer = Object.assign(new THREE.Group(), { name: 'steering' }), hubs = {}, wheels = [], add = (parent, geometry, mat, name) => { const m = new THREE.Mesh(geometry, M[mat] ?? M.black); m.name = name; m.castShadow = mat !== 'glass'; m.receiveShadow = mat !== 'glass'; if (mat === 'glass') m.renderOrder = 970; parent.add(m); return m; };
+  const steer = Object.assign(new THREE.Group(), { name: 'steering' }), hubs = {}, wheels = [], all = [], add = (parent, geometry, mat, name) => { const m = new THREE.Mesh(geometry, M[mat] ?? M.black); m.name = name; m.castShadow = mat !== 'glass'; m.receiveShadow = mat !== 'glass'; if (mat === 'glass') m.renderOrder = 970; else all.push(m); parent.add(m); return m; };
   const parts = {}; assets.car.scene.updateMatrixWorld(true);
   assets.car.scene.traverse(o => { if (!o.isMesh) return; const [group, mat] = (o.name.includes('__') ? o.name : o.parent.name).split('__'); const src = o.geometry, g = new THREE.BufferGeometry();
     for (const n of Object.keys(src.attributes)) { const a = src.attributes[n], arr = new Float32Array(a.count * a.itemSize); for (let i = 0; i < a.count; i++) for (let c = 0; c < a.itemSize; c++) arr[i * a.itemSize + c] = a.getComponent(i, c); g.setAttribute(n === 'uv2' ? 'uv1' : n, new THREE.BufferAttribute(arr, a.itemSize)); }
@@ -105,11 +106,15 @@ export function createCarModel(assets) {
   const frame = new THREE.Skeleton(carriers, carriers.map(() => new THREE.Matrix4())), asOne = [];
   for (const [mat, list] of Object.entries(pieces)) {
     const g = mergeGeometries(list.map(([from, n]) => { const c = from.clone(), k = c.attributes.position.count, at = new Uint16Array(k * 4), w = new Float32Array(k * 4); for (let i = 0; i < k; i++) { at[i * 4] = n; w[i * 4] = 1; } c.setAttribute('skinIndex', new THREE.BufferAttribute(at, 4)); c.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4)); return c; }));
-    const m = new THREE.SkinnedMesh(g, M[mat] ?? M.black); m.name = mat === 'caliper' ? 'caliper' : `wheel-${mat}`; m.bind(frame, new THREE.Matrix4()); m.frustumCulled = false; m.receiveShadow = true; m.castShadow = mat === 'tyreside' || mat === 'rimface'; root.add(m); asOne.push(g); // tyre wall and rim make the whole shadow of a wheel
+    const m = new THREE.SkinnedMesh(g, M[mat] ?? M.black); m.name = mat === 'caliper' ? 'caliper' : `wheel-${mat}`; m.bind(frame, new THREE.Matrix4()); m.frustumCulled = false; m.receiveShadow = true; m.castShadow = mat === 'tyreside' || mat === 'rimface'; root.add(m); all.push(m); asOne.push(g); // tyre wall and rim make the whole shadow of a wheel
   }
 
   const contact = makeContact(2.75, 5.3); root.add(contact);
 
+  // Lite draws all of it but the glass as one mesh (oneMesh.js), except from the seat, where other parts come and go.
+  const casts = all.map(m => m.castShadow); let one = null, joined = false;
+  const join = shape => { if (!one) { one = oneMesh({ shape, parts: all.map((mesh, i) => ({ mesh, casts: casts[i] })), ao: assets.carAO, lit: [M.paint1, M.paint2, M.black, M.caliper, M.interior1], dark: [M.dash] }); one.mesh.visible = false; root.add(one.mesh); } };
+  const show = on => { if (on && !one) return; if (on !== joined) { joined = on; one.mesh.visible = on; for (const m of all) { m.visible = !on; m.matrixAutoUpdate = m.matrixWorldAutoUpdate = !on; } root.traverse(o => { if (o.name === 'shadow') o.castShadow = !on; }); } };
   const lamp = { head: 0, tail: 0 }, target = { a: new THREE.Color(), b: new THREE.Color(), t: new THREE.Color() }, soiled = new THREE.Color(), clean = { rough: 0.3, metal: 0.3 };
   function setPaint(id, instant) { const p = PAINTS.find(x => x.id === id) ?? PAINTS[0]; target.a.setRGB(...p.a); target.b.setRGB(...p.b); target.t.setRGB(...p.trim); clean.rough = p.rough; clean.metal = p.metal; M.paint2.roughness = 0.3; M.paint2.metalness = 0.5; if (instant) { M.paint1.color.copy(target.a); M.paint2.color.copy(target.b); M.trim.color.copy(target.t); } }
   setPaint('signal', true);
@@ -125,10 +130,10 @@ export function createCarModel(assets) {
     M.headlight.emissiveIntensity = 1.6 + lamp.head * view.glow * 7; M.brakelight.emissiveIntensity = lamp.head * view.glow * 0.7 + lamp.tail * (3 + view.glow * 5); M.signal.emissiveIntensity = lamp.head * view.glow * 0.25;
     M.dash.emissiveIntensity = view.dash; contact.material.opacity = view.contact;
     M.glass.side = THREE.DoubleSide; M.glass.visible = true;
-    for (const c of little) c.visible = !view.cockpit; yoke.rotation.z = m.steer * turns; seat.update(dt, !!view.cockpit, view.see, view.dark ?? 0);
+    if (joined) one.read(); for (const c of little) c.visible = !view.cockpit && !joined; yoke.rotation.z = m.steer * turns; seat.update(dt, !!view.cockpit, view.see, view.dark ?? 0);
     for (const c of body.children) if (c.name === 'body-glass') c.visible = !view.cockpit;
   }
-  function dispose() { seat.dispose(); asOne.forEach(g => g.dispose()); frame.dispose(); Object.values(parts).forEach(o => Object.values(o).forEach(g => g.dispose())); new Set(Object.values(M)).forEach(x => x.dispose()); dash.texture.dispose(); contact.geometry.dispose(); contact.material.map.dispose(); contact.material.dispose(); }
+  function dispose() { seat.dispose(); one?.dispose(); asOne.forEach(g => g.dispose()); frame.dispose(); Object.values(parts).forEach(o => Object.values(o).forEach(g => g.dispose())); new Set(Object.values(M)).forEach(x => x.dispose()); dash.texture.dispose(); contact.geometry.dispose(); contact.material.map.dispose(); contact.material.dispose(); }
   void cabin;
-  return { root, body, lamp, cabin: seat, setPaint, update, dispose, hubs };
+  return { root, body, lamp, cabin: seat, setPaint, update, join, joined: show, dispose, hubs };
 }

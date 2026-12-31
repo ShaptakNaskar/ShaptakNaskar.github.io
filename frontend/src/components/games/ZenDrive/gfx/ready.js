@@ -24,3 +24,20 @@ export async function readyShaders(renderer, scene, camera, lite, passes, gone =
   const programs = new Set([...twins.values()].flatMap(t => [...(renderer.properties.get(t).programs?.values() ?? [])])), until = performance.now() + 60000;
   while (programs.size && performance.now() < until) { if (gone()) return; for (const p of programs) if (p.isReady()) { programs.delete(p); p.getUniforms(); p.getAttributes(); await breathe(); if (gone()) return; } if (programs.size) await pause(30); } // the first questions to a shader take a moment too
 }
+
+/** The renderer throws a shader away when the last thing that used it goes, and makes it again when the next one comes: a pause at every second village. There are few enough to keep them all. Costs nothing while their number stays the same. */
+export function createKeeper(renderer) { const kept = new WeakSet(); let last = -1; return () => { const list = renderer.info.programs; if (!list || list.length === last) return; for (const p of list) if (!kept.has(p)) { kept.add(p); p.usedTimes++; } last = list.length; }; }
+
+/** Things that throw one shadow of each sort, to be drawn once behind the loading screen: shadow shaders cannot be asked for in any other way. */
+export function shadowCast(sorts, at) {
+  const group = new THREE.Group(), g = new THREE.BufferGeometry(), n = 3; for (const [name, k] of [['position', 3], ['normal', 3], ['uv', 2], ['color', 3], ['skinIndex', 4], ['skinWeight', 4]]) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(n * k).map((_, i) => (name === 'position' ? [0, 0, 0, 0.1, 0, 0, 0, 0.1, 0][i] : 0)), k)); group.position.copy(at);
+  for (const { material, shade, sort } of sorts) { const m = sort === 'many' ? new THREE.InstancedMesh(g, material, 1) : sort === 'jointed' ? new THREE.SkinnedMesh(g, material) : new THREE.Mesh(g, material); if (sort === 'many') m.setMatrixAt(0, new THREE.Matrix4()); if (sort === 'jointed') { const b = new THREE.Bone(); m.add(b); m.bind(new THREE.Skeleton([b])); } if (shade) m.customDepthMaterial = shade; m.castShadow = true; m.frustumCulled = false; group.add(m); }
+  return group;
+}
+
+/** Shows everything whose shader has never been used, for one picture nobody sees. Returns what hides it all again. */
+export function showUnseen(renderer, scene) {
+  const back = [], show = (o, k, v) => { if (o[k] !== v) { back.push([o, k, o[k]]); o[k] = v; } };
+  scene.traverse(o => { if (!o.material || !(o.isMesh || o.isPoints || o.isLine)) return; if ([o.material].flat().every(m => renderer.properties.get(m).programs?.size)) return; show(o, 'frustumCulled', false); for (let q = o; q && q !== scene; q = q.parent) show(q, 'visible', true); });
+  return () => { for (const [o, k, v] of back.reverse()) o[k] = v; };
+}

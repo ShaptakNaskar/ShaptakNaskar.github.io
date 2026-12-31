@@ -546,3 +546,14 @@ Temporary: `?box=b` drives the old gearbox for the blind test. Delete `sim/boxTe
 - Bridge, day still paused 67 ms. Cause: the ground at the stop being planned asks where the stop beyond it is, and that one was scouted in one frame (17 of 25 ms). It is scouted in steps first now; props are built in steps too, and half way only one of the two kits is laid. Processor slowed 4 times: 22 to 57 ms at six of seven midpoints before, 3 to 7.5 after (random worlds, so not the same stops). Props: 760 compared with the old code, 0 different.
 - New: "What is slow on Lite" in Settings (`lite` in `perf.js`). Next: run it on the GT 710, then cut what costs most.
 - Tools: `workshop/tools/midstop.mjs` (the pause), `midprof.mjs` (who causes it), `litetest.mjs` (the test itself).
+
+## GT 710 at 60 fps, 2026-12-31: committed, NOT yet measured on the GT 710
+- Asked for: 60 fps without stutters there on Lite, resolution and content kept, other levels unchanged. Target 12 ms a finished frame in all 71 scenes.
+- Lite test before: forest night 22.4 ms, storm 24.4, cliffs night 20.1, forest day 20.0; about 15 ms of it not pixels. It is triangles as well as changes of material: "triangles are free" (from the sea) was wrong.
+- True graphics time here (`each.mjs`, last pass = 30), old -> new: forest night 488 -> 311, storm 463 -> 321, cliffs 320 -> 215. Triangles in the forest 880k -> 443k, draws 132 -> 94, page script a picture 0.62 -> 0.50 ms, GL calls 1059 -> 735. By proportion about 14 ms in the forest, 17 in the storm: the storm may miss 60 without automatic resolution.
+- Driving with the processor slowed 6 times: script median 11.4 -> 8.5 ms, frames over 16 ms 52 -> 14 of about 1320.
+- Shaders made while driving: 15 -> 0 (one is left when a new world is built). Lamps, fires, smoke, film screen and carnival lights each stopped the game at the first meeting, and again in every new world.
+- Tried and undone because measured worse or wrong: haze and tone in one pass (56 against 30), lamps of cars worked out at the corners of far trees (glowed green) and of grass (no gain). The car as one mesh with all its triangles was twice as dear for the graphics chip; only the lighter shape made it pay.
+- Fixed on the way: choosing another car and going back within 2.6 s made the car invisible.
+- Left if the GT 710 still misses: leaves of near trees (94 of 311), far trees (61), land in the cliffs; joining road slices in smaller steps.
+- Tools: `each.mjs` (graphics time of each thing), `gt.mjs` (page and graphics process), `stut.mjs` (heavy frames), `late.mjs` (shaders made too late), `ab.pics.mjs`, `nine.mjs`, `lamps.mjs`, `levels.mjs` (pictures), `play.mjs` (every car and camera).

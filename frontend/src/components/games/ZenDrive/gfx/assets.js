@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { LITE } from './shared.js';
+import { stack } from './stack.js';
+import { unpack } from './thin.js';
 
 const BASE = `${import.meta.env?.BASE_URL ?? '/'}zendrive/`;
 export const LAYERS = ['rocky_terrain_02', 'leafy_grass', 'rock_face_03', 'coast_sand_01', 'asphalt_04'];
@@ -39,7 +41,8 @@ export async function loadAssets(renderer, { textureSize = 1024, onProgress = ()
     tex('leaf_pine.webp', true, false), tex('leaf_oak.webp', true, false), tex('leaf_bush.webp', true, false), tex('bark_pine.webp', true), tex('bark_oak.webp', true),
     tex('car_ao.webp', false), tex('car_weave.webp', false), tex('car_tread.webp', false),
   ]);
+  const treeBark = await fetch(`${BASE}lod/trees.bin`).then(r => (r.ok ? r.arrayBuffer() : null)).then(b => b && unpack(b)).catch(() => null), treeStack = stack(renderer, [pine, oak, bush, barkPine, barkOak], 512, { anisotropy: LITE.on ? 1 : 4 });
   const all = [albedo, normal, farA, farN, pine, oak, bush, barkPine, barkOak, carAO, weave, tread];
   carAO.flipY = weave.flipY = tread.flipY = false;
-  return { albedo, normal, car, trees, farA, farN, leaves: { pine, cypress: pine, oak, bush }, barks: { pine: barkPine, cypress: barkPine, oak: barkOak, bush: barkOak }, carAO, weave, tread, dispose() { all.forEach(t => t.dispose()); } };
+  return { albedo, normal, car, trees, farA, farN, leaves: { pine, cypress: pine, oak, bush }, barks: { pine: barkPine, cypress: barkPine, oak: barkOak, bush: barkOak }, carAO, weave, tread, treeBark, treeStack: treeStack.texture, dispose() { treeStack.dispose(); all.forEach(t => t.dispose()); } };
 }

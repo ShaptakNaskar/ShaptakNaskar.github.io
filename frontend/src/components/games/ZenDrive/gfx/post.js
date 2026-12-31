@@ -63,12 +63,21 @@ void main(){vec4 c=texture(tColor,vUv);float d=textureLod(tDepth,vUv,0.).r;vec4 
 
 const DOWN = `${HEAD} uniform sampler2D tColor; uniform vec2 uPx; uniform float uFirst;
 vec3 s(float x,float y){vec3 c=texture(tColor,vUv+vec2(x,y)*uPx).rgb;return uFirst>.5?min(c,vec3(60.)):c;}
+#ifdef LITE
+// Four samples between the pixels see the same sixteen pixels.
+void main(){vec3 j=s(-1.,1.),k=s(1.,1.),l=s(-1.,-1.),m=s(1.,-1.),q=(j+k+l+m)*.25;o=vec4(uFirst>.5?q/(1.+max(q.r,max(q.g,q.b))*.12):q,1.);}
+#else
 void main(){vec3 a=s(-2.,2.),b=s(0.,2.),c=s(2.,2.),d=s(-2.,0.),e=s(0.,0.),f=s(2.,0.),g=s(-2.,-2.),h=s(0.,-2.),i=s(2.,-2.),j=s(-1.,1.),k=s(1.,1.),l=s(-1.,-1.),m=s(1.,-1.);
  if(uFirst>.5){vec3 q0=(j+k+l+m)*.25;float w=1./(1.+max(q0.r,max(q0.g,q0.b))*.12);o=vec4((e*.125+(a+c+g+i)*.03125+(b+d+f+h)*.0625+(j+k+l+m)*.125)*w,1.);}
- else o=vec4(e*.125+(a+c+g+i)*.03125+(b+d+f+h)*.0625+(j+k+l+m)*.125,1.);}`;
+ else o=vec4(e*.125+(a+c+g+i)*.03125+(b+d+f+h)*.0625+(j+k+l+m)*.125,1.);}
+#endif`;
 const UP = `${HEAD} uniform sampler2D tColor; uniform vec2 uPx; uniform float uGain;
 vec3 s(float x,float y){return texture(tColor,vUv+vec2(x,y)*uPx).rgb;}
-void main(){o=vec4((s(0.,0.)*4.+(s(-1.,0.)+s(1.,0.)+s(0.,1.)+s(0.,-1.))*2.+s(-1.,1.)+s(1.,1.)+s(-1.,-1.)+s(1.,-1.))/16.*uGain,1.);}`;
+#ifdef LITE
+void main(){o=vec4((s(-.5,-.5)+s(.5,-.5)+s(-.5,.5)+s(.5,.5))*.25*uGain,1.);} // the same nine weights: the chip mixes four pixels at a time
+#else
+void main(){o=vec4((s(0.,0.)*4.+(s(-1.,0.)+s(1.,0.)+s(0.,1.)+s(0.,-1.))*2.+s(-1.,1.)+s(1.,1.)+s(-1.,-1.)+s(1.,-1.))/16.*uGain,1.);}
+#endif`;
 
 const FINAL = `${HEAD} uniform sampler2D tColor,tBloom; uniform float uExposure,uBloom,uTime,uVignette,uNight,uWarm,uFade,uDrops,uSlide,uAspect,uInside; uniform vec2 uPx; uniform sampler2D uNoise;
 const mat3 IN=mat3(.842479062253094,.0423282422610123,.0423756549057051,.0784335999999992,.878468636469772,.0784336,.0792237451477643,.0791661274605434,.879142973793104);
@@ -109,6 +118,7 @@ void main(){vec4 m=texture(tColor,vUv);float n=textureOffset(tColor,vUv,ivec2(0,
 const MIPS = 6;
 export function createPost(renderer) {
   const HF = { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false };
+  const SMALL = { ...HF, format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type }; // the glow has no transparency: half the memory to move
   let scene, half, comp, blur, ldr; const down = [], up = [];
   const v2 = () => ({ value: new THREE.Vector2() }), tex = () => ({ value: null });
   const depth = { tDepth: tex(), uInvProj: { value: new THREE.Matrix4() }, uInvView: { value: new THREE.Matrix4() }, uNF: v2() };
@@ -122,14 +132,14 @@ export function createPost(renderer) {
   const state = { ao: true, motionBlur: 0.5, exposure: 1, bloom: 0.055, vignette: 0.45, fade: 1, samples: 4, mips: MIPS, mirror: true, drops: 0, slide: 0, inside: false, near: 0, fog: 1, floor: 0, uniforms: compP.uniforms };
   const disposeAll = () => { for (const t of [scene, half, comp, blur, ldr, ...down, ...up]) { t?.depthTexture?.dispose(); t?.dispose(); } down.length = up.length = 0; };
   function setSize(w, h) {
-    for (const m of [compP, finalP]) if (('LITE' in m.defines) !== LITE.on) { if (LITE.on) m.defines.LITE = ''; else delete m.defines.LITE; m.needsUpdate = true; }
+    for (const m of [compP, finalP, downP, upP]) if (('LITE' in m.defines) !== LITE.on) { if (LITE.on) m.defines.LITE = ''; else delete m.defines.LITE; m.needsUpdate = true; }
     disposeAll(); w = Math.max(16, Math.round(w)); h = Math.max(16, Math.round(h));
     scene = new THREE.WebGLRenderTarget(w, h, { ...HF, depthBuffer: true, samples: state.samples });
     scene.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
     half = new THREE.WebGLRenderTarget(w >> 1, h >> 1, { format: THREE.RedFormat, type: THREE.UnsignedByteType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     comp = new THREE.WebGLRenderTarget(w, h, HF); blur = new THREE.WebGLRenderTarget(w, h, HF);
     ldr = new THREE.WebGLRenderTarget(w, h, { type: THREE.UnsignedByteType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
-    let a = w >> 1, b = h >> 1; for (let i = 0; i < state.mips; i++) { down.push(new THREE.WebGLRenderTarget(Math.max(1, a), Math.max(1, b), HF)); a >>= 1; b >>= 1; }
+    let a = w >> 1, b = h >> 1; for (let i = 0; i < state.mips; i++) { down.push(new THREE.WebGLRenderTarget(Math.max(1, a), Math.max(1, b), LITE.on ? SMALL : HF)); a >>= 1; b >>= 1; }
     state.width = w; state.height = h;
   }
   const prev = new THREE.Matrix4(), vp = new THREE.Matrix4(); let primed = false;
@@ -156,7 +166,7 @@ export function createPost(renderer) {
   const aside = on => { const c = renderer.domElement; if (!on) { away = null; return; } if (stage && (stage.width !== c.width || stage.height !== c.height)) { stage.dispose(); stage = null; } away = stage ??= new THREE.WebGLRenderTarget(c.width, c.height, { type: THREE.UnsignedByteType, depthBuffer: false }); }, show = () => fullscreen(renderer, screenP, null); let stage = null;
   /** Wait until everything drawn so far is really finished. Reads an internal image: the screen's own would wait for the display too. */
   const finish = () => { const px = new Uint8Array(4); renderer.readRenderTargetPixels(ldr, 0, 0, 1, 1, px); return px[3]; };
-  const passes = [ao, compP, blurP, downP, upP, finalP, screenP]; compP.userData.lite = finalP.userData.lite = true;
+  const passes = [ao, compP, blurP, downP, upP, finalP, screenP]; compP.userData.lite = finalP.userData.lite = downP.userData.lite = upP.userData.lite = true;
   const dispose = () => { disposeAll(); stage?.dispose(); passes.forEach(m => m.dispose()); };
   return Object.assign(state, { setSize, render, cut, finish, aside, show, passes, dispose });
 }

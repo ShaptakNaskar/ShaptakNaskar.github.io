@@ -302,6 +302,29 @@ test('the things at a stop are the same built in steps, and no step holds much',
   for (const kind in PROPS) { const steps = stopSteps(kind, 77, h); let r, n = 0; do { r = steps.next(); n++; } while (!r.done); assert.equal(flat(r.value), flat(buildStop(kind, 77, h)), kind); assert.ok(n >= (kind === 'stones' ? 6 : 3), `${kind} in ${n} steps`); }
 });
 
+test('the car as one mesh keeps every triangle, follows what moves, and reads its materials live', async () => {
+  const THREE = await import('three'), { oneMesh } = await import('./ZenDrive/gfx/oneMesh.js'), std = c => new THREE.MeshStandardMaterial({ color: c, emissive: 0xffffff, emissiveIntensity: 0 }), red = std(0xff0000), blue = std(0x0000ff), root = new THREE.Group(), body = new THREE.Group(), wheel = new THREE.Group(); root.add(body, wheel); wheel.position.set(2, 0, 0);
+  const a = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), red), b = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1).toNonIndexed(), blue); body.add(a); wheel.add(b); const one = oneMesh({ parts: [{ mesh: a, casts: false }, { mesh: b, casts: true }], ao: null, lit: [red] }), { mesh } = one; root.add(mesh);
+  assert.equal(mesh.geometry.index.count, 72); assert.equal(one.casting, 36, 'what throws a shadow comes first'); mesh.onBeforeShadow(); assert.equal(mesh.geometry.drawRange.count, 36); mesh.onAfterShadow(); assert.equal(mesh.geometry.drawRange.count, Infinity);
+  wheel.rotation.x = 1; body.position.y = 3; root.position.set(5, 1, 2); root.updateMatrixWorld(true); one.follow(); const v = new THREE.Vector3(), want = new THREE.Vector3(), P = mesh.geometry.attributes.position, J = mesh.geometry.attributes.aPart; for (const [part, from] of [[b, 0], [a, 36]]) for (let i = 0; i < part.geometry.attributes.position.count; i++) { v.fromBufferAttribute(P, from + i).applyMatrix4(one.joints[J.getY(from + i)]).applyMatrix4(mesh.matrixWorld); want.fromBufferAttribute(part.geometry.attributes.position, i).applyMatrix4(part.matrixWorld); assert.ok(v.distanceTo(want) < 1e-5); }
+});
+
+test('the lighter shapes fit the cars, trees and traffic they were made for, and a wrong file is refused', async () => {
+  const { unpack } = await import('./ZenDrive/gfx/thin.js'), fs = await import('node:fs'), dir = new URL('../../../public/zendrive/lod/', import.meta.url), read = n => { const b = fs.readFileSync(new URL(`${n}.bin`, dir)); return unpack(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
+  assert.throws(() => unpack(new TextEncoder().encode('<!doctype html><html>404').buffer)); assert.throws(() => unpack(Uint32Array.from([0x4c4f445a, 1, 10, 9]).buffer));
+  const { VEHICLES } = await import('./ZenDrive/sim/vehicles.js'), { MODELS } = await import('./ZenDrive/sim/traffic.js'); for (const id of [...Object.keys(VEHICLES), 'trees', 'traffic']) { const list = read(id); let tris = 0; for (const { corners, index } of list) { assert.equal(index.length % 3, 0); assert.ok(index.every(i => i < corners), id); tris += index.length / 3; } if (VEHICLES[id]) assert.ok(tris > 3000 && tris < 16000, `${id}: ${tris}`); }
+  assert.equal(read('traffic').length, Object.keys(MODELS).length * 2);
+});
+
+test('land and sea made easy: nothing missing above water, no hole where a rough stretch meets a fine one', async () => {
+  const THREE = await import('three'), { easyLand } = await import('./ZenDrive/gfx/easy.js'), { ROWS } = await import('./ZenDrive/sim/lattice.js'), N = 9, parts = [], pos = [], high = (x, z) => 3 * Math.sin(x) + z * 0.1;
+  for (let p = 0; p < 2; p++) { parts.push([pos.length / 3, N]); for (let r = 0; r <= ROWS; r++) for (let c = 0; c < N; c++) pos.push(c, c < 4 ? -20 : high(c, p * ROWS + r), p * ROWS + r); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.userData.grid = { parts, seaward: 5 }; const steps = easyLand(g); let r; do r = steps.next(); while (!r.done); const { near, far } = r.value;
+  const area = h => { const ix = h.index.array, P = pos; let s = 0; for (let i = 0; i < ix.length; i += 3) { const [a, b, c] = [ix[i], ix[i + 1], ix[i + 2]].map(k => [P[k * 3], P[k * 3 + 2]]), t = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); assert.ok(t !== 0); s += Math.abs(t) / 2; } return s; };
+  assert.ok(near.index.count < 2 * ROWS * (N - 1) * 6, 'nothing under deep water'); assert.ok(area(near) >= 2 * ROWS * 5, 'all that stands above it'); assert.ok(area(far) >= 2 * ROWS * 5 && far.index.count < near.index.count / 4);
+  const edge = z => new Set([...far.index.array].filter(i => pos[i * 3 + 2] === z).map(i => pos[i * 3])); for (const z of [0, 2 * ROWS]) for (let c = 5; c < N; c++) assert.ok(edge(z).has(c), `the edge at ${z} keeps point ${c}`);
+});
+
 test('scouting for overlooks never disturbs the ground being measured', () => {
   const a = world(21), b = world(21); for (let n = 0; n < 9; n++) b.terrain.viewpoint(n); // a scouts mid-measurement, b did it beforehand
   for (let s = 1500; s < 30000; s += 311) { const f = a.road.at(s, {}); for (const d of [-60, -9, 9, 30, 140]) { const x = f.x - Math.cos(f.heading) * d, z = f.z + Math.sin(f.heading) * d; assert.equal(a.terrain.height(x, z), b.terrain.height(x, z), `at ${s}, ${d}`); } }

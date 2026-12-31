@@ -14,6 +14,7 @@ import { CROPS } from '../sim/fields.js';
 import { portalFace } from './tube.js';
 import { gantry, roadsideSign } from './signs.js';
 import { boards, createBoardMaterial } from './boards.js';
+import { FAR, STILL, createStillMaterial, easyLand, easySea, fuse } from './easy.js';
 import { RAIL_OFFSET } from '../sim/car.js';
 import { CHUNK, COLUMNS, ROW, ROWS, columnAt } from '../sim/lattice.js';
 
@@ -48,14 +49,14 @@ function boulder(seed) {
 
 const RAIL_PROFILE = [[0, 0.44], [0.055, 0.47], [0.055, 0.53], [0, 0.575], [0, 0.605], [0.055, 0.65], [0.055, 0.71], [0, 0.74]];
 
-const REACH = { eyes: 320, railEyes: 520, posts: 520, chevron: 640, chevronFlip: 640, railPosts: 260, rocks: 700, poles: 1000, wires: 700, rail: 1300, dressFine: 620, boards: 1700, pools: 420, fire: 700, smoke: 1100 };
+const REACH = { eyes: 320, railEyes: 520, posts: 520, chevron: 640, chevronFlip: 640, railPosts: 260, rocks: 700, poles: 1000, wires: 700, rail: 1300, dressFine: 620, stillFine: 620, boards: 1700, pools: 420, fire: 700, smoke: 1100 };
 
 /** first: nothing is built nearer than this along the world. After a tunnel there is no land behind its hill. */
 export function createWorld({ road, terrain, materials, seed, vegetation, first = 0 }) {
   const regionsAt = road.regions.at;
   const root = new THREE.Group(); root.name = 'world';
   const solids = new Map(), chunks = new Map(), geo = propGeometries(), boulders = [boulder(3), boulder(8)], pool = {};
-  const dressed = createDressMaterial(), painted = createBoardMaterial(), pool0 = createPool(), alive = createLive(), country = {};
+  const dressed = createDressMaterial(), painted = createBoardMaterial(), still = createStillMaterial(), pool0 = createPool(), alive = createLive(), country = {};
   const wireMat = new THREE.LineBasicMaterial({ color: 0x0b0b0c, transparent: true, opacity: 0.55 });
   const RN = ROWS + 3, PLAIN = COLUMNS.length, ROOM = RN * (PLAIN + BESIDE.length), H = new Float32Array(ROOM), PX = new Float32Array(ROOM), LAT = new Float32Array(ROOM), PULL = new Float32Array(ROOM), AT = new Float32Array(ROOM), info = {}, f = {}, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
 
@@ -94,7 +95,7 @@ export function createWorld({ road, terrain, materials, seed, vegetation, first 
       mask[i * 3 + 1] = d > 0 ? smoothstep(4, 40, d) * 0.45 : 0.2 * smoothstep(120, 500, H[k]); mask[i * 3 + 2] = d < 0 || country.forest ? vegetation.forest(PX[k], z, a, H[k]) : 0; if (country.forest) mask[i * 3 + 1] *= 1 - country.forest; if (country.pass) mask[i * 3 + 1] = lerp(mask[i * 3 + 1], -1, country.pass * smoothstep(96, 150, H[k])); if (country.town) mask[i * 3] = Math.max(mask[i * 3], country.town * smoothstep(75, 45, a) * (d < 0 ? 0.55 : 0));
     }
     if (farm) { yield; for (let i = 0; i < n; i++) { const k = i + CN, w = regionsAt(AT[k], there).fields; if (w <= 0) continue; const d = LAT[k]; mask[i * 3] = Math.max(mask[i * 3], terrain.fields.paved(AT[k], d) * w); mask[i * 3 + 1] *= 1 - 0.75 * w; const p = terrain.fields.crop(AT[k], d), dry = 1 - terrain.bay(AT[k]) * (d > 0 ? 1 : 0); const steep = 1 - nor[i * 3 + 1], tame = (1 - smoothstep(0.07, 0.17, steep)) * (1 - smoothstep(75, 130, H[k])); if (!p || H[k] < 5.5 || tame <= 0.02) continue; const c = CROPS[p.crop], v = 215 + (p.seed % 41); field[i * 4] = Math.sqrt(c.rgb[0]) * v; field[i * 4 + 1] = Math.sqrt(c.rgb[1]) * v; field[i * 4 + 2] = Math.sqrt(c.rgb[2]) * v; field[i * 4 + 3] = 255 * w * dry * tame * (0.5 + 0.5 * c.rows); mask[i * 3 + 2] = p.crop === 'copse' ? 0.9 * w : mask[i * 3 + 2] * (1 - w * tame); } }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('aMask', new THREE.BufferAttribute(mask, 3)); g.setAttribute('aField', new THREE.BufferAttribute(field, 4, true)); g.setIndex(beside || mouths.length ? openings(CN, mouths, z0) : landIndex); g.computeBoundingSphere();
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('aMask', new THREE.BufferAttribute(mask, 3)); g.setAttribute('aField', new THREE.BufferAttribute(field, 4, true)); g.setIndex(beside || mouths.length ? openings(CN, mouths, z0) : landIndex); g.computeBoundingSphere(); if (!beside && !mouths.length) g.userData.grid = { parts: [[0, CN]], seaward: SEA_COLUMNS };
     const land = new THREE.Mesh(g, materials.land); land.receiveShadow = true; land.name = 'land'; land.renderOrder = 50; group.add(land); // after whatever stands in front of it, so its costly shading is not done and then covered
 
     // Sea shares the land's seaward grid, so depth (and foam) is exact per vertex.
@@ -103,7 +104,7 @@ export function createWorld({ road, terrain, materials, seed, vegetation, first 
       const i = r * W + c, k = (r + 1) * CN + Math.max(0, c - 1); sp[i * 3] = c ? PX[k] - ox : PX[k] - ox - 40000; sp[i * 3 + 2] = z0 + r * ROW - oz; sd[i] = c ? -H[k] : 30; sn[i * 3 + 1] = 1;
       if (r < ROWS && c < W - 1) { const b = i + W; if (!(sd[i] < -3 && c && H[k + 1] > 3) && !(wet && c > SEA_COLUMNS && Math.min(H[k], H[k + 1], H[k + CN], H[k + CN + 1]) > 1.5)) si.push(i, b, i + 1, i + 1, b, b + 1); }
     }
-    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(sp, 3)); sg.setAttribute('normal', new THREE.BufferAttribute(sn, 3)); sg.setAttribute('aDepth', new THREE.BufferAttribute(sd, 1)); sg.setIndex(si); sg.computeBoundingSphere();
+    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(sp, 3)); sg.setAttribute('normal', new THREE.BufferAttribute(sn, 3)); sg.setAttribute('aDepth', new THREE.BufferAttribute(sd, 1)); sg.setIndex(si); sg.computeBoundingSphere(); if (!beside && !wet) sg.userData.grid = { parts: [[0, W]] };
     const sea = new THREE.Mesh(sg, materials.sea); sea.name = 'sea'; sea.renderOrder = 950; sea.receiveShadow = false; group.add(sea);
   }
 
@@ -213,7 +214,7 @@ export function createWorld({ road, terrain, materials, seed, vegetation, first 
     if (moving.length) for (const [kind, o] of Object.entries(alive.kinds)) { const l = moving.filter(a => a[0] === kind); if (!l.length) continue; const m = instanced(kind, o.geometry, o.material, l.map(a => a.slice(1)), 0, 0, o.shadow); m.receiveShadow = false; if (o.material.transparent) m.renderOrder = 965; group.add(m); } yield; buildRocks(ci, group, ox, oz); yield; const trees = vegetation.plant(ci);
     group.position.set(ox - origin.x, 0, oz - origin.z); group.updateMatrixWorld(true);
     group.traverse(o => { if (o !== group) o.matrixAutoUpdate = false; });
-    root.add(group); const chunk = { ci, group, trees, block: null }; chunks.set(ci, chunk);
+    if (lite) yield* ease(group, true); root.add(group); const chunk = { ci, group, trees, block: null }; chunks.set(ci, chunk);
     const b = blocks.get(Math.floor(ci / BLOCK)); if (b) { strip(chunk); chunk.block = b; b.left.add(ci); }
   }
   const finish = () => { while (!job.steps.next().done); job = null; };
@@ -221,7 +222,21 @@ export function createWorld({ road, terrain, materials, seed, vegetation, first 
   // Six neighbouring slices share their meshes: the same triangles for about a sixth of the draw commands, which is
   // what keeps a phone's processor busy.
   const BLOCK = 6, blocks = new Map(), kind = o => o.isInstancedMesh ? `${o.name}|${o.geometry.uuid}` : o.name;
-  const free = o => { if (o.isInstancedMesh) o.dispose(); else o.geometry?.dispose(); };
+  const free = o => { const e = o.userData.easy; if (e) { for (const g of new Set([e.full, e.near, e.far])) g.dispose(); } else if (o.isInstancedMesh) o.dispose(); else o.geometry?.dispose(); };
+  // --- Lite (easy.js): the same stretch once more, lighter. The full one stays beside it, unseen, for the other levels.
+  let lite = false;
+  function* ease(group, slice) {
+    if (group.userData.eased) return; for (const o of [...group.children]) if (o.geometry.userData.grid && !o.userData.easy) { o.userData.easy = { full: o.geometry, ...yield* (o.name === 'land' ? easyLand : easySea)(o.geometry) }; yield; }
+    if (slice) return; group.userData.eased = true; for (const name in STILL) { const list = group.children.filter(o => STILL[name].includes(o.name)); if (!list.length) continue; const m = yield* fuse(list, still); m.name = name; m.visible = false; group.add(m); m.updateMatrixWorld(true); yield; } if (lite) dressAs(group);
+  }
+  { const seed = new THREE.BufferGeometry(); for (const [n, k] of [['position', 3], ['normal', 3], ['aTone', 4]]) seed.setAttribute(n, new THREE.BufferAttribute(new Float32Array(3 * k), k)); const m = new THREE.Mesh(seed, still); m.name = 'still-shader'; m.visible = false; m.receiveShadow = true; root.add(m); } // so that its shader is made with the others
+  // The same for whatever stands only here and there: without this the first street lamp, camp fire or film screen stops the game while its shader is made.
+  { const one = new THREE.PlaneGeometry(0.01, 0.01), add = (m, name) => { m.name = `${name}-shader`; m.visible = false; m.receiveShadow = !/pools|fire|smoke|screen/.test(name); m.castShadow = false; root.add(m); }; geo.shaderOnly = color(one, 1, 1, 1);
+    add(new THREE.InstancedMesh(one, pool0.material, 1), 'pools'); for (const [k, o] of Object.entries(alive.kinds)) { const m = new THREE.InstancedMesh(one, o.material, 1); add(m, k); m.receiveShadow = false; } add(new THREE.Mesh(one, dressed), 'dress'); add(new THREE.Mesh(one, painted), 'boards'); add(new THREE.InstancedMesh(one, materials.props, 1), 'props'); add(new THREE.InstancedMesh(one, materials.rock, 1), 'rock'); for (const m of [new THREE.Mesh(one, materials.metal), new THREE.InstancedMesh(one, materials.metal, 1)]) add(m, 'metal'); }
+  const merged = new Set(Object.values(STILL).flat());
+  /** Show a stretch the way the level wants it. Which parts are near enough to be seen is for `reach`. */
+  function dressAs(group) { const on = lite && group.userData.eased; for (const o of group.children) { if (merged.has(o.name)) o.userData.off = on; else if (STILL[o.name]) o.userData.off = !on; if (o.userData.off !== undefined) o.visible = !o.userData.off; } }
+  function setLite(on) { if (on === lite) return; lite = on; for (const c of [...chunks.values(), ...blocks.values()]) dressAs(c.group); lastHere = null; }
   function strip(c) { for (const o of [...c.group.children]) { c.group.remove(o); free(o); } }
   function* join(bi) { // one kind of thing per frame; the slices stay in view until all of it is ready
     const list = Array.from({ length: BLOCK }, (_, i) => chunks.get(bi * BLOCK + i)); if (list.some(c => !c || c.block)) return;
@@ -232,14 +247,15 @@ export function createWorld({ road, terrain, materials, seed, vegetation, first 
       if (first.isInstancedMesh) {
         m = new THREE.InstancedMesh(first.geometry, first.material, from.reduce((n, [o]) => n + o.count, 0)); let at = 0;
         for (const [o, dx, dz] of from) { const a = m.instanceMatrix.array; a.set(o.instanceMatrix.array, at * 16); for (let i = 0; i < o.count; i++, at++) { a[at * 16 + 12] += dx; a[at * 16 + 14] += dz; } } m.computeBoundingSphere();
-      } else { const g = mergeGeometries(from.map(([o, dx, dz]) => o.geometry.clone().translate(dx, 0, dz))); g.computeBoundingSphere(); m = new first.constructor(g, first.material); }
+      } else { const g = mergeGeometries(from.map(([o, dx, dz]) => { const f = o.userData.easy?.full ?? o.geometry, c = f.clone(); c.userData = {}; return c.translate(dx, 0, dz); })); g.computeBoundingSphere(); const grids = from.map(([o]) => (o.userData.easy?.full ?? o.geometry).userData.grid); if (grids.every(Boolean)) { let at = 0; g.userData = { grid: { ...grids[0], parts: from.map(([o], i) => { const first = at; at += o.geometry.attributes.position.count; return [first, grids[i].parts[0][1]]; }) } }; } else g.userData = {}; m = new first.constructor(g, first.material); }
       m.name = first.name; m.renderOrder = first.renderOrder; m.castShadow = first.castShadow; m.receiveShadow = first.receiveShadow; m.matrixAutoUpdate = false; group.add(m); yield;
     }
     if (list.some(c => chunks.get(c.ci) !== c)) { group.children.forEach(free); return; } // one was dropped meanwhile
+    if (lite) yield* ease(group); if (list.some(c => chunks.get(c.ci) !== c)) { group.children.forEach(free); return; }
     list.forEach(c => { strip(c); c.block = block; }); group.position.set(ox - origin.x, 0, oz - origin.z); group.updateMatrixWorld(true); root.add(group); blocks.set(bi, block); reach(group, bi * BLOCK, bi * BLOCK + BLOCK - 1);
   }
   // Small roadside things stop drawing long before they stop being visible.
-  function reach(group, a, b) { const away = Math.max(a - lastHere, lastHere - b, 0) * CHUNK; for (const o of group.children) { const limit = REACH[o.name]; if (limit) o.visible = away <= limit; } }
+  function reach(group, a, b) { const away = Math.max(a - lastHere, lastHere - b, 0) * CHUNK; for (const o of group.children) { const limit = REACH[o.name], e = o.userData.easy; if (o.userData.off) o.visible = false; else if (limit) o.visible = away <= limit; if (e) o.geometry = lite ? (away > FAR ? e.far : e.near) : e.full; } }
   function drop(ci) {
     const c = chunks.get(ci), b = c.block; root.remove(c.group);
     strip(c); chunks.delete(ci); solids.delete(ci); vegetation.uproot(ci);
@@ -261,7 +277,8 @@ export function createWorld({ road, terrain, materials, seed, vegetation, first 
     for (const ci of chunks.keys()) if (ci < lo - 2 || ci > hi + 2) { drop(ci); break; }
     const next = () => { for (let r = 0; r <= hi - here + 1; r++) for (const ci of r ? [here + r, here - r] : [here]) if (ci >= Math.max(0, lo) && ci <= hi && !chunks.has(ci)) return ci; return null; }; let done = false;
     if (budget > 1) { if (job) { finish(); built++; } while (built < budget) { const ci = next(); if (ci === null) break; job = { steps: build(ci) }; finish(); built++; } done = built > 0; if (!built) for (const ci of chunks.keys()) { const j = join(Math.floor(ci / BLOCK)); while (!j.next().done); } }
-    else { if (!job) { const ci = next(); if (ci !== null) job = { steps: build(ci) }; } if (job) { built = 1; if (job.steps.next().done) { job = null; done = true; } } else for (const [ci, c] of chunks) if (!c.block && Array.from({ length: BLOCK }, (_, i) => chunks.get(Math.floor(ci / BLOCK) * BLOCK + i)).every(q => q && !q.block)) { job = { steps: join(Math.floor(ci / BLOCK)) }; break; } }
+    else { if (!job) { const ci = next(); if (ci !== null) job = { steps: build(ci) }; } if (job) { built = 1; if (job.steps.next().done) { job = null; done = true; } } else for (const [ci, c] of chunks) if (!c.block && Array.from({ length: BLOCK }, (_, i) => chunks.get(Math.floor(ci / BLOCK) * BLOCK + i)).every(q => q && !q.block)) { job = { steps: join(Math.floor(ci / BLOCK)) }; break; }
+      if (!job && lite) for (const b of blocks.values()) if (!b.group.userData.eased) { job = { steps: ease(b.group) }; break; } }
     if (here !== lastHere || done) { lastHere = here; for (const c of chunks.values()) if (!c.block) reach(c.group, c.ci, c.ci); for (const b of blocks.values()) reach(b.group, b.bi * BLOCK, b.bi * BLOCK + BLOCK - 1); }
     stretch(here); return built;
   }
@@ -277,8 +294,8 @@ export function createWorld({ road, terrain, materials, seed, vegetation, first 
   }
   /** All land gone, to make room; the materials stay, or the next land would have to compile them again. */
   function* clear() { job = null; farSea.visible = false; root.visible = false; for (const ci of [...chunks.keys()]) { drop(ci); yield; } }
-  function dispose() { for (const ci of [...chunks.keys()]) drop(ci); wings.dispose(); Object.values(geo).forEach(g => g.dispose()); boulders.forEach(g => g.dispose()); wireMat.dispose(); dressed.dispose(); painted.dispose(); pool0.geometry.dispose(); pool0.material.dispose(); alive.dispose(); }
+  function dispose() { for (const ci of [...chunks.keys()]) drop(ci); wings.dispose(); Object.values(geo).forEach(g => g.dispose()); boulders.forEach(g => g.dispose()); wireMat.dispose(); dressed.dispose(); painted.dispose(); still.dispose(); pool0.geometry.dispose(); alive.dispose(); }
   function near(x, z, reach, out) { const c = Math.floor(z / CHUNK); for (let i = c - 1; i <= c + 1; i++) for (const o of solids.get(i) ?? []) if (Math.abs(o.x - x) < reach && Math.abs(o.z - z) < reach) out.push(o); return out; }
-  return { root, chunks, blocks, near, update, rebase, settle, clear, pieces, get busy() { return !!job; }, dispose };
+  return { root, chunks, blocks, near, setLite, update, rebase, settle, clear, pieces, get busy() { return !!job; }, dispose };
 }
 void hash2;
