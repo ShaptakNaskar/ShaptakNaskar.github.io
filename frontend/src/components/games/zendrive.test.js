@@ -291,6 +291,17 @@ test('a stop planned a little every frame is the same stop, and is ready before 
   }
 });
 
+test('planning a stop never looks for the next one in the same frame', async () => {
+  const { createOverlooks } = await import('./ZenDrive/sim/overlooks.js'), w = world(21); let asked = 0;
+  const terrain = { ...w.terrain, height: (x, z) => { asked++; assert.ok(w.terrain.prepare(5), 'the stop beyond is known before the ground is asked for'); return w.terrain.height(x, z); } }, o = createOverlooks({ road: w.road, terrain, seed: 21 });
+  for (let i = 0; i < 9000 && !o.ready(4); i++) o.prepare(4); assert.ok(o.ready(4) && asked > 0);
+});
+
+test('the things at a stop are the same built in steps, and no step holds much', async () => {
+  const { buildStop, stopSteps, PROPS } = await import('./ZenDrive/gfx/stopProps.js'), h = (x, z) => 0.1 * Math.sin(x + z), flat = q => (q.geometry ? Object.values(q.geometry.attributes).map(a => [...a.array].join()).join('|') : '');
+  for (const kind in PROPS) { const steps = stopSteps(kind, 77, h); let r, n = 0; do { r = steps.next(); n++; } while (!r.done); assert.equal(flat(r.value), flat(buildStop(kind, 77, h)), kind); assert.ok(n >= (kind === 'stones' ? 6 : 3), `${kind} in ${n} steps`); }
+});
+
 test('scouting for overlooks never disturbs the ground being measured', () => {
   const a = world(21), b = world(21); for (let n = 0; n < 9; n++) b.terrain.viewpoint(n); // a scouts mid-measurement, b did it beforehand
   for (let s = 1500; s < 30000; s += 311) { const f = a.road.at(s, {}); for (const d of [-60, -9, 9, 30, 140]) { const x = f.x - Math.cos(f.heading) * d, z = f.z + Math.sin(f.heading) * d; assert.equal(a.terrain.height(x, z), b.terrain.height(x, z), `at ${s}, ${d}`); } }

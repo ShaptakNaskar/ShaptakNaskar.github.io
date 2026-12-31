@@ -62,6 +62,8 @@ The viewer must work for someone who has never seen it: it opens wide and facing
 to look for, points an arrow at it after two seconds, and closes in once found. Test it as that person, with the
 keys and only what is on the screen; aiming straight at the sight proves nothing. Grass near the glass is hidden
 by `uClear`, never by the camera's near plane, which would cut holes in the ground.
+The stop after next is planned and its props are built in small steps, frame by frame (`prepare` in `sim/overlooks.js`, then in
+`gfx/overlooks.js`). Its ground asks where the stop beyond it is, so that one is scouted first. A kit stays with its stop.
 While scouting, `pulloff()` returns 0 and sea stacks ignore other stops; otherwise each stop would scout
 the next one for ever.
 
@@ -149,6 +151,10 @@ add any new setting that affects speed to `BENCH`. They end with a report to cop
 Three things make its numbers trustworthy, each found the hard way: it reads an internal image back to know when the
 graphics chip is done, it draws every frame several times so the chip cannot idle at a low speed, and it compares each
 effect only with its neighbours in time. "Nothing" is a control: if that line is not near zero, do not believe the rest.
+
+The Lite test (`lite`, three minutes) is for weak computers: Lite in four heavy scenes, first driven whole and with a quarter
+of the pixels, then standing still with one thing off at a time. "Scripts asking for it" is the page's own share of a frame; the
+rest is the graphics chip, its driver and the browser. Hiding a thing shows what was behind it, so read the savings as net.
 
 Automatic resolution is `governor.js`: whole seconds, not frames, decide; down below 57 fps, up a step after 20 good
 seconds, and twice as patient each time a step up fails. It gives the pixels back when

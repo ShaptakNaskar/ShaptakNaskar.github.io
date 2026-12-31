@@ -540,3 +540,9 @@ Temporary: `?box=b` drives the old gearbox for the blind test. Delete `sim/boxTe
 - Both paused at Bridge, day and Hanging bridge, day (GT 710: 485 and 301 ms). Halfway between two stops the stop after next was planned in one frame. Players met it too, once per stop.
 - Now `overlooks.prepare` / `terrain.prepare` do it in small steps, two a frame; same result (36,168 comparisons with the old code, 0 different). Processor slowed 4 times: 121 -> 34 ms driving, 195 -> 82 ms after the test's jump. What is left is `lay` in `gfx/overlooks.js` building the stop's props.
 - GT 710 is limited by scripts (about 16 ms of 16.7) and, at night, by the graphics as well.
+
+## GT 710 report, the Lite test and the rest of the pause, 2026-12-31: committed
+- Full report 8 on Lite, GT 710 on Windows: 22 of 71 scenes at about 60 fps, 15 under 50 (forest storm 40, starlings 44, forest night 44). Scripts 8 to 12 ms a frame, a finished frame 14.1 to 22.8. Night is slower with the same draws and scripts, so the graphics look like the limit now, not the scripts as noted above. Not proven: driver work on the processor is not in the script time.
+- Bridge, day still paused 67 ms. Cause: the ground at the stop being planned asks where the stop beyond it is, and that one was scouted in one frame (17 of 25 ms). It is scouted in steps first now; props are built in steps too, and half way only one of the two kits is laid. Processor slowed 4 times: 22 to 57 ms at six of seven midpoints before, 3 to 7.5 after (random worlds, so not the same stops). Props: 760 compared with the old code, 0 different.
+- New: "What is slow on Lite" in Settings (`lite` in `perf.js`). Next: run it on the GT 710, then cut what costs most.
+- Tools: `workshop/tools/midstop.mjs` (the pause), `midprof.mjs` (who causes it), `litetest.mjs` (the test itself).

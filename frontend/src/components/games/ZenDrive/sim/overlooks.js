@@ -28,7 +28,8 @@ export function createOverlooks({ road, terrain, seed = 1 }) {
   function get(n) { let o = cache.get(n); if (o) return o; const steps = early?.n === n ? early.steps : work(n); let r; do r = steps.next(); while (!r.done); cache.set(n, o = r.value); return o; }
   /** One small step towards get(n). Called every frame for the stop after next: done at once it is a pause of a third of a second on a slow computer. */
   let early = null;
-  function prepare(n) { if (cache.has(n) || !terrain.prepare(n)) return; if (early?.n !== n) early = { n, steps: work(n) }; const r = early.steps.next(); if (r.done) { cache.set(n, r.value); early = null; } }
+  // The ground at a stop asks where its neighbours are, so the one beyond must be known as well, or it is looked for in that same frame.
+  function prepare(n) { if (cache.has(n) || !terrain.prepare(n) || !terrain.prepare(n + 1)) return; if (early?.n !== n) early = { n, steps: work(n) }; const r = early.steps.next(); if (r.done) { cache.set(n, r.value); early = null; } }
   function* work(n) {
     const { s } = terrain.viewpoint(n), what = kind(Array.from({ length: n }, (_, i) => plan(i)).filter(k => k === 'coin').length), info = SIGHTS[what], viewer = spot(s + 2, RAIL - 0.75), eye = viewer.y + 1.52, out = viewer.heading - Math.PI / 2;
     // Put it where the rail really has a clear line to it.
