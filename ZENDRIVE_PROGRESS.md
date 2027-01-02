@@ -547,7 +547,7 @@ Temporary: `?box=b` drives the old gearbox for the blind test. Delete `sim/boxTe
 - New: "What is slow on Lite" in Settings (`lite` in `perf.js`). Next: run it on the GT 710, then cut what costs most.
 - Tools: `workshop/tools/midstop.mjs` (the pause), `midprof.mjs` (who causes it), `litetest.mjs` (the test itself).
 
-## GT 710 at 60 fps, 2026-12-31: committed, NOT yet measured on the GT 710
+## GT 710 at 60 fps, 2026-12-31: committed, measured there 2027-01-02 (below)
 - Asked for: 60 fps without stutters there on Lite, resolution and content kept, other levels unchanged. Target 12 ms a finished frame in all 71 scenes.
 - Lite test before: forest night 22.4 ms, storm 24.4, cliffs night 20.1, forest day 20.0; about 15 ms of it not pixels. It is triangles as well as changes of material: "triangles are free" (from the sea) was wrong.
 - True graphics time here (`each.mjs`, last pass = 30), old -> new: forest night 488 -> 311, storm 463 -> 321, cliffs 320 -> 215. Triangles in the forest 880k -> 443k, draws 132 -> 94, page script a picture 0.62 -> 0.50 ms, GL calls 1059 -> 735. By proportion about 14 ms in the forest, 17 in the storm: the storm may miss 60 without automatic resolution.
@@ -564,3 +564,16 @@ Temporary: `?box=b` drives the old gearbox for the blind test. Delete `sim/boxTe
 - Touch controls come from a touch on the road, or from a tap in a menu only on phones and tablets (`finger` in `input.js`).
 - The stick itself: on the ROG Ally Chrome and Thorium open only Steam's virtual pad (28de:11ff), which stays silent under Steam's desktop layout. Not something a page can change. Settings > Controls says whether a controller is seen and what to do.
 - Time of day was below the screen on phones lying down up to 820 px wide (one-column layout). Checked at nine sizes. The pause menu lying down now shows every item.
+
+## GT 710, full report 9 on Lite, 2027-01-02 (not committed)
+- 56 of 71 scenes at 59 fps or more (22 at about 60 before), 3 under 50 (15 before): forest storm 46.4, starlings 48.8, forest night 49.4. Also short: lanterns and ship in the mist 52.4, drone show 52.8, visitor 53.0, stars 55.0, forest day 56.2, marathon and beacons 56.8.
+- Scripts about 5 to 7 ms a frame, was 8 to 12: no longer the limit. The pauses at Bridge, day and Hanging bridge, day are gone (worst frame 17 ms in both).
+- A finished frame: 11.9 to 13.5 ms in most places, cliffs 16.0, carnival 16.7, mist 17.3, forest 18.0, storm 21.2. The 12 ms target is met only at the pass; my estimate (forest 14, storm 17) was too hopeful. The graphics are the limit.
+- Automatic resolution was off. After the test, at 1370 and 1373 s, pauses of 1.4 and 1.8 s: cause not looked into, probably putting the player's own world back.
+- The user drove it on 2027-01-02: fine as it is. The stick on the ROG Ally works too. No more work on either. If ever wanted: leaves of near trees and far trees in the forest.
+
+## Sprint races, step 1, 2027-01-02: committed, the user said "works perfect"
+- Agreed prompt: real cars for everyone, no catch-up, free drive untouched. Step 1 is one race: 5 km, three others, one level ("steady"), all in the player's own vehicle, on a twisty road. Step 2 only if it is fun: 2/5/10 km, 3/6/11 others, four levels, link, 100,000 simulated races, a race scene in the performance test. Not in it: laps, online board, damage marks.
+- `race/line.js` (best way and speeds), `driver.js` (only pedals and wheel), `bump.js` (two real cars touching), `race.js` (grid, places, gaps, result), all pure; `session.js`, `gate.js` draw it; `ui/Race.jsx`. Loaded only when Race is opened. `startRace` / `leaveRace` in `engine.js` keep the drive that was going on.
+- The others use the player's model in its lighter shape. Same recording for the nearest one's engine.
+- Tools: `rsim.mjs` (races without a picture), `ceil.mjs` (how fast is possible), `race.mjs`, `rlook.mjs` (in the game).

@@ -988,3 +988,17 @@ test('a tap in a menu does not bring the touch controls to a handheld, and Steam
     pads = []; agent = 'Linux; Android 14'; const phone = createInput(); phone.finger(false); assert.equal(phone.device, 'touch', 'phone, menu');
   } finally { for (const [k, d] of was) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; }
 });
+
+test('race: everyone is a real car with legal pedals, all of them arrive, and the same road gives the same race', async () => {
+  const { createRace } = await import('./ZenDrive/race/race.js'), run = (seed, vehicle) => {
+    const { road, terrain } = world(seed, 'windy'), r = createRace({ road, terrain, vehicle, near: START_S + 150, length: 2000, rivals: 3, seed }), log = [];
+    for (const e of r.field) { assert.equal(e.car.spec, VEHICLES[vehicle]); const go = e.car.update; e.car.update = (dt, i) => { assert.ok(i.throttle >= 0 && i.throttle <= 1 && i.brake >= 0 && i.brake <= 1 && Math.abs(i.steer) <= 1, 'no more than a pedal can do'); const m = e.car.motion, was = m.speed; go(dt, i); if (!e.car.impact) assert.ok(m.speed - was <= e.car.spec.handling.launch * dt * 1.4 + 0.05, `${vehicle} pushed from ${was} to ${m.speed}`); if (r.time < 0) assert.ok(m.speed < 0.5, 'nobody leaves early'); }; }
+    while (!r.over && r.time < 200) r.update(1 / 60); assert.ok(r.over, `${vehicle} on ${seed}: not everyone arrived`); for (const e of r.field) log.push(e.end.toFixed(3)); assert.equal(r.order[0].end, Math.min(...r.field.map(e => e.end))); assert.ok(r.gap(r.order[3], r.order[0]) > 0); return log.join();
+  };
+  for (const [seed, vehicle] of [[3, 'halcyon'], [8, 'bus'], [14, 'scrambler']]) run(seed, vehicle); assert.equal(run(5, 'rally'), run(5, 'rally'));
+});
+
+test('race: in a collision neither car gains, and both feel it', async () => {
+  const { bump } = await import('./ZenDrive/race/bump.js'), c = VEHICLES.lasley, C = VEHICLES.bus, a = { x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 30, speed: 30, yawRate: 0, drift: 0 }, b = { x: 0.3, y: 0, z: 6, yaw: 0, vx: 0, vz: 10, speed: 10, yawRate: 0, drift: 0 };
+  const push = () => c.mass * a.vz + C.mass * b.vz, energy = () => c.mass * (a.vx ** 2 + a.vz ** 2) + C.mass * (b.vx ** 2 + b.vz ** 2), p = push(), e = energy(); assert.ok(bump(a, c, b, C) > 15); assert.ok(Math.abs(push() - p) < 1e-9); assert.ok(energy() < e); assert.ok(a.speed < 30 && b.speed > 10); assert.ok(b.speed - 10 < 30 - a.speed, 'the bus hardly notices');
+});

@@ -8,7 +8,7 @@ import { TimeArc } from './TimeArc.jsx';
 
 const css = p => `rgb(${p.a.map(v => Math.round(255 * Math.min(1, v * 1.25) ** (1 / 2.2))).join(' ')})`;
 
-export function MainMenu({ game, settings, odometer, onDrive, onChange, onSettings, onLeave, onTick }) {
+export function MainMenu({ game, settings, odometer, onRace, onDrive, onChange, onSettings, onLeave, onTick }) {
   const first = useRef(null), [paint, setPaint] = useState(false), [sky, setSky] = useState(false), [garage, setGarage] = useState(false), current = PAINTS.find(p => p.id === settings.paint);
   // In the middle of a drive, and on the next visit too, this screen is the last overlook with the car parked at it.
   const midway = game.midway, far = m => settings.units === 'mph' ? `${(m / 1609.34).toFixed(1)} mi` : `${(m / 1000).toFixed(1)} km`;
@@ -20,6 +20,7 @@ export function MainMenu({ game, settings, odometer, onDrive, onChange, onSettin
       <nav>
         <button type="button" ref={first} className="zd-primary" onClick={() => onDrive()}>{midway ? <>Continue <small>{far(game.stats.trip)}</small></> : 'Drive'}</button>
         {midway && <button type="button" onClick={() => onDrive(true)}>New drive</button>}
+        <button type="button" onClick={() => { onRace(); onTick(); }}>Race</button>
         <button type="button" onClick={() => { setGarage(true); setPaint(false); game.showShot(0); onTick(); }}>Garage <small>{VEHICLES[settings.vehicle].name}</small></button>
         <button type="button" aria-expanded={paint} onClick={() => { setPaint(v => !v); onTick(); game.showShot(paint ? 1 : 0); }}>Paint <small>{current.name}</small></button>
         {paint && <div className="zd-paints" role="group" aria-label="Paint colour">{PAINTS.map(p => <button key={p.id} type="button" aria-pressed={p.id === settings.paint} aria-label={p.name} title={p.name} style={{ '--c': css(p) }} onClick={() => { onChange({ paint: p.id }); onTick(); }} />)}</div>}

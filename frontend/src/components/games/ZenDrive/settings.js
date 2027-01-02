@@ -42,7 +42,7 @@ export function readDrive(s) {
 /** The hour the menu opens at: where the last drive had got to, unless another was chosen since. */
 export function openingHour(s) { const d = readDrive(s); return d && d.set === s.hour ? d.hour : s.hour; }
 export function saveDrive(game, s) {
-  if (game.testing || (game.state === 'menu' && !game.midway) || !(game.stats.trip >= 300) || !game.mark) return; const { s: at, trip, top, time, turns } = game.mark;
+  if (game.testing || game.race || (game.state === 'menu' && !game.midway) || !(game.stats.trip >= 300) || !game.mark) return; const { s: at, trip, top, time, turns } = game.mark;
   try { localStorage.setItem(DRIVE, JSON.stringify({ s: at, trip, top, time, hour: game.hour, set: s.hour, seed: s.seed, curves: s.curves, turns })); } catch { /* private mode */ }
 }
 

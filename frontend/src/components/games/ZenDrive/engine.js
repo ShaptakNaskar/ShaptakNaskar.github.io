@@ -72,11 +72,11 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
   if (disposed) return null;
 
   const atmosphere = createAtmosphere(renderer), post = createPost(renderer), materials = createGroundMaterials(assets); scene.add(atmosphere.dome); cleanup.push(() => atmosphere.dispose(), () => post.dispose(), () => materials.dispose());
-  const probe = {}, rain = createRain(), weather = createWeather({ mode: settings.weather, seed: settings.seed }), contact = (m, spec) => { if (game.testing) return 0; let hit = 0; contact.side = 1; for (const t of [passage?.shaft ? null : traffic, turning]) { const h = t?.collide(m, spec.halfWidth, spec.reach, spec.mass) ?? 0; if (h > hit) { hit = h; contact.side = t.hitSide; } } return hit; }; scene.add(rain.mesh); cleanup.push(() => rain.dispose());
+  const probe = {}, rain = createRain(), weather = createWeather({ mode: settings.weather, seed: settings.seed }), contact = (m, spec) => { if (game.testing) return 0; if (game.race) { const hit = game.race.touch(m, spec); contact.side = game.race.side; return hit; } let hit = 0; contact.side = 1; for (const t of [passage?.shaft ? null : traffic, turning]) { const h = t?.collide(m, spec.halfWidth, spec.reach, spec.mass) ?? 0; if (h > hit) { hit = h; contact.side = t.hitSide; } } return hit; }; scene.add(rain.mesh); cleanup.push(() => rain.dispose());
   let traffic = null, moments = null, turning = null, trafficModel = null, overlooks = null, overlookModel = null; let obstacles = [], sinking = 0, blinking = null, road, terrain, vegetation, world, landmarks, places, fireworks, car;
   // The garage: the Halcyon is always here, everything else loads on first visit.
   const keepShaders = createKeeper(renderer);
-  const garage = new Map([['halcyon', (async () => { const m = thin(inFront(oneShadow(createCarModel(assets))), 'halcyon'); if (quality.lite) await m.lite(); return m; })()]]), fetchModel = id => { if (!garage.has(id)) garage.set(id, (VEHICLES[id].bike ? loadBikeModel : loadGarageModel)(id, VEHICLES[id]).then(oneShadow).then(inFront).then(async m => { thin(m, id); if (quality.lite) await m.lite(); return m; }).catch(e => { garage.delete(id); throw e; })); return garage.get(id); }; cleanup.push(() => garage.forEach(p => p.then(m => m.dispose(), () => {})));
+  const garage = new Map([['halcyon', (async () => { const m = thin(inFront(oneShadow(createCarModel(assets))), 'halcyon'); if (quality.lite) await m.lite(); return m; })()]]), loadModel = id => (VEHICLES[id].bike ? loadBikeModel : loadGarageModel)(id, VEHICLES[id]), fetchModel = id => { if (!garage.has(id)) garage.set(id, loadModel(id).then(oneShadow).then(inFront).then(async m => { thin(m, id); if (quality.lite) await m.lite(); return m; }).catch(e => { garage.delete(id); throw e; })); return garage.get(id); }; cleanup.push(() => garage.forEach(p => p.then(m => m.dispose(), () => {})));
   let vehicle = settings.vehicle, model = await fetchModel(vehicle).catch(() => { vehicle = 'halcyon'; return fetchModel(vehicle); }), leaving = null, arriving = 1, swap = 0; scene.add(model.root); model.setPaint(settings.paint, true); if (disposed) return null;
   const key = new THREE.DirectionalLight(0xffffff, 1); key.castShadow = true; key.shadow.mapSize.set(quality.shadow, quality.shadow); key.shadow.bias = -0.0004; key.shadow.normalBias = 0.05; key.shadow.radius = 1.6; scene.add(key, key.target);
   const shadowCam = key.shadow.camera; shadowCam.near = 1; shadowCam.far = 420;
@@ -196,8 +196,9 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
       let c = game.autopilot ? game.autopilot() : controls;
       if (driving && game.cruise) { if (c.brake > 0.05 || c.handbrake) { game.cruise = 0; emit('cruise', 0); } else if (c.throttle < 0.05) c = { ...c, throttle: clamp((game.cruise - car.motion.speed) * 0.6 + 0.22, 0, 1) }; }
       if (game.state === 'stop' && game.play) playOn(dt);
+      if (game.race) c = game.race.controls(c, dt);
       const away = !!passage.shaft; obstacles = away || car.surface.tunnel ? [] : terrain.pier.solids(car.motion.x, car.motion.z, 14, overlooks.solids(car.motion.x, car.motion.z, car.surface.s, world.near(car.motion.x, car.motion.z, 14, vegetation.trunks(car.motion.x, car.motion.z, 14, moments.solids(car.motion.x, car.motion.z, [])))));
-      const before = car.motion.distance; car.update(dt, c); game.stuck = (c.throttle > 0.4 || c.brake > 0.4) && !c.handbrake && car.motion.speed < 0.6 ? (game.stuck ?? 0) + dt : 0; // on the pedal and going nowhere, in seconds
+      const before = car.motion.distance; car.update(dt, c); game.race?.update(dt); game.stuck = (c.throttle > 0.4 || c.brake > 0.4) && !c.handbrake && car.motion.speed < 0.6 ? (game.stuck ?? 0) + dt : 0; // on the pedal and going nowhere, in seconds
       if (!passage.shaft) { const q = car.surface, k = road.regions.forkNear(q.s ?? 0), d = k ? q.s - k.s : -1e9; if (k && !k.taken && d > -900 && d < FORK.exit) tube.entry(terrain.spur(k.s + 10).road, k); else if (!k?.taken || d > FORK.exit + 900) tube.clear(); }
       try { if (passage.job) passage.job.work(performance.now() + (game.loadMs ?? 7)); passage.update(dt, car, current()); if (passage.shaft && passage.time > PATIENCE) throw new Error('the tunnel took too long'); }
       catch (e) { console.warn('Out by the old road:', e); const { fork } = passage.shaft, turns = passage.turns; blink(() => { game.toTurns(turns, fork.s + FORK.tail); }); passage.job = { ready: () => false, work() {}, cancel() {} }; passage.time = -1e9; }
@@ -212,11 +213,11 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
         if (!shaftOn) traffic.update(dt, { s: main.s, lateral: main.lateral, v: along(main) }, dusk, weather.wet); if (turning) { turning.level = settings.traffic; turning.turn(dt, shaftOn ? null : traffic, { s: on.s, lateral: on.lateral, v: along(on) }, !side, dusk, weather.wet); }
         game.nearby = turning && !shaftOn ? [...traffic.cars, ...turning.cars] : (turning ?? traffic).cars; for (const t of [shaftOn ? null : traffic, turning]) { if (!t) continue; if (t.honk) emit('honk', t.honk); if (t.nearMiss && driving) { emit('near', t.nearMiss); input.rumble(0.12, 120, 0.4); } }
       }
-      if (!passage.shaft && !car.surface.side && (driving || moments.now)) { // surprises
+      if (!passage.shaft && !car.surface.side && !game.race && (driving || moments.now)) { // surprises
         const q = car.surface, m = car.motion, along = m.vx * Math.sin(q.heading) + m.vz * Math.cos(q.heading), facing = Math.cos(m.yaw - q.heading) < 0 ? -1 : 1; if (moments.now ? !game.testing || game.staging : !game.testing) { const had = moments.now, on = moments.update(dt, { s: q.s, d: q.lateral, v: Math.abs(along), dir: Math.abs(along) > 2 ? Math.sign(along) : facing, x: m.x, y: car.pose.y ?? m.y, z: m.z, yaw: m.yaw }, { night: U.uNight.value, rain: weather.rain, fog: weather.fog, wind: weather.wind, cloud: weather.cloud }, traffic.cars); if (on && on !== had) emit('surprise', on.kind); for (const w of on?.said ?? []) emit('moment', { say: w, kind: on.kind, at: on.sound?.at ?? on.parts[0] }); }
         const stop = moments.block(); if (!turning) traffic.merging = stop === null ? null : () => [{ s: stop, length: 9, v: 0 }];
       }
-      if (driving && !game.testing && !passage.shaft && !car.surface.tunnel) { const n = overlooks.passed(car.surface.s ?? 0); if (n !== game.last) { const past = Math.max(n, game.last); mark(past); game.last = n; } }
+      if (driving && !game.testing && !game.race && !passage.shaft && !car.surface.tunnel) { const n = overlooks.passed(car.surface.s ?? 0); if (n !== game.last) { const past = Math.max(n, game.last); mark(past); game.last = n; } }
       if (car.landing > 0.9) { input.rumble(clamp(car.landing / 6, 0.2, 0.9), 150); emit('landing', car.landing); }
       if (car.impact > 0.6) { rig.shake = Math.min(1, rig.shake + car.impact * 0.09); input.rumble(clamp(car.impact / 9, 0.2, 1), 180); emit('impact', car.impact); }
     }
@@ -233,11 +234,11 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
       const nose = [Math.sin(p.yaw), Math.cos(p.yaw)], at = off => ({ ...view, x: view.x + nose[0] * off, z: view.z + nose[1] * off, y: view.y + (off ? groundAt(view.x + nose[0] * off, view.z + nose[1] * off) - groundAt(view.x, view.z) : 0) }), rolling = (v, off, rate) => { const w = car.wheels.map(q => ({ ...q, spin: q.spin + off / rate })); return { ...car, wheels: w, pose: v ? { ...p, pitch: v } : p }; };
       if (leaving) { leaving.t += dt; const t = leaving.t, off = 4.2 * t * t; leaving.model.update(rolling(-0.03, off, 0.33), dt, at(off)); if (t > 2.6) { scene.remove(leaving.model.root); leaving = null; } }
       if (arriving < 1) { arriving = Math.min(1, arriving + dt / 1.7); const k = (1 - arriving) ** 2.4, off = -22 * k; model.update(rolling(arriving > 0.75 && arriving < 0.98 ? 0.018 * Math.sin((arriving - 0.75) / 0.23 * Math.PI) : 0, off, car.spec.wheelRadius), dt, at(off)); } else model.update(car, dt, view); }
-    if (live) effects.update(dt, car); { const q = car.spec; U.uCarSize.value.set(q.lamp.z, q.lamp.y, q.length / 2 + 0.12, q.halfWidth + 0.05); }
+    game.race?.draw(dt, view, camera); if (live) effects.update(dt, car); { const q = car.spec; U.uCarSize.value.set(q.lamp.z, q.lamp.y, q.length / 2 + 0.12, q.halfWidth + 0.05); }
     forward.set(0, 0, 1).applyQuaternion(model.root.quaternion); U.uCarPos.value.copy(model.root.position); U.uCarDir.value.copy(forward); U.uHead.value = model.lamp.head * lerp(9, 8, night) * (1 - 0.35 * weather.over * atmosphere.day); U.uTail.value = (model.lamp.head * 0.05 + model.lamp.tail * 0.5) * lerp(1.6, 0.75, night);
     { const q = car.surface, reach = m.speed * 1.3, on = Math.abs(q.lateral ?? 99) < 9 && Math.cos(m.yaw - (q.heading ?? 0)) > 0.5; view.bend = on ? pathNow().at((q.s ?? 0) + reach, probe).heading - q.heading : 0; }
     rig.lookBack = driving && input.state.lookBack; rig.look.yaw = damp(rig.look.yaw, driving ? (input.state.lookX || 0) * -1.6 : 0, 8, dt); rig.look.pitch = damp(rig.look.pitch, driving ? (input.state.lookY || 0) * 0.35 : 0, 8, dt);
-    game.path = pathNow(); if (away) game.parkedAt = null; else { // Overlooks: which is near, are we parked at one, and what is the viewer pointed at?
+    game.path = pathNow(); if (away || game.race) game.parkedAt = null; else { // Overlooks: which is near, are we parked at one, and what is the viewer pointed at?
       const q = car.surface, here = overlooks.nearest(q.s ?? 0), other = overlooks.next(q.s ?? 0).n; game.parkedAt = driving ? overlooks.parkedAt(q.s, q.lateral, m.speed) : game.parkedAt; const a = overlooks.get(game.viewing ?? here), b = overlooks.get(other === a.n ? other + 1 : other); { const n = Math.max(a.n, b.n) + 1; if (overlooks.ready(n)) overlookModel?.prepare(overlooks.get(n)); else for (let i = 0; i < 2; i++) overlooks.prepare(n); } overlookModel?.update(dt * (live ? 1 : 0), [a, b], view, weather.storm, game.state === 'viewer' ? { n: a.n, yaw: rig.viewer.yaw, pitch: rig.viewer.pitch } : null);
       if (game.state === 'viewer') {
         const o = a, w = rig.viewer, i = input.state, ease = w.fov / 9; w.since += dt; w.yaw += (-i.steer - (i.lookX || 0)) * 0.34 * ease * dt; w.pitch += ((i.throttle - i.brake) - (i.lookY || 0)) * 0.22 * ease * dt;
@@ -270,6 +271,7 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
     atmosphere.keepClouds(); game.without?.(); if (stale) applySize(); if (game.repeat) post.finish(); const t0 = performance.now(); renderer.info.reset(); if (game.repeat) { post.aside(true); for (let i = 0; i < game.repeat; i++) post.render(scene, camera, dt); game.askMs = (performance.now() - t0) / game.repeat; post.finish(); } else post.render(scene, camera, dt); game.drawing = performance.now() - t0; if (game.repeat) { post.aside(false); post.show(); } game.gpuMs = game.cost.draw = game.drawing / (game.repeat || 1); game.draws = renderer.info.render.calls; game.triangles = renderer.info.render.triangles;
   }
 
+  let waiting = null, before = null; game.race = null; cleanup.push(() => waiting?.dispose()); // a race: the other cars, and the drive it interrupts
   let change = 0; game.changing = null;
   function setLevel() {
     Object.assign(quality, tier(settings.quality)); if (LITE.on !== quality.lite) { LITE.on = quality.lite; scene.traverse(o => { for (const m of [o.material].flat()) if (m) m.needsUpdate = true; }); }
@@ -314,11 +316,27 @@ export async function createEngine(canvas, { settings, hour = settings.hour, ear
     async setVehicle(id) { const ticket = ++swap; if (id === vehicle || !VEHICLES[id]) return true; let next; try { next = await fetchModel(id); if (disposed || ticket !== swap || (game.state !== 'menu' && !game.testing)) return false; next.setPaint(settings.paint, true); if (quality.lite) await next.lite?.(); scene.add(next.root); await renderer.compileAsync?.(next.root, camera, scene); if (disposed || ticket !== swap || (game.state !== 'menu' && !game.testing)) { if (next !== model) scene.remove(next.root); return false; } } catch (e) { console.warn('That car could not be loaded', e); return false; } if (leaving && leaving.model !== next) scene.remove(leaving.model.root); leaving = { model, t: 0 }; model = next; arriving = 0; vehicle = settings.vehicle = id; car.setVehicle(id); emit('vehicle', id); return true; },
     toggleCruise() { game.cruise = game.cruise ? 0 : car.motion.speed > 5 ? car.motion.speed : 0; emit('cruise', game.cruise); },
     setWeather(mode, now) { settings.weather = mode; weather.set(mode, now); }, setTraffic(level) { settings.traffic = level; traffic.level = level; if (turning) turning.level = level; },
-    resetCar() { effects.clear(); const s = car.surface.s; (car.surface.side || passage.shaft ? turning : traffic)?.makeRoom(s); car.place(s, 1.95, 0, pathNow()); rig.reset(car.motion.yaw); post.cut(); emit('reset'); },
+    resetCar() { if (game.race && (!game.race.rules.running || game.race.rules.mine.end !== null)) return; effects.clear(); const s = car.surface.s; (car.surface.side || passage.shaft ? turning : traffic)?.makeRoom(s); car.place(s, 1.95, 0, pathNow()); rig.reset(car.motion.yaw); post.cut(); emit('reset'); },
     /** Pull up at an overlook in the middle of a drive: the main menu, right there, with the trip still running. */
     /** The same world with other turns taken. */
     toTurns(turns, s) { const o = road.options; buildWorld(o.seed, o.curves, o.layout, turns); if (s !== undefined) game.goTo(s); },
     pullUp(n) { return blink(() => { const { s } = game.mark.n === n ? game.mark : terrain.viewpoint(n); game.cruise = 0; if (passage.shaft || String(road.options.turns) !== String(game.mark.turns)) game.toTurns(game.mark.turns); game.goTo(s, PARK.lateral); parkAt(s); game.midway = true; mark(n); game.setState('menu'); rig.to('menu', 0); }); },
+    /** Race: the others are fetched when the panel opens. `best` tells the player's best time on a road. */
+    async openRace() {
+      const { createSession, bestTime, PLAN } = await import('./race/session.js'); if (waiting && (waiting.vehicle !== vehicle || waiting.dead)) { waiting.dispose(); waiting = null; }
+      waiting ??= await createSession({ game, scene, emit, build: async id => { const m = thin(oneShadow(id === 'halcyon' ? createCarModel(assets) : await loadModel(id)), id); await m.lite(); return m; }, solids: (x, z, s) => overlooks.solids(x, z, s, world.near(x, z, 14, vegetation.trunks(x, z, 14, []))) }, { ...PLAN }); if (disposed) waiting.dispose();
+      return { plan: waiting.plan, best: seed => bestTime({ ...waiting.plan, seed }, vehicle) };
+    },
+    /** To the grid of road no. `seed`; what was going on before is kept and comes back with leaveRace(). */
+    startRace(seed) {
+      if (!waiting) return false; return blink(() => {
+        const s = waiting, same = game.race && road.options.seed === seed; if (!game.race) before = { ...road.options, turns: road.options.turns.slice(), stats: { ...game.stats }, midway: game.midway, mark: { ...game.mark }, last: game.last, paused: null };
+        s.plan.seed = game.raceSeed = seed; s.clear(); game.race = null; game.cruise = 0; effects.clear(); traffic.clear(); if (!same) buildWorld(seed, s.plan.curves); game.stats = { trip: 0, top: 0, time: 0 }; const me = s.line(); game.goTo(me.s, me.d); traffic.level = 'none'; game.race = s; game.stuck = 0; game.setState('drive'); rig.to(DRIVE_CAMS[game.camera], 0); emit('race', true);
+      });
+    },
+    leaveRace() {
+      if (!game.race) return false; return blink(() => { const b = before; before = null; game.race.clear(); game.race = null; effects.clear(); buildWorld(b.seed, b.curves, b.layout, b.turns); Object.assign(game, { stats: b.stats, mark: b.mark, last: b.last, midway: b.midway }); game.goTo(b.mark.s, PARK.lateral); parkAt(b.mark.s); game.setState('menu'); rig.to('menu', 0); emit('race', false); });
+    },
     openStop() { const n = game.parkedAt; return n !== null && n !== undefined && game.state === 'drive' && game.pullUp(n); },
     /** The last overlook the car has passed, whichever way it was going, or the first. */
     toLastOverlook() { return game.pullUp(game.mark.n); },

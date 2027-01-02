@@ -10,15 +10,15 @@ function Pad({ input }) {
   return <p className="zd-credit" role="status">{id ? <>Controller: {id.replace(/\s*\((STANDARD GAMEPAD )?.*$/i, '')}.</> : 'Controller: none seen yet. Press one of its buttons. If Steam is running it may be holding on to it: start the browser from Steam, or choose the Gamepad template for the Desktop Layout in Steam’s controller settings.'}</p>;
 }
 
-export function SettingsDialog({ ref, input, settings: s, changing, onChange, onTest }) {
+export function SettingsDialog({ ref, racing, input, settings: s, changing, onChange, onTest }) {
   return (
     <dialog ref={ref} className="zd-settings" aria-labelledby="zd-settings-title" closedby="any">
       <header><h1 id="zd-settings-title">Settings</h1><form method="dialog"><button autoFocus>Done</button></form></header>
       <div className="zd-settings-body">
         <section><h2>Drive</h2>
-          <Choice label="Road" name="curves" value={s.curves} options={[['easy', 'Sweeping'], ['normal', 'Mixed'], ['windy', 'Twisty']]} onChange={v => onChange({ curves: v })} note="Changing the road starts you back at the overlook." />
+          {!racing && <Choice label="Road" name="curves" value={s.curves} options={[['easy', 'Sweeping'], ['normal', 'Mixed'], ['windy', 'Twisty']]} onChange={v => onChange({ curves: v })} note="Changing the road starts you back at the overlook." />}
           <Choice label="Weather" name="weather" value={s.weather} options={Object.entries(SKY_NAMES)} onChange={v => onChange({ weather: v })} />
-          <Choice label="Traffic" name="traffic" value={s.traffic} options={[['none', 'None'], ['light', 'Light'], ['normal', 'Normal'], ['busy', 'Busy']]} onChange={v => onChange({ traffic: v })} />
+          {!racing && <Choice label="Traffic" name="traffic" value={s.traffic} options={[['none', 'None'], ['light', 'Light'], ['normal', 'Normal'], ['busy', 'Busy']]} onChange={v => onChange({ traffic: v })} />}
           <Choice label="Gearbox" name="gearbox" value={s.transmission} options={[['automatic', 'Automatic'], ['manual', 'Manual']]} onChange={v => onChange({ transmission: v })} note={s.transmission === 'manual' ? 'Shift with Q and E, or the shoulder buttons.' : null} />
           <Choice label="Speed in" name="units" value={s.units} options={[['kmh', 'km/h'], ['mph', 'mph']]} onChange={v => onChange({ units: v })} />
           <Choice label="Instruments" name="dash" value={s.dash} options={[['road', 'Road strip'], ['analogue', 'Analogue dash']]} onChange={v => onChange({ dash: v })} />
@@ -29,7 +29,7 @@ export function SettingsDialog({ ref, input, settings: s, changing, onChange, on
           <Range label="Brightness" value={s.brightness} min={0.7} max={1.4} onChange={v => onChange({ brightness: v })} />
           <Range label="Motion blur" value={s.motionBlur} onChange={v => onChange({ motionBlur: v })} /><Range label="Camera shake and tilt" value={s.cameraMotion} onChange={v => onChange({ cameraMotion: v })} />
           <Choice label="Performance" name="meter" value={s.meter} options={[['off', 'Hidden'], ['fps', 'Frame rate'], ['full', 'Everything']]} onChange={v => onChange({ meter: v })} />
-          <div className="zd-tests"><button type="button" className="zd-test-button" onClick={() => onTest('quick')}>Performance test, 4 minutes</button><button type="button" className="zd-test-button" onClick={() => onTest('full')}>Full test of everything, 10 minutes</button><button type="button" className="zd-test-button" onClick={() => onTest('lite')}>What is slow on Lite, 3 minutes</button><button type="button" className="zd-test-button" onClick={() => onTest('heat')}>Heat test, 5 minutes</button></div><p className="zd-credit">Drives by itself with its own fixed settings, then puts yours back and gives you a report to copy. Nothing is sent anywhere.</p></section>
+          {!racing && <div className="zd-tests"><button type="button" className="zd-test-button" onClick={() => onTest('quick')}>Performance test, 4 minutes</button><button type="button" className="zd-test-button" onClick={() => onTest('full')}>Full test of everything, 10 minutes</button><button type="button" className="zd-test-button" onClick={() => onTest('lite')}>What is slow on Lite, 3 minutes</button><button type="button" className="zd-test-button" onClick={() => onTest('heat')}>Heat test, 5 minutes</button></div>}<p className="zd-credit">Drives by itself with its own fixed settings, then puts yours back and gives you a report to copy. Nothing is sent anywhere.</p></section>
         <section><h2>Sound</h2>
           <Range label="Overall" value={s.master} onChange={v => onChange({ master: v })} /><Range label="Car" value={s.effects} onChange={v => onChange({ effects: v })} /><Range label="Coast" value={s.ambience} onChange={v => onChange({ ambience: v })} /><Range label="Music" value={s.music} onChange={v => onChange({ music: v })} />
           <Choice label="On the road" name="tunes" value={s.tunes} options={[['songs', 'Songs'], ['calm', 'Quiet music']]} onChange={v => onChange({ tunes: v })} /></section>
