@@ -90,7 +90,7 @@ export default function ZenDrive() {
       {screen === 'loading' && <Loading {...load} />}
       {ready && <>
         <Hud game={ready} visible={screen === 'drive' && settings.hud} settings={settings} device={device} />
-        {screen === 'menu' && setup && <RaceSetup game={ready} invited={invited.current} onStart={race} onClose={() => setSetup(false)} />}
+        {screen === 'menu' && setup && <RaceSetup key={settings.vehicle} game={ready} invited={invited.current} onStart={race} onClose={() => setSetup(false)} />}
         {racing && <RaceHud game={ready} mph={settings.units === 'mph'} visible={screen === 'drive'} />}
         {racing && screen === 'result' && <RaceResult game={ready} onAgain={() => race(ready.race.plan)} onOther={() => race({ ...ready.race.plan, seed: newSeed() })} onLeave={leaveRace} />}
         {screen === 'menu' && !setup && <MainMenu onRace={() => setSetup(true)} game={ready} settings={settings} odometer={readOdometer()} onDrive={drive} onChange={change} onSettings={() => dialog.current.showModal()} onLeave={() => navigate('/games')} onTick={() => sound.current?.tick()} />}

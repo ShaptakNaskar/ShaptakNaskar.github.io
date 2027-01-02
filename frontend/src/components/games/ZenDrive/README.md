@@ -218,9 +218,9 @@ Songs: Kevin MacLeod (incompetech.com), CC BY 4.0, http://creativecommons.org/li
 Levelled and compressed.
 Engines (all first-party CC0 or CC BY 3.0/4.0, cut into cycle-aligned loops and levelled):
 - Tiara GT: "2002-Honda-F20C.ogg" by Tyler Riddle (Wikimedia Commons, CC BY 3.0).
-- Saba V12: cheesepuff (freesound.org/s/112075/), Heigh-hoo (freesound.org/s/106559/), victormalloy (freesound.org/s/113212/) — CC0 1.0.
+- Saba V12: Lamborghini Murciélago LP640 V12 preset generated with engine-sound-synth by RawCommit (github.com/rawcommit-dev/engine-sound-synth, MIT).
 - Halcyon: jerry.berumen (freesound.org/s/772802/), ikbenraar (freesound.org/s/415276/) — CC BY 4.0.
-- Phoenix 455: pastori666 (freesound.org/s/384057/, CC BY 4.0), VacekH (freesound.org/s/205509/, CC0 1.0), FFKoenigsegg20012017 (freesound.org/s/339703/, CC0 1.0).
+- Phoenix 455: Ford Mustang GT (5.0 Coyote V8) preset generated with engine-sound-synth by RawCommit (github.com/rawcommit-dev/engine-sound-synth, MIT).
 - MV6 Rallye: SkyernAklea (freesound.org/s/623436/) — CC BY 4.0.
 - Bokaroo: deleted_user_1995570 (freesound.org/s/234902/), jodybruchon (freesound.org/s/519577/) — CC0 1.0.
 - Lasley: lovretta (freesound.org/s/141240/) — CC0 1.0.

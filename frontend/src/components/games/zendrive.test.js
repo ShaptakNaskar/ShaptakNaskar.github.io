@@ -454,21 +454,56 @@ test('weak graphics chips start on Lite, and nobody else does', async () => {
 
 test('a recorded engine plays cleanly at every speed, never repeats, and is on disk and credited', async () => {
   const { ENGINE_WORKLET } = await import('./ZenDrive/audio/engineWorklet.js'), { VEHICLES } = await import('./ZenDrive/sim/vehicles.js'), { readFileSync, statSync } = await import('node:fs'), { fileURLToPath } = await import('node:url'), at = f => fileURLToPath(new URL(f, import.meta.url));
-  const names = Object.values(VEHICLES).map(v => v.engine.recording).filter(Boolean); assert.ok(names.length); assert.match(readFileSync(at('./ZenDrive/ui/SettingsDialog.jsx'), 'utf8'), /Honda F20C recorded by Tyler Riddle, CC BY 3\.0/); for (const [id, by] of Object.entries({ saba: 'cheesepuff', halcyon: 'jerry.berumen', phoenix: 'pastori666', rally: 'SkyernAklea', bokaroo: 'jodybruchon', lasley: 'lovretta', scrambler: 'valeriocn', bus: 'MAN SG 220' })) { assert.ok(names.includes(id), `${id} has a recording`); assert.ok(readFileSync(at('./ZenDrive/ui/SettingsDialog.jsx'), 'utf8').includes(by), `${id}: ${by} is credited`); }
+  const names = Object.values(VEHICLES).map(v => v.engine.recording).filter(Boolean); assert.ok(names.length); assert.match(readFileSync(at('./ZenDrive/ui/SettingsDialog.jsx'), 'utf8'), /Honda F20C recorded by Tyler Riddle, CC BY 3\.0/); for (const [id, by] of Object.entries({ saba: 'RawCommit', halcyon: 'jerry.berumen', phoenix: 'RawCommit', rally: 'SkyernAklea', bokaroo: 'jodybruchon', lasley: 'lovretta', scrambler: 'valeriocn', bus: 'MAN SG 220' })) { assert.ok(names.includes(id), `${id} has a recording`); assert.ok(readFileSync(at('./ZenDrive/ui/SettingsDialog.jsx'), 'utf8').includes(by), `${id}: ${by} is credited`); }
   let Engine; new Function('sampleRate', 'AudioWorkletProcessor', 'registerProcessor', ENGINE_WORKLET)(48000, class { port = {}; }, (n, c) => { Engine = c; });
   for (const name of names) {
     const meta = JSON.parse(readFileSync(at(`../../../public/zendrive/engines/${name}.json`), 'utf8')); assert.ok(statSync(at(`../../../public/zendrive/engines/${name}.flac`)).size < 600e3);
-    for (const l of meta.levels) { assert.ok(l.at + l.len <= meta.length); assert.ok(l.joints.length > 8); for (const [from, to] of l.joints) for (const [t] of to) { const beats = (t - from) / l.beat; assert.ok(Math.abs(beats - Math.round(beats)) < 0.06, 'a jump lands on the beat'); } }
+    for (const l of [...meta.levels, ...(meta.off ?? [])]) { assert.ok(l.at + l.len <= meta.length); assert.ok(l.joints.length > 8); for (const [from, to] of l.joints) for (const [t] of to) { const beats = (t - from) / l.beat; assert.ok(Math.abs(beats - Math.round(beats)) < 0.06, 'a jump lands on the beat'); } }
     // stand-in sound: a tone on the beat, so that any fault in the player itself shows
-    const samples = new Float32Array(meta.length); for (const l of meta.levels) for (let i = 0; i < l.len; i++) samples[l.at + i] = 0.2 * Math.sin(2 * Math.PI * (i - l.first) / l.beat);
-    const e = new Engine(); e.port.onmessage({ data: { samples, scale: 1, levels: meta.levels } }); let jumps = 0, places = new Set();
+    const samples = new Float32Array(meta.length); for (const l of [...meta.levels, ...(meta.off ?? [])]) for (let i = 0; i < l.len; i++) samples[l.at + i] = 0.2 * Math.sin(2 * Math.PI * (i - l.first) / l.beat);
+    const e = new Engine(); e.port.onmessage({ data: { samples, scale: 1, levels: meta.levels, off: meta.off } }); let jumps = 0, places = new Set();
     for (let b = 0; b < 6000; b++) {
-      const L = new Float32Array(128), R = new Float32Array(128), rpm = 700 + 3300 * (1 + Math.sin(b / 700)); e.process([], [[L, R]], { rpm: [rpm], load: [0.8], cabin: [0], cyl: [4], size: [0.72], rough: [0.42], whine: [0.4] });
+      const L = new Float32Array(128), R = new Float32Array(128), rpm = 700 + 3300 * (1 + Math.sin(b / 700)), thr = b % 1200 < 600 ? 0.9 : 0.05; e.process([], [[L, R]], { rpm: [rpm], load: [0.8], thr: [thr], cabin: [0], cyl: [4], size: [0.72], rough: [0.42], whine: [0.4] });
       for (const x of L) assert.ok(Math.abs(x) < 3, `sound out of range at ${Math.round(rpm)} rpm`); for (const v of e.rec.lv) if (v.t === 0 || (v.t > 0 && v.t < 0.1)) { jumps++; places.add(Math.round(v.p / 2000)); }
     }
     assert.ok(jumps > 20 && places.size > 8, `it keeps moving about: ${jumps} jumps to ${places.size} places`);
     e.port.onmessage({ data: null }); const L = new Float32Array(128); e.process([], [[L, L]], { rpm: [3000], load: [0.5], cabin: [0], cyl: [8], size: [1.5], rough: [0.7], whine: [0] }); assert.ok(L.every(Number.isFinite), 'and goes back to the synthesised engine');
   }
+  // Regression check: linear interpolation at the very end of a level must wrap within the level, never bleed into the next level.
+  {
+    const buf = new Float32Array(200); buf.fill(0.2, 0, 100); buf.fill(-0.9, 100, 200);
+    const e = new Engine();
+    e.port.onmessage({ data: { samples: buf, scale: 1, levels: [{ rpm: 2000, at: 0, len: 100, fade: 10, joints: [], beat: 10, first: 0 }, { rpm: 4000, at: 100, len: 100, fade: 10, joints: [], beat: 10, first: 0 }] } });
+    const v = e.rec.lv[0];
+    assert.ok(Math.abs(e.read(v, 99.7) - 0.2) < 1e-5, `wrap read stays inside level: ${e.read(v, 99.7)}`);
+  }
+});
+
+test('driveline lash judders on throttle changes and shifts, stays still at idle, and bounces at redline', async () => {
+  const { createDriveline, stepDriveline } = await import('./ZenDrive/audio/audio.js');
+  const d = createDriveline();
+  assert.equal(stepDriveline(d, 1 / 60, { rpm: 850, redline: 7200, throttle: 1, pedal: 1, gear: 1, clutch: 0, speed: 0, reverse: false, stiff: 1.2 }).rpmScale, 1);
+  // Settle coasting in 2nd gear, then stomp throttle: must overshoot positive, rebound negative, and settle cleanly.
+  for (let i = 0; i < 60; i++) stepDriveline(d, 1 / 60, { rpm: 4000, redline: 7200, throttle: 0, pedal: 0, gear: 2, clutch: 0, speed: 24, reverse: false, stiff: 1.2 });
+  let hi = 1, lo = 1, settled = 1;
+  for (let i = 0; i < 60; i++) {
+    const o = stepDriveline(d, 1 / 60, { rpm: 4200, redline: 7200, throttle: Math.min(1, (i + 1) / 4), pedal: 1, gear: 2, clutch: 0, speed: 26, reverse: false, stiff: 1.2 });
+    if (i < 25) { hi = Math.max(hi, o.rpmScale); lo = Math.min(lo, o.rpmScale); }
+    settled = o.rpmScale;
+  }
+  assert.ok(hi > 1.015 && lo < 0.992, `throttle stomp rings both ways: hi=${hi.toFixed(4)} lo=${lo.toFixed(4)}`);
+  assert.ok(Math.abs(settled - 1) < 0.004, `and settles under steady load: ${settled.toFixed(4)}`);
+  // Clutch re-engagement after upshift kicks negative then rebounds.
+  stepDriveline(d, 1 / 60, { rpm: 5500, redline: 7200, throttle: 0.4, pedal: 1, gear: 3, clutch: 1, speed: 35, reverse: false, stiff: 1.2 });
+  const shiftDip = stepDriveline(d, 1 / 60, { rpm: 5200, redline: 7200, throttle: 0.8, pedal: 1, gear: 3, clutch: 0, speed: 35, reverse: false, stiff: 1.2 });
+  assert.ok(shiftDip.rpmScale < 0.99, `upshift engagement pulls engine down briefly: ${shiftDip.rpmScale.toFixed(4)}`);
+  // Redline bounces fuel cut on and off.
+  let cuts = 0, resumes = 0;
+  for (let i = 0; i < 30; i++) {
+    const o = stepDriveline(d, 1 / 60, { rpm: 7150, redline: 7200, throttle: 1, pedal: 1, gear: 3, clutch: 0, speed: 48, reverse: false, stiff: 1.2 });
+    if (o.limCut > 0.8) cuts++; else if (o.limCut < 0.2) resumes++;
+  }
+  assert.ok(cuts > 3 && resumes > 3, `limiter alternates cuts (${cuts}) and resumes (${resumes})`);
 });
 
 test('a wheel modelled at an angle is straightened, and a stray part leaves the wheel', async () => {
@@ -1016,8 +1051,24 @@ test('race: on the steep bend that used to throw cars into the air, they stay do
 });
 
 test('race: a link is read back as the same race, and nonsense becomes the usual one', async () => {
-  const { toWord, fromWord, PLAN } = await import('./ZenDrive/race/plan.js'), plan = { seed: 123456, length: 10000, rivals: 11, level: 'fearless' };
-  assert.deepEqual(fromWord(toWord(plan, 'bus')), { plan, vehicle: 'bus' }); assert.deepEqual(fromWord('x-7-5-mad-saba'), { plan: PLAN, vehicle: 'saba' }); for (const bad of [null, '', '1-2-3-steady-rocket', '1-2-3-steady-constructor']) assert.equal(fromWord(bad), null);
+  const { toWord, fromWord, sane, PLAN } = await import('./ZenDrive/race/plan.js'), plan = { seed: 123456, length: 10000, rivals: 11, level: 'fearless', curves: 'normal' };
+  assert.deepEqual(fromWord(toWord(plan, 'bus')), { plan, vehicle: 'bus' });
+  assert.deepEqual(fromWord('123456-10-11-fearless-bus'), { plan: { ...plan, curves: PLAN.curves }, vehicle: 'bus' });
+  assert.deepEqual(fromWord('x-7-5-mad-saba'), { plan: PLAN, vehicle: 'saba' });
+  assert.equal(sane({}, 'tight').curves, 'tight'); assert.equal(sane({ curves: 'easy' }, 'tight').curves, 'easy');
+  for (const bad of [null, '', '1-2-3-steady-rocket', '1-2-3-steady-constructor', '1-2-3-steady-easy-rocket']) assert.equal(fromWord(bad), null);
+});
+
+test('race: every road setting works with Saba V12, and camera snap cuts immediately even in the same mode', async () => {
+  const { createRace } = await import('./ZenDrive/race/race.js'), { createCameraRig } = await import('./ZenDrive/gfx/cameraRig.js'), THREE = await import('three');
+  for (const curves of ['easy', 'normal', 'windy', 'tight']) {
+    const { road, terrain } = world(11, curves), r = createRace({ road, terrain, vehicle: 'saba', near: START_S + 150, length: 2000, rivals: 1, seed: 11 });
+    while (!r.over && r.time < 200) r.update(1 / 60); assert.ok(r.over, `saba on ${curves} finished`);
+  }
+  const cam = new THREE.PerspectiveCamera(50, 1.6, 0.25, 1000), rig = createCameraRig(cam, () => 0);
+  rig.anchor = new THREE.Vector3(); rig.to('chase', 2.4); assert.equal(rig.blend, 0);
+  rig.to('chase', 0); assert.equal(rig.blend, 1, 'instant snap in the same mode finishes the blend');
+  rig.to('menu', 0); rig.to('cockpit', 0); assert.equal(rig.mode, 'cockpit'); assert.equal(rig.blend, 1);
 });
 
 test('race: turned round beside the rail, they come about instead of driving the wrong way along it', async () => {

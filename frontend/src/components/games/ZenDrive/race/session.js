@@ -13,7 +13,7 @@ import { PLAN } from './plan.js';
 
 export * from './plan.js';
 const LOOK = { x: 0, y: 0, z: 0, lights: 0, glow: 1, dash: 1, contact: 0.8, cockpit: false, see: null, lite: true, dark: 0 }, KEY = 'zendrive_races', rest = () => new Promise(r => setTimeout(r));
-const book = () => { try { const b = JSON.parse(localStorage.getItem(KEY)); return b && typeof b === 'object' ? b : {}; } catch { return {}; } }, page = (p, vehicle) => `${p.seed}|${p.length}|${vehicle}`;
+const book = () => { try { const b = JSON.parse(localStorage.getItem(KEY)); return b && typeof b === 'object' ? b : {}; } catch { return {}; } }, page = (p, vehicle) => `${p.seed}|${p.length}|${p.curves ?? PLAN.curves}|${vehicle}`;
 export function bestTime(plan, vehicle) { const t = book()[page(plan, vehicle)]; return Number.isFinite(t) && t > 0 ? t : null; }
 function keepBest(plan, vehicle, t) { const was = bestTime(plan, vehicle); if (was !== null && was <= t) return false; try { const b = book(); b[page(plan, vehicle)] = Math.round(t * 1000) / 1000; localStorage.setItem(KEY, JSON.stringify(b)); } catch { /* private mode */ } return true; }
 

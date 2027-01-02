@@ -5,7 +5,7 @@ const ORDINAL = ['', '1st', '2nd', '3rd'], nth = n => ORDINAL[n] ?? `${n}th`;
 const lap = t => { const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s < 10 ? '0' : ''}${s.toFixed(2)}`; };
 const rgb = p => `rgb(${p.a.map(v => Math.round(255 * Math.min(1, v * 1.25) ** (1 / 2.2))).join(' ')})`;
 
-const KEY = 'zendrive_race_plan', WORDS = { gentle: 'Gentle', steady: 'Steady', quick: 'Quick', fearless: 'Fearless' }, ONES = { 3: 'Three', 6: 'Six', 11: 'Eleven' };
+const KEY = 'zendrive_race_plan', WORDS = { gentle: 'Gentle', steady: 'Steady', quick: 'Quick', fearless: 'Fearless' }, ONES = { 3: 'Three', 6: 'Six', 11: 'Eleven' }, ROADS = { easy: 'Sweeping', normal: 'Mixed', windy: 'Twisty', tight: 'Tight' };
 const readPlan = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } };
 /** The address of a race: whoever opens it gets the same road, the same others and the same vehicle. */
 function CopyLink({ word }) {
@@ -18,7 +18,7 @@ const Row = ({ label, value, options, onPick, say }) => <div className="zd-race-
 /** Before: what kind of race, and the door to the grid. */
 export function RaceSetup({ game, invited, onStart, onClose }) {
   const first = useRef(null), [api, setApi] = useState(null), [plan, setPlan] = useState(null), [ready, setReady] = useState(0), [error, setError] = useState(false), many = plan?.rivals;
-  useEffect(() => { let gone = false; game.openRace().then(r => { if (gone) return; setApi(r); setPlan(r.sane(invited ?? readPlan())); }, e => { console.warn('The race could not be opened', e); if (!gone) setError(true); }); return () => { gone = true; }; }, [game, invited]);
+  useEffect(() => { let gone = false; game.openRace().then(r => { if (gone) return; setApi(r); setPlan(r.sane(invited ?? readPlan(), r.curves)); }, e => { console.warn('The race could not be opened', e); if (!gone) setError(true); }); return () => { gone = true; }; }, [game, invited]);
   useEffect(() => { if (!api || !many) return undefined; let gone = false; api.bring(many).then(() => { if (!gone) setReady(n => Math.max(n, many)); }, () => { if (!gone) setError(true); }); return () => { gone = true; }; }, [api, many]);
   const open = !!plan && ready >= plan.rivals; useEffect(() => { if (open && !document.activeElement?.closest?.('.zd-race-setup')) first.current?.focus({ preventScroll: true }); }, [open]);
   const pick = patch => setPlan(p => { const n = { ...p, ...patch }; try { localStorage.setItem(KEY, JSON.stringify(n)); } catch { /* private mode */ } return n; }), best = plan && api.best(plan);
@@ -27,7 +27,7 @@ export function RaceSetup({ game, invited, onStart, onClose }) {
       <header><h1>Race</h1><p>{invited ? 'You have been sent this one. Everybody drives the same vehicle.' : 'From here to there, all in the same vehicle as you.'}</p></header>
       <nav>
         <button type="button" ref={first} className="zd-primary" disabled={!open} onClick={() => onStart(plan)}>{error ? 'The race could not be loaded' : open ? 'To the grid' : 'Bringing the others'}</button>
-        {plan && <><Row label="Distance" value={plan.length} options={api.CHOICES.length} say={v => `${v / 1000} km`} onPick={length => pick({ length })} /><Row label="Others" value={plan.rivals} options={api.CHOICES.rivals} say={v => ONES[v]} onPick={rivals => pick({ rivals })} /><Row label="Drivers" value={plan.level} options={api.CHOICES.level} say={v => WORDS[v]} onPick={level => pick({ level })} />
+        {plan && <><Row label="Distance" value={plan.length} options={api.CHOICES.length} say={v => `${v / 1000} km`} onPick={length => pick({ length })} /><Row label="Others" value={plan.rivals} options={api.CHOICES.rivals} say={v => ONES[v]} onPick={rivals => pick({ rivals })} /><Row label="Drivers" value={plan.level} options={api.CHOICES.level} say={v => WORDS[v]} onPick={level => pick({ level })} /><Row label="Road" value={plan.curves} options={api.CHOICES.curves} say={v => ROADS[v]} onPick={curves => pick({ curves })} />
           <button type="button" onClick={() => pick({ seed: newSeed() })}>Another road <small>No. {plan.seed}{best ? `, your best ${lap(best)}` : ''}</small></button><CopyLink key={api.word(plan)} word={api.word(plan)} /></>}
         <button type="button" onClick={onClose}>Back</button>
       </nav>

@@ -30,9 +30,9 @@ export function createCameraRig(camera, groundAt) {
   }
   /** Change camera; the current view eases into the new one. */
   function to(mode, seconds = 0.9) {
-    queued = null; if (rig.mode === mode) return;
+    queued = null; if (rig.mode === mode) { if (seconds === 0) { rig.blend = 1; rig.within = mode === 'cockpit'; } return; }
     // Between an orbit and a seat inside the car, always pass through the chase view.
-    if (inside(mode) && !driving(rig.mode) && rig.mode !== 'viewer') { queued = [mode, 0.7]; mode = 'chase'; } else if (inside(rig.mode) && !driving(mode) && mode !== 'viewer') { queued = [mode, seconds]; mode = 'chase'; seconds = 0.55; }
+    if (seconds > 0 && inside(mode) && !driving(rig.mode) && rig.mode !== 'viewer') { queued = [mode, 0.7]; mode = 'chase'; } else if (seconds > 0 && inside(rig.mode) && !driving(mode) && mode !== 'viewer') { queued = [mode, seconds]; mode = 'chase'; seconds = 0.55; }
     rig.straight = inside(rig.mode) || inside(mode) || mode === 'viewer' || rig.mode === 'viewer'; capture(seconds); rig.mode = mode; rig.shotTime = 0;
   }
   const aim = (p, t, roll = 0) => { m.lookAt(p, t, up); quat.setFromRotationMatrix(m); if (roll) quat.multiply(local.setFromEuler(eul.set(0, 0, roll))); };
