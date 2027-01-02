@@ -985,6 +985,7 @@ test('a tap in a menu does not bring the touch controls to a handheld, and Steam
     heard.keydown(key('ArrowLeft')); i.update(0.1); assert.ok(i.state.steer < -0.5, 'Steam only types: that must steer'); assert.equal(i.device, 'keyboard'); heard.keyup(key('ArrowLeft'));
     pads = [null, pad([-1], 0), pad([0.8, 0, 0, 0])]; i.update(0.1); assert.equal(i.device, 'gamepad'); assert.ok(i.state.steer > 0.5, 'a keyboard that calls itself a joystick is not listened to'); heard.keydown(key('ArrowUp')); i.update(0.1); assert.equal(i.state.throttle, 0, 'typed by Steam'); assert.equal(i.device, 'gamepad'); i.finger(true); assert.equal(i.device, 'gamepad', 'a stray touch');
     heard.keydown(key('KeyW')); i.update(0.1); assert.equal(i.state.throttle, 1, 'keys Steam does not type always work');
+    const down = pad([0, 0, 0, 0]), press = on => { down.buttons[13] = { pressed: on, value: +on }; i.update(0.1); }; let open = true; i.inMenu = () => open; pads = [down]; press(true); assert.equal(i.menu.y, 1); assert.equal(i.take('song'), false, 'in a menu D-pad down only moves'); press(false); open = false; press(true); assert.equal(i.take('song'), true, 'on the road it is the next song');
     pads = []; agent = 'Linux; Android 14'; const phone = createInput(); phone.finger(false); assert.equal(phone.device, 'touch', 'phone, menu');
   } finally { for (const [k, d] of was) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; }
 });
@@ -1017,4 +1018,29 @@ test('race: on the steep bend that used to throw cars into the air, they stay do
 test('race: a link is read back as the same race, and nonsense becomes the usual one', async () => {
   const { toWord, fromWord, PLAN } = await import('./ZenDrive/race/plan.js'), plan = { seed: 123456, length: 10000, rivals: 11, level: 'fearless' };
   assert.deepEqual(fromWord(toWord(plan, 'bus')), { plan, vehicle: 'bus' }); assert.deepEqual(fromWord('x-7-5-mad-saba'), { plan: PLAN, vehicle: 'saba' }); for (const bad of [null, '', '1-2-3-steady-rocket', '1-2-3-steady-constructor']) assert.equal(fromWord(bad), null);
+});
+
+test('race: turned round beside the rail, they come about instead of driving the wrong way along it', async () => {
+  const { createRace, roadFor } = await import('./ZenDrive/race/race.js');
+  for (const vehicle of ['halcyon', 'tiara', 'bus', 'saba']) for (const side of [0, 2.5, 4]) for (const lean of [-0.25, 0.25]) {
+    const { road, terrain } = world(662, roadFor(VEHICLES[vehicle])), r = createRace({ road, terrain, vehicle, near: START_S + 150, length: 2000, rivals: 0, seed: 662 }); while (r.time < 0) r.update(1 / 60);
+    const c = r.field[0].car; c.place(r.start + 30, side); c.motion.yaw = c.surface.heading + Math.PI + lean; let t = 0; while (t < 15 && !(Math.cos(c.motion.yaw - c.surface.heading) > 0.8 && c.motion.speed > 5)) { r.update(1 / 60); t += 1 / 60; } assert.ok(t < 15, `${vehicle} at ${side}, ${lean}: still the wrong way after 15 s`);
+  }
+});
+
+test('race: two vehicles that ended up inside each other come apart within a second, at any angle', async () => {
+  const { bump } = await import('./ZenDrive/race/bump.js');
+  for (const id of VEHICLE_IDS) for (let angle = -60; angle <= 60; angle += 5) for (const x of [0.1, 0.4, 0.7, 1]) for (const z of [-3, -1, 0, 1, 3]) {
+    const c = VEHICLES[id], a = { x, z, y: 0, yaw: angle * Math.PI / 180, vx: 0, vz: 5, speed: 5, yawRate: 0, drift: 0 }, b = { ...a, x: 0, z: 0, yaw: 0 }; let steps = 0;
+    for (; steps < 120; steps++) { const was = a.x - b.x, wasZ = a.z - b.z; bump(a, c, b, c); if (Math.abs(a.x - b.x - was) + Math.abs(a.z - b.z - wasZ) < 1e-6) break; for (const m of [a, b]) { m.x += m.vx / 120; m.z += m.vz / 120; } } assert.ok(steps < 120, `${id} at ${angle} degrees, ${x} / ${z}`);
+  }
+});
+
+test('tilting steers only for someone who drives by touch, not behind a keyboard or gamepad', async () => {
+  const was = ['addEventListener', 'removeEventListener', 'matchMedia', 'window', 'screen', 'navigator'].map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]), put = (k, value) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true }), heard = {};
+  try {
+    put('addEventListener', (k, f) => { heard[k] = f; }); put('removeEventListener', () => {}); put('matchMedia', () => ({ matches: false })); put('window', { DeviceOrientationEvent: function () {} }); put('screen', { orientation: { angle: 0 } }); put('navigator', { getGamepads: () => [], userAgent: '' });
+    const { createInput } = await import('./ZenDrive/input.js'), input = createInput(), started = input.tilt.start(); heard.deviceorientation({ beta: 0, gamma: 0 }); for (let i = 0; i < 30; i++) heard.deviceorientation({ beta: 0, gamma: -20 }); assert.equal(await started, 'on'); assert.ok(Math.abs(input.tilt.steer) > 0.3);
+    input.update(1 / 60); assert.equal(input.state.steer, 0); input.useTouch(); input.update(1 / 60); assert.equal(input.state.steer, input.tilt.steer); input.dispose();
+  } finally { for (const [k, d] of was) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; }
 });

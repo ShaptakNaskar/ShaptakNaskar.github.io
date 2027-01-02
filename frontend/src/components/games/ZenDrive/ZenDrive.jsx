@@ -30,6 +30,7 @@ export default function ZenDrive() {
     let gone = false, engine = null, saved = 0; const input = createInput(), audio = createAudio(live.current, s => { if (!gone) setSong(s && { ...s }); }); controls.current = input; sound.current = audio; input.onDevice = d => setDevice(d);
     const unlock = () => audio.unlock(); addEventListener('pointerdown', unlock); addEventListener('keydown', unlock);
     const nav = createMenuNav({ root: () => root.current, dialog: () => dialog.current, onBack: () => { if (engine?.state === 'pause' || engine?.midway) engine.setState('drive'); } }), inMenu = () => engine && !['drive', 'viewer', 'stop'].includes(engine.state), press = e => { if (inMenu()) nav.key(e, input.typed(e)); }, release = e => { if (inMenu()) nav.release(e); };
+    input.inMenu = () => !!inMenu() || !!dialog.current?.open;
     addEventListener('keydown', press, true); addEventListener('keyup', release, true);
     const commit = () => { if (!engine || engine.race) return; const d = engine.stats.trip - saved; if (d > 1) { addOdometer(d); saved = engine.stats.trip; } saveDrive(engine, live.current); };
     const hidden = () => { if (document.hidden) { commit(); if (engine?.state === 'drive') engine.setState('pause'); audio.suspend(); } else audio.resume(); }; document.addEventListener('visibilitychange', hidden); addEventListener('pagehide', commit);

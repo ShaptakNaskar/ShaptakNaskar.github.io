@@ -51,7 +51,7 @@ export function createDriver({ car, way, skill = SKILL.steady, seed = 1, lane = 
     const edge = way.room(s + v * 0.2), aim = clamp(best + me.off, -edge, edge), error = d - aim, psi = wrap(course - (path.turn(s) - clamp(me.slide / Math.max(v, 6), -0.3, 0.3))); // to the right is plus; a heading to the left is plus
     let bend = path.curve(s + v * 0.12) + error / (reach * reach) - 2 * psi / reach;
     me.out = astray ? me.out + dt : 0; if (astray) { me.off = clamp(me.off, -way.most - best, way.most - best); want = Math.min(want, 17); bend = clamp(bend, -0.05, 0.05); } const facing = Math.cos(m.yaw - q.heading);
-    if (facing < 0.3) { want = Math.min(want, 9); bend = -Math.sign(wrap(m.yaw - q.heading) || 1) * 0.16; } // turned round: come about, slowly
+    if (facing < 0.3) { want = Math.min(want, 9); let side = -Math.sign(wrap(m.yaw - q.heading) || 1); if (facing < -0.5 && side * d > 1.5) side = -side; bend = side * 0.16; } // turned round: come about, slowly, and not into the rail they are beside
     // Full lock and still on the way out: too fast, and the road is about to end. Lifting is what tightens it.
     let lift = false; const brink = HALF_WIDTH - half * 0.5 - 0.7 * way.gorge(s), drift = -Math.sin(course - q.heading) * v, soon = d + drift * 0.5 - 0.125 * v * (m.pathRate - v * (q.curvature || 0)); if (!astray && Math.abs(soon) > brink && soon * drift > 0) { lift = true; if (Math.abs(soon) > brink + 0.5) want = Math.min(want, v - 1.2 * (Math.abs(soon) - brink)); }
     want = Math.min(want, see.cap); if (until !== null) want = Math.min(want, Math.sqrt(Math.max(0, 2 * 5 * (until - s))), 32);
