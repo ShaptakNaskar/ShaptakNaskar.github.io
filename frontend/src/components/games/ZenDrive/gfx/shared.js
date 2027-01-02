@@ -42,7 +42,7 @@ export function patch(material, key, p) {
     f('#include <common>', SAFE_STEP + COMMON + (p.fPars ?? '')); f('#include <map_fragment>', p.fMap); f('#include <normal_fragment_maps>', p.fNormal);
     f('#include <roughnessmap_fragment>', p.fRough); f('#include <metalnessmap_fragment>', p.fMetal); f('#include <emissivemap_fragment>', p.fEmissive); f('#include <lights_fragment_end>', p.fLight);
     f('#include <opaque_fragment>', p.fEnd);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <shadowmap_pars_fragment>', LITE.on && !p.soft ? ONE_TAP : FIVE_TAPS);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <shadowmap_pars_fragment>', (LITE.on && !p.soft) || p.oneTap ? ONE_TAP : FIVE_TAPS);
     if (LITE.on) { shader.fragmentShader = `#define LITE\n${shader.fragmentShader}`; shader.vertexShader = `#define LITE\n${shader.vertexShader}`; if (p.dull) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', DULL()); }
     if (p.replace) for (const [a, b] of p.replace) shader.fragmentShader = shader.fragmentShader.replace(a, b);
   };

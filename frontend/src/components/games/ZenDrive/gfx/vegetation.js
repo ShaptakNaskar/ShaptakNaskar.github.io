@@ -65,20 +65,23 @@ export function createVegetation({ road, terrain, assets, seed }) {
   const SWAY = 'vec4 wr=instanceMatrix*vec4(0.,0.,0.,1.);vec3 wp0=(modelMatrix*wr).xyz;float ph=wp0.x*.13+wp0.z*.11;float gust=texture2D(uNoise,(wp0.xz-uWind*uTime*6.)/190.).r;float sw=color.g*(.10+.55*gust*gust)*1.1*(.35+.65*uGust);transformed.x+=sw*(sin(uTime*1.3+ph)*.45+.35*gust)+color.b*sin(uTime*5.3+position.x*2.+position.y*3.)*.028*gust;transformed.z+=sw*sin(uTime*1.05+ph*1.7)*.35;';
   const leafLight = back => `{vec3 wn=inverseTransformDirection(normal,viewMatrix);vec3 vd=normalize(vWp-cameraPosition);float thru=pow(max(dot(vd,uKeyDir),0.),2.5);reflectedLight.indirectDiffuse+=diffuseColor.rgb*uAmbient*(.42+.50*wn.y)*vOcc;reflectedLight.directDiffuse+=diffuseColor.rgb*vec3(1.0,.95,.40)*uKeyColor*thru*${back}*vOcc*vOcc;reflectedLight.directDiffuse*=mix(.55,1.,vOcc);}${APPLY_LIGHTS}`;
   const treePars = `${V_WORLD} attribute vec3 color; attribute vec3 aTint; attribute float aLevel; uniform vec4 uBand; varying float vIn,vOut; varying vec3 vTint; varying float vOcc; uniform float uTime,uGust; uniform vec2 uWind; uniform sampler2D uNoise;${CORNER_LIGHTS}`;
-  const treePost = back => 'vWp=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;vTint=aTint;vOcc=color.r;float ld=distance(cameraPosition.xz,(modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xz);vIn=aLevel>.5?clamp((ld-uBand.x)/(uBand.y-uBand.x),0.,1.):1.;vOut=aLevel>.5?clamp((ld-uBand.z)/max(uBand.w-uBand.z,1.),0.,1.):clamp((ld-uBand.x)/(uBand.y-uBand.x),0.,1.);\n#ifdef LITE\n{vec3 wn=inverseTransformDirection(normalize(transformedNormal),viewMatrix);vAmb=uAmbient*(.42+.50*wn.y)*vOcc;vCarL=carLight(vWp,wn)+vec3(1.0,.95,.40)*uKeyColor*pow(max(dot(normalize(vWp-cameraPosition),uKeyDir),0.),2.5)*' + back + '*vOcc*vOcc*mix(.55,1.,vOcc);}\n#endif\n';
-  // On Lite all but the sun and its shadow comes from the corners of each leaf, where it is worked out once for many pixels.
-  const treeLight = back => `\n#ifdef LITE\nreflectedLight.indirectDiffuse+=diffuseColor.rgb*vAmb;reflectedLight.directDiffuse=reflectedLight.directDiffuse*mix(.55,1.,vOcc)+diffuseColor.rgb*vCarL;\n#else\n${leafLight(back)}\n#endif\n`;
+  const treePost = back => 'vWp=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;vTint=aTint;vOcc=color.r;float ld=distance(cameraPosition.xz,(modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xz);vIn=aLevel>.5?clamp((ld-uBand.x)/(uBand.y-uBand.x),0.,1.):1.;vOut=aLevel>.5?clamp((ld-uBand.z)/max(uBand.w-uBand.z,1.),0.,1.):clamp((ld-uBand.x)/(uBand.y-uBand.x),0.,1.);\n#if defined(LITE) || defined(VERTEX_LEAF)\n{vec3 wn=inverseTransformDirection(normalize(transformedNormal),viewMatrix);vAmb=uAmbient*(.42+.50*wn.y)*vOcc;vCarL=carLight(vWp,wn)+vec3(1.0,.95,.40)*uKeyColor*pow(max(dot(normalize(vWp-cameraPosition),uKeyDir),0.),2.5)*' + back + '*vOcc*vOcc*mix(.55,1.,vOcc);}\n#endif\n';
+  // On leaves (and on Lite for bark too), all but the sun and its shadow comes from the corners of each leaf, where it is worked out once for many pixels.
+  const treeLight = back => `\n#if defined(LITE) || defined(VERTEX_LEAF)\nreflectedLight.indirectDiffuse+=diffuseColor.rgb*vAmb;reflectedLight.directDiffuse=reflectedLight.directDiffuse*mix(.55,1.,vOcc)+diffuseColor.rgb*vCarL;\n#else\n${leafLight(back)}\n#endif\n`;
   // Where one level hands over to the next, for each kind of tree: from x to y the near one gives way, from z to w the middle one.
   const MELTED = `${MELT}varying float vIn,vOut;`, SHARE = 'float zg=zdGrain(gl_FragCoord.xy);if(zg>=vIn||zg<vOut)discard;', bands = SPECIES.map(() => ({ value: new THREE.Vector4() })), START = 0.80;
-  const mats = { leaf: {}, bark: {} };
+  const mats = { leaf: {}, bark: {}, shade: {} };
+  const leafShade = map => { const d = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }); d.onBeforeCompile = s => { s.uniforms.tLeaf = { value: map }; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vLuv;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLuv=uv;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tLeaf; varying vec2 vLuv;').replace('#include <map_fragment>', 'if(textureLod(tLeaf,vLuv,1.).a<.42)discard;'); }; d.customProgramCacheKey = () => 'zd-leaf-shade'; return d; };
   for (const [i, sp] of SPECIES.entries()) {
     const uniforms = { uBand: bands[i] };
-    mats.leaf[sp] = patch(new THREE.MeshLambertMaterial({ map: assets.leaves[sp], alphaTest: 0.42, side: THREE.DoubleSide, alphaToCoverage: false }), 'zd-leaf', {
-      uniforms, vPars: treePars, vMain: SWAY, vPost: treePost('.085'), fPars: `${HEADLIGHTS}${MELTED} \n#ifdef LITE\nvarying vec3 vCarL,vAmb;\n#endif\n varying vec3 vTint; varying float vOcc;`, fMap: SHARE + 'diffuseColor.rgb=mix(vec3(dot(diffuseColor.rgb,vec3(.33))),diffuseColor.rgb,.80)*vTint*vec3(.70,.66,.62)*mix(.5,1.05,vOcc);', fLight: treeLight('.085'),
+    mats.shade[sp] = leafShade(assets.leaves[sp]);
+    const leafMat = new THREE.MeshLambertMaterial({ map: assets.leaves[sp], alphaTest: 0.42, side: THREE.DoubleSide, alphaToCoverage: false }); leafMat.defines = { VERTEX_LEAF: '' };
+    mats.leaf[sp] = patch(leafMat, 'zd-leaf', {
+      uniforms, oneTap: true, vPars: treePars, vMain: SWAY, vPost: treePost('.085'), fPars: `${HEADLIGHTS}${MELTED} \n#if defined(LITE) || defined(VERTEX_LEAF)\nvarying vec3 vCarL,vAmb;\n#endif\n varying vec3 vTint; varying float vOcc;`, fMap: SHARE + 'diffuseColor.rgb=mix(vec3(dot(diffuseColor.rgb,vec3(.33))),diffuseColor.rgb,.80)*vTint*vec3(.70,.66,.62)*mix(.5,1.05,vOcc);', fLight: treeLight('.085'),
       replace: [['#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;']],
     });
     mats.bark[sp] = patch(new THREE.MeshLambertMaterial({ map: assets.barks[sp] }), 'zd-bark', {
-      uniforms, vPars: treePars, vMain: SWAY, vPost: treePost('.0'), fPars: `${HEADLIGHTS}${MELTED} \n#ifdef LITE\nvarying vec3 vCarL,vAmb;\n#endif\n varying vec3 vTint; varying float vOcc;`, fMap: SHARE + 'diffuseColor.rgb*=mix(.5,1.,vOcc);', fLight: treeLight('.0'),
+      uniforms, oneTap: true, vPars: treePars, vMain: SWAY, vPost: treePost('.0'), fPars: `${HEADLIGHTS}${MELTED} \n#ifdef LITE\nvarying vec3 vCarL,vAmb;\n#endif\n varying vec3 vTint; varying float vOcc;`, fMap: SHARE + 'diffuseColor.rgb*=mix(.5,1.,vOcc);', fLight: treeLight('.0'),
     });
   }
 
@@ -98,18 +101,19 @@ export function createVegetation({ road, terrain, assets, seed }) {
     for (const n of ['position', 'normal', 'uv', 'color']) { const a = g.attributes[n], k = n === 'color' ? 3 : a.itemSize, arr = new Float32Array(a.count * k); for (let i = 0; i < a.count; i++) for (let c = 0; c < k; c++) arr[i * k + c] = a.getComponent(i, c); plain.setAttribute(n, new THREE.BufferAttribute(arr, k)); }
     plain.setIndex(g.index); plain.applyMatrix4(o.matrixWorld); source[o.name] = plain; });
   const barks = ['pine_1', 'cypress_1', 'oak_1', 'bush_0'];
+  for (const [i, key] of barks.entries()) { const full = source[`${key}_bark`], light = assets.treeBark?.[i]; if (full && light && light.corners === full.attributes.position.count) { source[`${key}_bark`] = compact(full, light.index); full.dispose(); } }
   /** Leaves and bark together, the bark in its lighter shape. A finest tree of a kind that has a middle one only throws a shadow on Lite, and only with its leaves. */
   function asWhole(sp, si, lod, shadeOnly) {
-    const parts = [[source[`${sp}_${lod}_leaf`], LAYER[sp], 0]], light = assets.treeBark?.[barks.indexOf(`${sp}_${lod}`)], full = source[`${sp}_${lod}_bark`]; if (!shadeOnly) parts.push([light && light.corners === full.attributes.position.count ? compact(full, light.index) : full, BARK[sp], 1]);
+    const parts = [[source[`${sp}_${lod}_leaf`], LAYER[sp], 0]]; if (!shadeOnly) parts.push([source[`${sp}_${lod}_bark`], BARK[sp], 1]);
     const n = parts.reduce((s, [g]) => s + g.attributes.position.count, 0), out = new THREE.BufferGeometry(), ix = []; for (const [name, k] of [['position', 3], ['normal', 3], ['uv', 2], ['color', 3]]) { const a = new Float32Array(n * k); let at = 0; for (const [g] of parts) { a.set(g.attributes[name].array.subarray(0, g.attributes.position.count * k), at); at += g.attributes.position.count * k; } out.setAttribute(name, new THREE.BufferAttribute(a, k)); }
     const skin = new Float32Array(n * 3); let v = 0; for (const [g, layer, bark] of parts) { const c = g.attributes.position.count; for (let i = 0; i < c; i++) skin.set([layer, bark, si], (v + i) * 3); for (const i of g.index.array) ix.push(v + i); v += c; } out.setAttribute('aSkin', new THREE.BufferAttribute(skin, 3)); out.setIndex(ix); return out;
   }
   const sets = [];
   SPECIES.forEach((sp, si) => [['near', 0], ['mid', 1]].forEach(([level, lod]) => {
     const cap = CAP[level][si]; if (!cap) return; const matrix = new THREE.InstancedBufferAttribute(new Float32Array(cap * 16), 16), tint = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3); matrix.setUsage(THREE.DynamicDrawUsage); tint.setUsage(THREE.DynamicDrawUsage);
-    const meshes = ['leaf', 'bark'].map(part => { const g = source[`${sp}_${lod}_${part}`]; g.setAttribute('aTint', tint); g.setAttribute('aLevel', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(lod), 1)); const m = new THREE.InstancedMesh(g, mats[part][sp], 1); m.instanceMatrix = matrix; m.count = 0; m.frustumCulled = false; m.castShadow = level === 'near' || si !== 3; m.receiveShadow = true; m.name = `${sp}-${level}-${part}`; group.add(m); return m; });
+    const meshes = ['leaf', 'bark'].map(part => { const g = source[`${sp}_${lod}_${part}`]; g.setAttribute('aTint', tint); g.setAttribute('aLevel', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(lod), 1)); const m = new THREE.InstancedMesh(g, mats[part][sp], 1); m.instanceMatrix = matrix; m.count = 0; m.frustumCulled = false; m.castShadow = level === 'near' || si !== 3; m.receiveShadow = true; if (part === 'leaf') m.customDepthMaterial = mats.shade[sp]; m.name = `${sp}-${level}-${part}`; group.add(m); return m; });
     const one = new THREE.InstancedMesh(asWhole(sp, si, lod, level === 'near' && !!CAP.mid[si]), whole, 1); one.geometry.setAttribute('aTint', tint); one.geometry.setAttribute('aLevel', new THREE.BufferAttribute(new Float32Array(one.geometry.attributes.position.count).fill(lod), 1)); one.instanceMatrix = matrix; one.count = 0; one.visible = false; one.frustumCulled = false; one.castShadow = one.receiveShadow = true; one.customDepthMaterial = wholeShade; one.name = `${sp}-${level}-whole`; group.add(one);
-    const set = { si, level, cap, matrix, tint, meshes, one, n: 0, casts: 0, list: [] }; sets.push(set);
+    const set = { si, level, cap, matrix, tint, meshes, one, n: 0, casts: 0, shade: [], view: [] }; sets.push(set);
     // Trees are sorted nearest first; the shadow map only needs them as far as the last one standing in its light.
     // On Lite the picture shows the middle model right up to the eye, and the finest one only throws its shadow: the middle
     // one's leaves are thinner, and the light let through would flicker over the road.
@@ -124,7 +128,10 @@ export function createVegetation({ road, terrain, assets, seed }) {
   const farMat = patch(new THREE.MeshLambertMaterial({ alphaTest: 0.5 }), 'zd-far', {
     uniforms: { tFA: { value: assets.farA }, tFN: { value: assets.farN }, uFar0: bands[0], uFar1: bands[1], uFar2: bands[2], uFar3: bands[3] },
     vPars: `${V_WORLD} attribute vec4 aPos,aData; uniform vec4 uFar0,uFar1,uFar2,uFar3; varying float vIn,vOut; varying vec2 vU; varying vec3 vTint; varying float vRot; varying float vH;`,
-    vMain: `float sp=floor(aData.x);vec2 px=position.xy,pu=uv;\n#ifdef LITE\n// The empty corners of the picture are left out: a pine is a wedge, a bush fills only the lower part.\nvec3 cut=sp<.5?vec3(.82,.26,1.):sp<1.5?vec3(.96,.96,1.):sp<2.5?vec3(.92,.92,1.):vec3(.97,.97,.76);float cw=mix(cut.x,cut.y,uv.y);px=vec2(position.x*cw,position.y*cut.z);pu=vec2(.5+(uv.x-.5)*cw,uv.y*cut.z);\n#endif\nfloat hs=sp<.5?${HALF[0]}:sp<1.5?${HALF[1]}:sp<2.5?${HALF[2]}:${HALF[3]};vec3 c0=(modelMatrix*vec4(aPos.xyz,1.)).xyz;vec3 to=cameraPosition-c0;to.y=0.;to=normalize(to);vec3 rt=vec3(to.z,0.,-to.x);
+    vMain: `float sp=floor(aData.x);vec2 px=position.xy,pu=uv;
+// The empty corners of the picture are left out: a pine is a wedge, a bush fills only the lower part.
+vec3 cut=sp<.5?vec3(.82,.26,1.):sp<1.5?vec3(.96,.96,1.):sp<2.5?vec3(.92,.92,1.):vec3(.97,.97,.76);float cw=mix(cut.x,cut.y,uv.y);px=vec2(position.x*cw,position.y*cut.z);pu=vec2(.5+(uv.x-.5)*cw,uv.y*cut.z);
+float hs=sp<.5?${HALF[0]}:sp<1.5?${HALF[1]}:sp<2.5?${HALF[2]}:${HALF[3]};vec3 c0=(modelMatrix*vec4(aPos.xyz,1.)).xyz;vec3 to=cameraPosition-c0;to.y=0.;to=normalize(to);vec3 rt=vec3(to.z,0.,-to.x);
       float an=atan(to.x,to.z)-aData.y;float view=mod(floor(an/6.2831853*8.+.5),8.);vRot=aData.y;vU=vec2((view+pu.x*.98+.01)/8.,1.-(sp+1.-(pu.y*.985+.0075))/4.);vH=pu.y;
       transformed=aPos.xyz+rt*px.x*hs*aPos.w+vec3(0.,px.y*hs*aPos.w,0.);vTint=vec3(aData.z,aData.w,aData.z*.9);vec4 bn=sp<.5?uFar0:sp<1.5?uFar1:sp<2.5?uFar2:uFar3;vec2 fb=bn.w>0.?bn.zw:bn.xy;float ld=distance(cameraPosition.xz,c0.xz);vIn=clamp((ld-fb.x)/(fb.y-fb.x),0.,1.);vOut=sp>2.5?smoothstep(215.,258.,ld):0.;`,
     vPost: 'vWp=(modelMatrix*vec4(transformed,1.)).xyz;', fPars: `${HEADLIGHTS}${MELTED} varying vec2 vU; varying vec3 vTint; varying float vRot,vH; uniform sampler2D tFA,tFN;`,
@@ -139,7 +146,7 @@ export function createVegetation({ road, terrain, assets, seed }) {
       p.push(x - sx, 0, z - sz, x + sx, 0, z + sz, x + lx * 0.32 - sx * 0.8, h * 0.55, z + lz * 0.32 - sz * 0.8, x + lx * 0.32 + sx * 0.8, h * 0.55, z + lz * 0.32 + sz * 0.8, x + lx, h, z + lz); for (let k = 0; k < 5; k++) n.push(Math.cos(t) * 0.35, 1, Math.sin(t) * 0.35); ix.push(i, i + 1, i + 2, i + 1, i + 3, i + 2, i + 2, i + 3, i + 4); }
     blade.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); blade.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); blade.setIndex(ix); }
   const grassMat = patch(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), 'zd-grass', {
-    uniforms: { uRange: { value: 70 } },
+    uniforms: { uRange: { value: 70 } }, oneTap: true,
     vPars: `${V_WORLD} attribute vec4 aG,aH; varying vec3 vC; varying float vOcc; uniform float uTime,uRange,uGust,uClear; uniform vec3 uCarPos,uCarDir; uniform vec4 uCarSize; uniform vec2 uWind; uniform sampler2D uNoise;`,
     vMain: `vec3 bw=(modelMatrix*vec4(aG.xyz,1.)).xyz;float gd=distance(bw.xz,cameraPosition.xz);float keep=smoothstep(uRange,uRange*.45,gd+aH.w*uRange*.42)*smoothstep(uClear-7.,uClear,gd);vec3 cq=bw-uCarPos;float cl=dot(cq,uCarDir);keep*=max(smoothstep(uCarSize.w-.1,uCarSize.w+.25,length(cq-uCarDir*cl)),smoothstep(uCarSize.z+.05,uCarSize.z+.55,abs(cl)));float ca=cos(aG.w),sa=sin(aG.w);vec3 q=vec3(position.x*ca+position.z*sa,position.y,position.z*ca-position.x*sa);
       float gu=texture2D(uNoise,(bw.xz-uWind*uTime*7.)/84.).r;float bend=position.y*position.y;q*=vec3(aH.x)*keep;q.y*=aH.y;q.x+=bend*(.45+.55*uGust)*(gu*.62-.12+.07*sin(uTime*4.+bw.x*2.+bw.z))*aH.x*keep;q.z+=bend*(gu*.30)*aH.x*keep;transformed=aG.xyz+q;
@@ -171,41 +178,54 @@ export function createVegetation({ road, terrain, assets, seed }) {
   }
 
   // --- Per-frame -------------------------------------------------------------------------
-  const m = new THREE.Matrix4(); let tick = 0, lastX = 1e9, lastZ = 1e9, lastYaw = 9;
-  const shade = { x: 0, y: 0, z: 0, reach: 0, ax: 1, az: 0, ux: 0, uy: 1, uz: 0 };
+  const m = new THREE.Matrix4(), STEP = 3.5, MARGIN = 5; let tick = 0, lastX = 1e9, lastZ = 1e9, lastYaw = 9, lastCone = 0;
+  const shade = { x: 0, y: 0, z: 0, reach: 0, ax: 1, az: 0, ux: 0, uy: 1, uz: 0, dx: 0, dz: 0 };
   /** Where the shadow map looks: the middle of its square on the ground, half its width, and the direction of the light. */
-  function setShade(x, y, z, reach, dir) { if (reach !== shade.reach) lastX = 1e9; const l = Math.hypot(dir.x, dir.z) || 1; shade.x = x; shade.y = y; shade.z = z; shade.reach = reach; shade.ax = dir.z / l; shade.az = -dir.x / l; shade.ux = -dir.y * dir.x / l; shade.uy = l; shade.uz = -dir.y * dir.z / l; }
+  function setShade(x, y, z, reach, dir) { if (reach !== shade.reach) lastX = 1e9; const l = Math.hypot(dir.x, dir.z) || 1, drop = 1 / Math.max(dir.y, 0.25); shade.x = x; shade.y = y; shade.z = z; shade.reach = reach; shade.ax = dir.z / l; shade.az = -dir.x / l; shade.ux = -dir.y * dir.x / l; shade.uy = l; shade.uz = -dir.y * dir.z / l; shade.dx = -dir.x * drop; shade.dz = -dir.z * drop; }
   // The margins cover the crown and the few metres driven between two sortings.
-  function casts(t) { const room = plain ? HALF[t.sp] * t.s * 1.1 + 6 : 18; const x = t.x - shade.x, y = t.y - shade.y, z = t.z - shade.z, up = x * shade.ux + y * shade.uy + z * shade.uz; return Math.abs(x * shade.ax + z * shade.az) < shade.reach + room && up < shade.reach + room && up > -shade.reach - room - (plain ? HEIGHT[t.sp] * t.s : 26) * shade.uy; }
+  function casts(t) { const room = HALF[t.sp] * t.s * 1.1 + 6; const x = t.x - shade.x, y = t.y - shade.y, z = t.z - shade.z, up = x * shade.ux + y * shade.uy + z * shade.uz; return Math.abs(x * shade.ax + z * shade.az) < shade.reach + room && up < shade.reach + room && up > -shade.reach - room - HEIGHT[t.sp] * t.s * shade.uy; }
   function place(set, t) {
     if (set.n >= set.cap) return; const c = Math.cos(t.a), s = Math.sin(t.a), k = t.s;
     m.set(c * k, 0, s * k, t.x - origin.x, 0, k, 0, t.y, -s * k, 0, c * k, t.z - origin.z, 0, 0, 0, 1);
     if (t.lean) { m.elements[4] = t.lean * k; m.elements[6] = t.lean * k * 0.25; } // the prevailing wind blows in from the sea
-    m.toArray(set.matrix.array, set.n * 16); set.tint.array[set.n * 3] = t.r; set.tint.array[set.n * 3 + 1] = t.g; set.tint.array[set.n * 3 + 2] = t.b; set.n++; if (!shade.reach || casts(t)) set.casts = set.n;
+    m.toArray(set.matrix.array, set.n * 16); set.tint.array[set.n * 3] = t.r; set.tint.array[set.n * 3 + 1] = t.g; set.tint.array[set.n * 3 + 2] = t.b; set.n++;
   }
-  /** cx/cz: camera world position. fx/fz: view direction on the ground. */
-  function update(cx, cz, fx, fz, force = false) {
+  /** cx/cz: camera world position. fx/fz: view direction on the ground. cone: horizontal half-tan with turn margin. */
+  function update(cx, cz, fx, fz, force = false, cone = 2.4) {
     const range = grassMat.uniforms?.uRange?.value ?? 70, t0 = Math.floor((cz - range) / GRASS_TILE), t1 = Math.floor((cz + range + 14) / GRASS_TILE); let built = 0;
     for (const [ti, t] of tiles) if (ti < t0 - 1 || ti > t1 + 1) { group.remove(t); t.geometry.dispose(); tiles.delete(ti); }
     for (let ti = Math.max(0, t0); ti <= t1; ti++) { if (!tiles.has(ti) && (built < 1 || force)) { buildTile(ti); built++; } const t = tiles.get(ti); if (t) { const d = Math.max(0, Math.abs(cz - (t.userData.z0 + 8)) - 8); t.geometry.instanceCount = Math.floor(t.userData.n * clamp(1.15 - d / range, 0.12, 1)); } }
-    const yaw = Math.atan2(fx, fz); tick++;
+    const fl = Math.hypot(fx, fz), vx = fl > 1e-4 ? fx / fl : 0, vz = fl > 1e-4 ? fz / fl : 1, yaw = Math.atan2(vx, vz); tick++;
     if (force) shade.reach = 0; // moved somewhere new: everything casts until the light has followed
-    if (!force && Math.hypot(cx - lastX, cz - lastZ) < 5 && Math.abs(yaw - lastYaw) < 0.12 && tick % 40) return;
-    // In the woods the nearest trees hide the rest, so the detailed ones can end much sooner. It changes slowly, with the band.
-    const woods = regionsAt(road.sAtZ(cz), land).forest, want = setReach * (1 - 0.64 * woods); if (Math.abs(want - treeReach) > 0.002) { treeReach = want; band(); }
-    lastX = cx; lastZ = cz; lastYaw = yaw; for (const s of sets) { s.n = s.casts = 0; s.list.length = 0; } let nf = 0; const P = farPos.array, D = farData.array;
-    // On Lite the near ones first: what they cover need not be worked out.
-    const order = plain ? [...chunks].sort((a, b) => Math.abs(a[0] * CHUNK - cz) - Math.abs(b[0] * CHUNK - cz)).map(c => c[1]) : chunks.values(); for (const list of order) for (const t of list) {
-      const dx = t.x - cx, dz = t.z - cz, d2 = dx * dx + dz * dz, ahead = dx * fx + dz * fz; if (ahead < -45) continue;
+    if (!force && Math.hypot(cx - lastX, cz - lastZ) < STEP && Math.abs(yaw - lastYaw) < 0.12 && Math.abs(cone - lastCone) < 0.18 && tick % 40) return;
+    // In the woods the nearest trees hide the rest, so the detailed ones can end much sooner. Looking ahead avoids a spike at the edge.
+    const woods = Math.max(regionsAt(road.sAtZ(cz), land).forest, regionsAt(road.sAtZ(cz + vz * 85), land).forest), want = setReach * (1 - 0.64 * woods); if (Math.abs(want - treeReach) > 0.002) { treeReach = want; band(); }
+    lastX = cx; lastZ = cz; lastYaw = yaw; lastCone = cone; for (const s of sets) { s.n = s.casts = 0; s.shade.length = s.view.length = 0; } let nf = 0; const P = farPos.array, D = farData.array, flat = fl >= 0.6;
+    // Nearest chunks first: what nearer trees cover need not be shaded behind them.
+    const order = [...chunks].sort((a, b) => Math.abs(a[0] * CHUNK - cz) - Math.abs(b[0] * CHUNK - cz)).map(c => c[1]); for (const list of order) for (const t of list) {
+      const dx = t.x - cx, dz = t.z - cz, d2 = dx * dx + dz * dz, ahead = dx * vx + dz * vz; if (flat && ahead < -45) continue;
       const near = NEAR[t.sp] * treeReach, mid = MID[t.sp] * treeReach;
-      // In a changeover a tree is drawn by both levels. The margins cover the few metres driven between two sortings.
-      const middle = byKey[t.sp][1], last = middle ? mid : near; t.d = d2; if (d2 < (near + 8) ** 2) byKey[t.sp][0].list.push(t); if (middle && (plain || d2 > (near * START - 8) ** 2) && d2 < (mid + 8) ** 2) middle.list.push(t);
-      if (d2 < (last * START - 8) ** 2 || (t.sp === 3 && d2 > 260 * 260)) continue;
-      if (nf < CAP.far && ahead > Math.sqrt(d2) * 0.12) { P[nf * 4] = t.x - origin.x; P[nf * 4 + 1] = t.y; P[nf * 4 + 2] = t.z - origin.z; P[nf * 4 + 3] = t.s; D[nf * 4] = t.sp; D[nf * 4 + 1] = t.a; D[nf * 4 + 2] = t.r; D[nf * 4 + 3] = t.g; nf++; }
+      const middle = byKey[t.sp][1], last = middle ? mid : near; t.d = d2;
+      const rad = HALF[t.sp] * t.s + 6.5, side = Math.abs(dx * vz - dz * vx), inView = !flat || (ahead > -rad && side < Math.max(0, ahead) * cone + rad);
+      const inNear = !(plain && middle) && d2 < (near + MARGIN) ** 2;
+      const inMid = !!middle && (plain || d2 > Math.max(0, near * START - MARGIN) ** 2) && d2 < (mid + MARGIN) ** 2;
+      // Shadow casters go first in each buffer (and each tree casts from one level only), so the shadow pass draws nothing extra.
+      if (inNear || inMid) {
+        let sh = !shade.reach || casts(t);
+        // Skip shadow casters whose trunk AND cast shadow tip both lie outside the view cone.
+        if (sh && flat && !inView && shade.reach) {
+          const h = Math.min(HEIGHT[t.sp] * t.s, 28), tx = dx + shade.dx * h, tz = dz + shade.dz * h, ta = tx * vx + tz * vz, ts = Math.abs(tx * vz - tz * vx);
+          if (!(ta > -rad && ts < Math.max(0, ta) * cone + rad)) sh = false;
+        }
+        if (inNear) { if (sh && (!middle || d2 < near * near)) byKey[t.sp][0].shade.push(t); else if (inView) byKey[t.sp][0].view.push(t); }
+        if (inMid) { if (sh && (plain || d2 >= near * near)) middle.shade.push(t); else if (inView) middle.view.push(t); }
+      }
+      if (d2 < Math.max(0, last * START - MARGIN) ** 2 || (t.sp === 3 && d2 > 260 * 260)) continue;
+      if (nf < CAP.far && inView) { P[nf * 4] = t.x - origin.x; P[nf * 4 + 1] = t.y; P[nf * 4 + 2] = t.z - origin.z; P[nf * 4 + 3] = t.s; D[nf * 4] = t.sp; D[nf * 4 + 1] = t.a; D[nf * 4 + 2] = t.r; D[nf * 4 + 3] = t.g; nf++; }
     }
-    // Nearest first, so the shadow map can stop at the last tree it needs.
-    for (const s of sets) { s.list.sort((a, b) => a.d - b.d); for (const t of s.list) place(s, t); for (const x of s.meshes) { x.count = s.shown(); x.visible = s.n > 0 && !plain; } s.one.count = s.shown(); s.one.visible = s.n > 0 && plain && (s.level === 'mid' || !CAP.mid[s.si]); s.matrix.clearUpdateRanges(); s.matrix.addUpdateRange(0, s.n * 16); s.matrix.needsUpdate = true; s.tint.clearUpdateRanges(); s.tint.addUpdateRange(0, s.n * 3); s.tint.needsUpdate = true; }
-    quad.instanceCount = nf; for (const a of [farPos, farData]) { a.clearUpdateRanges(); a.addUpdateRange(0, nf * 4); a.needsUpdate = true; } stats.far = nf; stats.near = sets.filter(s => s.level === 'near').reduce((a, s) => a + s.n, 0); stats.mid = sets.filter(s => s.level === 'mid').reduce((a, s) => a + s.n, 0);
+    // Shadow casters first, nearest first within each group, so the shadow pass stops cleanly at `s.casts`.
+    for (const s of sets) { s.shade.sort((a, b) => a.d - b.d); for (const t of s.shade) place(s, t); s.casts = s.n; s.view.sort((a, b) => a.d - b.d); for (const t of s.view) place(s, t); for (const x of s.meshes) { x.count = s.shown(); x.visible = s.n > 0 && !plain; } s.one.count = s.shown(); s.one.visible = s.n > 0 && plain && (s.level === 'mid' || !CAP.mid[s.si]); if (s.n) { s.matrix.clearUpdateRanges(); s.matrix.addUpdateRange(0, s.n * 16); s.matrix.needsUpdate = true; s.tint.clearUpdateRanges(); s.tint.addUpdateRange(0, s.n * 3); s.tint.needsUpdate = true; } }
+    quad.instanceCount = nf; if (nf) for (const a of [farPos, farData]) { a.clearUpdateRanges(); a.addUpdateRange(0, nf * 4); a.needsUpdate = true; } stats.far = nf; stats.near = sets.filter(s => s.level === 'near').reduce((a, s) => a + s.n, 0); stats.mid = sets.filter(s => s.level === 'mid').reduce((a, s) => a + s.n, 0);
   }
   const byKey = SPECIES.map((_, i) => [sets.find(s => s.si === i && s.level === 'near'), sets.find(s => s.si === i && s.level === 'mid')]), stats = {};
   /** Trunks near a point, for collisions. */
@@ -214,7 +234,7 @@ export function createVegetation({ road, terrain, assets, seed }) {
   function setQuality({ grass, trees = 1, lite = false }) { grassDensity = grass; plain = lite; for (const s of sets) if (s.level === 'near' && CAP.mid[s.si]) s.meshes[1].castShadow = !lite; setReach = treeReach = trees; lastX = 1e9; band(); for (const t of tiles.values()) { group.remove(t); t.geometry.dispose(); } tiles.clear(); }
   /** Trees and grass gone, materials kept. */
   function clear() { chunks.clear(); for (const t of tiles.values()) { group.remove(t); t.geometry.dispose(); } tiles.clear(); }
-  function dispose() { for (const t of tiles.values()) t.geometry.dispose(); Object.values(source).forEach(g => g.dispose()); quad.dispose(); blade.dispose(); farMat.dispose(); grassMat.dispose(); whole.dispose(); wholeShade.dispose(); sets.forEach(s => s.one.geometry.dispose()); SPECIES.forEach(s => { mats.leaf[s].dispose(); mats.bark[s].dispose(); }); }
+  function dispose() { for (const t of tiles.values()) t.geometry.dispose(); Object.values(source).forEach(g => g.dispose()); quad.dispose(); blade.dispose(); farMat.dispose(); grassMat.dispose(); whole.dispose(); wholeShade.dispose(); sets.forEach(s => s.one.geometry.dispose()); SPECIES.forEach(s => { mats.leaf[s].dispose(); mats.bark[s].dispose(); mats.shade[s].dispose(); }); }
   void U; void HEIGHT; void hash2;
-  return { group, shadowSorts: [{ material: whole, shade: wholeShade, sort: 'many' }, ...SPECIES.map(s => ({ material: mats.leaf[s], sort: 'many' }))], clear, trunks, setShade, forest, plant, uproot: ci => chunks.delete(ci), update, rebase, setQuality, stats, dispose };
+  return { group, shadowSorts: [{ material: whole, shade: wholeShade, sort: 'many' }, ...SPECIES.map(s => ({ material: mats.leaf[s], shade: mats.shade[s], sort: 'many' }))], clear, trunks, setShade, forest, plant, uproot: ci => chunks.delete(ci), update, rebase, setQuality, stats, dispose };
 }

@@ -23,7 +23,7 @@ vec3 carLight(vec3 wp,vec3 n){vec3 c=vec3(0.);
  return c;}
 `;
 /** The same lights worked out at the corners of a shape: for leaves, too small for the difference to show. */
-export const CORNER_LIGHTS = `\n#ifdef LITE\nuniform float uHead,uTail,uLampOn;uniform vec4 uLampAt[4],uLampTo[4],uCarSize;uniform vec3 uCarPos,uCarDir,uAmbient,uKeyColor,uKeyDir;varying vec3 vCarL,vAmb;\n${HEADLIGHTS.replace('varying vec3 vWp;', '')}\n#endif\n`;
+export const CORNER_LIGHTS = `\n#if defined(LITE) || defined(VERTEX_LEAF)\nuniform float uHead,uTail,uLampOn;uniform vec4 uLampAt[4],uLampTo[4],uCarSize;uniform vec3 uCarPos,uCarDir,uAmbient,uKeyColor,uKeyDir;varying vec3 vCarL,vAmb;\n${HEADLIGHTS.replace('varying vec3 vWp;', '')}\n#endif\n`;
 export const APPLY_LIGHTS = 'reflectedLight.directDiffuse+=diffuseColor.rgb*carLight(vWp,inverseTransformDirection(normal,viewMatrix));';
 
 const LAYERED = /* glsl */`
