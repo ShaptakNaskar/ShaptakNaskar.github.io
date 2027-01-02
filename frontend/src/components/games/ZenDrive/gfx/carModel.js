@@ -17,6 +17,16 @@ export const PAINTS = [
   { id: 'sodium', name: 'Sodium', a: [0.80, 0.30, 0.018], b: [0.014, 0.013, 0.012], trim: [0.03, 0.03, 0.032], rough: 0.36, metal: 0.42 },
   { id: 'ink', name: 'Ink', a: [0.012, 0.012, 0.014], b: [0.010, 0.010, 0.011], trim: [0.14, 0.012, 0.010], rough: 0.25, metal: 0.60 },
 ];
+/** More, for a full grid: told apart at a glance from the six above and from each other. */
+export const RACE_PAINTS = [
+  { id: 'chalk', name: 'Chalk', a: [0.86, 0.84, 0.78], b: [0.016, 0.016, 0.017], trim: [0.20, 0.02, 0.01], rough: 0.38, metal: 0.10 },
+  { id: 'plum', name: 'Plum', a: [0.16, 0.018, 0.20], b: [0.013, 0.012, 0.014], trim: [0.30, 0.28, 0.25], rough: 0.32, metal: 0.55 },
+  { id: 'shallows', name: 'Shallows', a: [0.05, 0.42, 0.50], b: [0.012, 0.014, 0.015], trim: [0.30, 0.28, 0.25], rough: 0.34, metal: 0.35 },
+  { id: 'gorse', name: 'Gorse', a: [0.78, 0.62, 0.02], b: [0.014, 0.014, 0.012], trim: [0.03, 0.03, 0.032], rough: 0.36, metal: 0.20 },
+  { id: 'thrift', name: 'Thrift', a: [0.72, 0.12, 0.26], b: [0.014, 0.012, 0.013], trim: [0.30, 0.28, 0.25], rough: 0.36, metal: 0.25 },
+  { id: 'rust', name: 'Rust', a: [0.20, 0.050, 0.016], b: [0.013, 0.012, 0.012], trim: [0.24, 0.13, 0.06], rough: 0.40, metal: 0.45 },
+];
+export const paintOf = id => PAINTS.find(p => p.id === id) ?? RACE_PAINTS.find(p => p.id === id) ?? PAINTS[0];
 
 // The Halcyon's yoke is raked 19.5 degrees back from its column, so it must turn
 // about its own plane; spun about the column it wobbles like a dropped coin.
@@ -116,7 +126,7 @@ export function createCarModel(assets) {
   const join = shape => { if (!one) { one = oneMesh({ shape, parts: all.map((mesh, i) => ({ mesh, casts: casts[i] })), ao: assets.carAO, lit: [M.paint1, M.paint2, M.black, M.caliper, M.interior1], dark: [M.dash] }); one.mesh.visible = false; root.add(one.mesh); } };
   const show = on => { if (on && !one) return; if (on !== joined) { joined = on; one.mesh.visible = on; for (const m of all) { m.visible = !on; m.matrixAutoUpdate = m.matrixWorldAutoUpdate = !on; } root.traverse(o => { if (o.name === 'shadow') o.castShadow = !on; }); } };
   const lamp = { head: 0, tail: 0 }, target = { a: new THREE.Color(), b: new THREE.Color(), t: new THREE.Color() }, soiled = new THREE.Color(), clean = { rough: 0.3, metal: 0.3 };
-  function setPaint(id, instant) { const p = PAINTS.find(x => x.id === id) ?? PAINTS[0]; target.a.setRGB(...p.a); target.b.setRGB(...p.b); target.t.setRGB(...p.trim); clean.rough = p.rough; clean.metal = p.metal; M.paint2.roughness = 0.3; M.paint2.metalness = 0.5; if (instant) { M.paint1.color.copy(target.a); M.paint2.color.copy(target.b); M.trim.color.copy(target.t); } }
+  function setPaint(id, instant) { const p = paintOf(id); target.a.setRGB(...p.a); target.b.setRGB(...p.b); target.t.setRGB(...p.trim); clean.rough = p.rough; clean.metal = p.metal; M.paint2.roughness = 0.3; M.paint2.metalness = 0.5; if (instant) { M.paint1.color.copy(target.a); M.paint2.color.copy(target.b); M.trim.color.copy(target.t); } }
   setPaint('signal', true);
   const eul = new THREE.Euler(0, 0, 0, 'YXZ'), yoke = new THREE.Group(), stand = new THREE.Group(), { at, tilt, turns } = CABINS.halcyon.steer; stand.position.fromArray(at); stand.rotation.x = tilt; stand.add(yoke); body.add(stand);
   const seat = createCabin('halcyon', { body, steer: yoke, mount: stand }), little = [...body.children.filter(c => c.name === 'body-dash'), steerMount]; // from the seat, a wheel and a screen of its own

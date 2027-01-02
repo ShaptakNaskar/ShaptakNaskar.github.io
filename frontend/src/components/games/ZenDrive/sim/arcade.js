@@ -126,5 +126,5 @@ export function stepMotion(m, input, tach, surface, dt, transmission = 'automati
   // Suspension: contact, gravity, and the road's own rise and fall. Off the tarmac contact.js does this.
   if (surface.wild) return;
   const height = surface.height || 0, compression = height + 0.12 - m.y; m.grounded = compression > -0.08;
-  const spring = m.grounded ? Math.max(0, compression * 100 - (m.vy - (surface.rise || 0)) * 12) : 0; m.vy += (spring - G) * dt; m.y += m.vy * dt; if (m.y < height - 0.03) { m.y = height - 0.03; m.vy = Math.max(0, m.vy * -0.12); }
+  const spring = m.grounded ? Math.max(0, compression * 100 - (m.vy - (surface.rise || 0)) * 12) : 0; m.vy += (spring - G) * dt; m.y += m.vy * dt; if (m.y < height - 0.03) { m.y = height - 0.03; m.vy = surface.rise < 0 ? Math.max(surface.rise, surface.rise - (m.vy - surface.rise) * 0.12) : Math.max(0, m.vy * -0.12); } // off the road as it falls away, not as if it were level: that threw cars into the air on steep bends
 }

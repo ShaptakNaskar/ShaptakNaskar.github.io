@@ -1002,3 +1002,19 @@ test('race: in a collision neither car gains, and both feel it', async () => {
   const { bump } = await import('./ZenDrive/race/bump.js'), c = VEHICLES.lasley, C = VEHICLES.bus, a = { x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 30, speed: 30, yawRate: 0, drift: 0 }, b = { x: 0.3, y: 0, z: 6, yaw: 0, vx: 0, vz: 10, speed: 10, yawRate: 0, drift: 0 };
   const push = () => c.mass * a.vz + C.mass * b.vz, energy = () => c.mass * (a.vx ** 2 + a.vz ** 2) + C.mass * (b.vx ** 2 + b.vz ** 2), p = push(), e = energy(); assert.ok(bump(a, c, b, C) > 15); assert.ok(Math.abs(push() - p) < 1e-9); assert.ok(energy() < e); assert.ok(a.speed < 30 && b.speed > 10); assert.ok(b.speed - 10 < 30 - a.speed, 'the bus hardly notices');
 });
+
+test('race: each level is clearly quicker than the one before, in a fast car and in a slow one', async () => {
+  const { createRace, roadFor } = await import('./ZenDrive/race/race.js'), { SKILL } = await import('./ZenDrive/race/driver.js');
+  for (const vehicle of ['saba', 'lasley']) { let was = Infinity; for (const level of Object.keys(SKILL)) { let sum = 0; for (const seed of [2, 9]) { const { road, terrain } = world(seed, roadFor(VEHICLES[vehicle])), r = createRace({ road, terrain, vehicle, near: START_S + 150, length: 3000, rivals: 0, seed, skill: SKILL[level] }); while (!r.over && r.time < 300) r.update(1 / 60); assert.ok(r.over); sum += r.field[0].end; } assert.ok(sum < was - 1, `${vehicle}: ${level} takes ${sum.toFixed(1)}, the one before ${was.toFixed(1)}`); was = sum; } }
+});
+
+test('race: on the steep bend that used to throw cars into the air, they stay down, and a level or rising road bounces as it always did', async () => {
+  const { createRace } = await import('./ZenDrive/race/race.js'), { SKILL } = await import('./ZenDrive/race/driver.js'), { stepMotion, createMotion } = await import('./ZenDrive/sim/arcade.js');
+  const { road, terrain } = world(259, 'windy'), r = createRace({ road, terrain, vehicle: 'halcyon', near: START_S + 150, length: 6400, rivals: 0, seed: 259, skill: SKILL.fearless }), e = r.field[0]; let air = 0, longest = 0; while (!r.over && r.time < 300) { r.update(1 / 60); air = e.car.motion.grounded ? 0 : air + 1 / 60; longest = Math.max(longest, air); } assert.ok(longest < 0.2, `in the air for ${longest.toFixed(2)} s`); assert.equal(e.resets, 0);
+  for (const rise of [0, 3, -5]) { const falls = rise < 0; const m = Object.assign(createMotion({ y: -0.2 }), { vz: 40, vy: -4 }); stepMotion(m, {}, { idleRPM: 800, redlineRPM: 7200 }, { height: 0, rise }, 1 / 120); if (falls) assert.ok(m.vy >= rise && m.vy < rise + 0.5, `thrown up at ${m.vy}`); else assert.ok(m.vy >= 0 && m.vy < 0.5); }
+});
+
+test('race: a link is read back as the same race, and nonsense becomes the usual one', async () => {
+  const { toWord, fromWord, PLAN } = await import('./ZenDrive/race/plan.js'), plan = { seed: 123456, length: 10000, rivals: 11, level: 'fearless' };
+  assert.deepEqual(fromWord(toWord(plan, 'bus')), { plan, vehicle: 'bus' }); assert.deepEqual(fromWord('x-7-5-mad-saba'), { plan: PLAN, vehicle: 'saba' }); for (const bad of [null, '', '1-2-3-steady-rocket', '1-2-3-steady-constructor']) assert.equal(fromWord(bad), null);
+});

@@ -5,19 +5,30 @@ const ORDINAL = ['', '1st', '2nd', '3rd'], nth = n => ORDINAL[n] ?? `${n}th`;
 const lap = t => { const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s < 10 ? '0' : ''}${s.toFixed(2)}`; };
 const rgb = p => `rgb(${p.a.map(v => Math.round(255 * Math.min(1, v * 1.25) ** (1 / 2.2))).join(' ')})`;
 
+const KEY = 'zendrive_race_plan', WORDS = { gentle: 'Gentle', steady: 'Steady', quick: 'Quick', fearless: 'Fearless' }, ONES = { 3: 'Three', 6: 'Six', 11: 'Eleven' };
+const readPlan = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } };
+/** The address of a race: whoever opens it gets the same road, the same others and the same vehicle. */
+function CopyLink({ word }) {
+  const [said, setSaid] = useState('');
+  const copy = async () => { const to = `${location.origin}${location.pathname}?race=${word}`; try { await navigator.clipboard.writeText(to); setSaid('copied'); } catch { setSaid(to); } };
+  return <button type="button" onClick={copy}>Copy a link to this race <small role="status">{said}</small></button>;
+}
+const Row = ({ label, value, options, onPick, say }) => <div className="zd-race-row" role="group" aria-label={label}><span>{label}</span>{options.map(o => <button key={o} type="button" aria-pressed={o === value} onClick={() => onPick(o)}>{say(o)}</button>)}</div>;
+
 /** Before: what kind of race, and the door to the grid. */
-export function RaceSetup({ game, onStart, onClose }) {
-  const first = useRef(null), [ready, setReady] = useState(null), [error, setError] = useState(false), [seed, setSeed] = useState(() => game.raceSeed ?? null);
-  useEffect(() => { let gone = false; game.openRace().then(r => { if (gone) return; setReady(r); setSeed(s => s ?? r.plan.seed); }, e => { console.warn('The race could not be opened', e); if (!gone) setError(true); }); return () => { gone = true; }; }, [game]);
-  useEffect(() => { if (ready) first.current?.focus({ preventScroll: true }); }, [ready]);
-  const best = ready && seed ? ready.best(seed) : null;
+export function RaceSetup({ game, invited, onStart, onClose }) {
+  const first = useRef(null), [api, setApi] = useState(null), [plan, setPlan] = useState(null), [ready, setReady] = useState(0), [error, setError] = useState(false), many = plan?.rivals;
+  useEffect(() => { let gone = false; game.openRace().then(r => { if (gone) return; setApi(r); setPlan(r.sane(invited ?? readPlan())); }, e => { console.warn('The race could not be opened', e); if (!gone) setError(true); }); return () => { gone = true; }; }, [game, invited]);
+  useEffect(() => { if (!api || !many) return undefined; let gone = false; api.bring(many).then(() => { if (!gone) setReady(n => Math.max(n, many)); }, () => { if (!gone) setError(true); }); return () => { gone = true; }; }, [api, many]);
+  const open = !!plan && ready >= plan.rivals; useEffect(() => { if (open && !document.activeElement?.closest?.('.zd-race-setup')) first.current?.focus({ preventScroll: true }); }, [open]);
+  const pick = patch => setPlan(p => { const n = { ...p, ...patch }; try { localStorage.setItem(KEY, JSON.stringify(n)); } catch { /* private mode */ } return n; }), best = plan && api.best(plan);
   return (
     <section className="zd-panel zd-menu zd-race-setup" aria-label="Race">
-      <header><h1>Race</h1><p>Five kilometres of bends, three others, all in the same car as you.</p></header>
+      <header><h1>Race</h1><p>{invited ? 'You have been sent this one. Everybody drives the same vehicle.' : 'From here to there, all in the same vehicle as you.'}</p></header>
       <nav>
-        <button type="button" ref={first} className="zd-primary" disabled={!ready} onClick={() => onStart(seed)}>{error ? 'The race could not be loaded' : ready ? 'To the grid' : 'Bringing the others'}</button>
-        <button type="button" disabled={!ready} onClick={() => setSeed(newSeed())}>Another road <small>No. {seed ?? ''}</small></button>
-        {best && <p className="zd-race-best">Your best here: {lap(best)}</p>}
+        <button type="button" ref={first} className="zd-primary" disabled={!open} onClick={() => onStart(plan)}>{error ? 'The race could not be loaded' : open ? 'To the grid' : 'Bringing the others'}</button>
+        {plan && <><Row label="Distance" value={plan.length} options={api.CHOICES.length} say={v => `${v / 1000} km`} onPick={length => pick({ length })} /><Row label="Others" value={plan.rivals} options={api.CHOICES.rivals} say={v => ONES[v]} onPick={rivals => pick({ rivals })} /><Row label="Drivers" value={plan.level} options={api.CHOICES.level} say={v => WORDS[v]} onPick={level => pick({ level })} />
+          <button type="button" onClick={() => pick({ seed: newSeed() })}>Another road <small>No. {plan.seed}{best ? `, your best ${lap(best)}` : ''}</small></button><CopyLink key={api.word(plan)} word={api.word(plan)} /></>}
         <button type="button" onClick={onClose}>Back</button>
       </nav>
     </section>
@@ -47,7 +58,7 @@ export function RaceResult({ game, onAgain, onOther, onLeave }) {
   return (
     <section className="zd-panel zd-menu zd-race-result" aria-label="Result">
       <header><h1>{me.rank === 1 ? 'You won' : `You came ${nth(me.rank)}`}</h1><p>{record ? best ? `Your best time on this road, by ${(best - me.end).toFixed(2)} s.` : 'Your first time on this road.' : `Your best here is ${lap(best)}.`}</p></header>
-      <ol className="zd-race-list">{r.order.map(e => <li key={e.i} data-me={e.player || undefined}><b>{e.place}</b><i style={{ background: rgb(e.paint) }} /><span>{e.name}</span><em>{e.end === null ? 'on the way' : e.place === 1 ? lap(e.end) : `+${(e.end - r.order[0].end).toFixed(2)}`}</em></li>)}</ol>
+      <ol className="zd-race-list" data-many={r.field.length > 5 || undefined}>{r.order.map(e => <li key={e.i} data-me={e.player || undefined}><b>{e.place}</b><i style={{ background: rgb(e.paint) }} /><span>{e.name}</span><em>{e.end === null ? 'on the way' : e.place === 1 ? lap(e.end) : `+${(e.end - r.order[0].end).toFixed(2)}`}</em></li>)}</ol>
       <nav>
         <button type="button" ref={first} className="zd-primary" onClick={onAgain}>Race again</button>
         <button type="button" onClick={onOther}>Another road</button>

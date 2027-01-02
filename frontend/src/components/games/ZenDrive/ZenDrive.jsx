@@ -22,7 +22,7 @@ import './ui/zendrive.css';
 const webgl = () => { try { return !!document.createElement('canvas').getContext('webgl2'); } catch { return false; } };
 
 export default function ZenDrive() {
-  const canvas = useRef(null), root = useRef(null), game = useRef(null), sound = useRef(null), controls = useRef(null), dialog = useRef(null), navigate = useNavigate();
+  const canvas = useRef(null), root = useRef(null), game = useRef(null), sound = useRef(null), controls = useRef(null), invited = useRef(null), dialog = useRef(null), navigate = useNavigate();
   const [settings, setSettings] = useState(loadSettings), live = useRef(null); live.current ??= { ...settings }; // a copy: the performance test changes the engine's settings, and the screen must not follow
   const [screen, setScreen] = useState('loading'), [load, setLoad] = useState({ p: 0, text: 'Starting' }), [error, setError] = useState(null), [ready, setReady] = useState(null), [device, setDevice] = useState('keyboard'), [song, setSong] = useState(null), [test, setTest] = useState(null), [changing, setChanging] = useState(null), [racing, setRacing] = useState(false), [setup, setSetup] = useState(false);
 
@@ -60,7 +60,7 @@ export default function ZenDrive() {
           const mv = input.menu; if (inMenu() && (mv.x || mv.y || mv.ok || mv.back)) nav.pad(mv);
         }
       });
-      made.run(); setReady(made); setScreen('menu');
+      made.run(); setReady(made); setScreen('menu'); { const word = new URLSearchParams(location.search).get('race'); if (word) { const r = (await made.openRace()).fromWord(word); if (r && !gone) { if (r.vehicle !== live.current.vehicle && await made.setVehicle(r.vehicle)) { setSettings({ ...live.current }); saveSettings(live.current); } invited.current = r.plan; setSetup(true); } } } // somebody sent a race
     })().catch(failed);
     return () => { gone = true; commit(); clearInterval(timer); removeEventListener('pointerdown', unlock); removeEventListener('keydown', unlock); removeEventListener('keydown', press, true); removeEventListener('keyup', release, true); removeEventListener('pagehide', commit); document.removeEventListener('visibilitychange', hidden); game.current = null; engine?.dispose(); audio.dispose(); input.dispose(); if (import.meta.env.DEV) delete window.__ZD; };
   }, []);
@@ -79,7 +79,7 @@ export default function ZenDrive() {
     const g = game.current; if (!g || g.testing) return; dialog.current?.close(); setTest({ p: 0, words: 'Starting' }); let shown = 0;
     try { const r = await g.performanceTest((p, words) => { const now = performance.now(); if (now - shown > 200) { shown = now; setTest({ p, words }); } }, kind); setTest({ done: r }); } catch (e) { setTest(e.message === 'stopped' ? null : { failed: e.message }); }
   }, []);
-  const race = useCallback(async seed => { await sound.current?.unlock(); sound.current?.ignite(); game.current?.startRace(seed); }, []), leaveRace = useCallback(() => { game.current?.leaveRace(); }, []);
+  const race = useCallback(async plan => { await sound.current?.unlock(); sound.current?.ignite(); game.current?.startRace(plan); }, []), leaveRace = useCallback(() => { game.current?.leaveRace(); }, []);
   const photo = useCallback(() => { game.current.openPhoto(); }, []);
 
   if (error) return <main className="zd zd-fail"><h1>The road is closed</h1><p>{error}</p><div><button type="button" onClick={() => location.reload()}>Try again</button><button type="button" onClick={() => navigate('/games')}>Back to games</button></div></main>;
@@ -89,11 +89,11 @@ export default function ZenDrive() {
       {screen === 'loading' && <Loading {...load} />}
       {ready && <>
         <Hud game={ready} visible={screen === 'drive' && settings.hud} settings={settings} device={device} />
-        {screen === 'menu' && setup && <RaceSetup game={ready} onStart={race} onClose={() => setSetup(false)} />}
+        {screen === 'menu' && setup && <RaceSetup game={ready} invited={invited.current} onStart={race} onClose={() => setSetup(false)} />}
         {racing && <RaceHud game={ready} mph={settings.units === 'mph'} visible={screen === 'drive'} />}
-        {racing && screen === 'result' && <RaceResult game={ready} onAgain={() => race(ready.raceSeed)} onOther={() => race(newSeed())} onLeave={leaveRace} />}
+        {racing && screen === 'result' && <RaceResult game={ready} onAgain={() => race(ready.race.plan)} onOther={() => race({ ...ready.race.plan, seed: newSeed() })} onLeave={leaveRace} />}
         {screen === 'menu' && !setup && <MainMenu onRace={() => setSetup(true)} game={ready} settings={settings} odometer={readOdometer()} onDrive={drive} onChange={change} onSettings={() => dialog.current.showModal()} onLeave={() => navigate('/games')} onTick={() => sound.current?.tick()} />}
-        {screen === 'pause' && <PauseMenu racing={racing} onRestart={() => race(ready.raceSeed)} onQuitRace={leaveRace} game={ready} settings={settings} device={device} onResume={() => go('drive')} onPhoto={photo} onSettings={() => dialog.current.showModal()} onHome={home} onLeave={() => navigate('/games')} song={settings.tunes === 'songs' ? song : null} onNextSong={() => sound.current?.nextSong()} />}
+        {screen === 'pause' && <PauseMenu racing={racing} onRestart={() => race(ready.race.plan)} onQuitRace={leaveRace} game={ready} settings={settings} device={device} onResume={() => go('drive')} onPhoto={photo} onSettings={() => dialog.current.showModal()} onHome={home} onLeave={() => navigate('/games')} song={settings.tunes === 'songs' ? song : null} onNextSong={() => sound.current?.nextSong()} />}
         <NowPlaying song={settings.tunes === 'songs' && settings.music > 0.001 ? song : null} visible={(screen === 'drive' && settings.hud) || (screen === 'menu' && device !== 'touch')} device={device} onNext={() => sound.current?.nextSong()} />
         {screen === 'photo' && <PhotoMode game={ready} onShutter={() => sound.current?.shutter()} onExit={() => go(ready.photoFrom === 'pause' ? 'pause' : 'drive')} />}
         {screen === 'stop' && <Stop game={ready} device={device} onLeave={() => ready.leaveStop()} />}

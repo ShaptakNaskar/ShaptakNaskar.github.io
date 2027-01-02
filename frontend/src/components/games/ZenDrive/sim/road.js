@@ -17,6 +17,7 @@ export const CURVES = {
   easy: { bend: 0.6, radius: [240, 620], turn: 0.42 },
   normal: { bend: 0.78, radius: [105, 380], turn: 0.62 },
   windy: { bend: 0.95, radius: [58, 170], turn: 0.85 },
+  tight: { bend: 0.97, radius: [46, 112], turn: 0.95 }, // for races in slow cars only, which take all of the others flat out
 };
 
 export function createRoad({ seed = 1, curves = 'normal', layout = 'random', turns = [] } = {}) {

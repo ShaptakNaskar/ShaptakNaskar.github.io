@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { patch } from './shared.js';
 import { APPLY_LIGHTS, HEADLIGHTS, V_WORLD, V_WORLD_POST } from './ground.js';
-import { MUD, PAINTS, makeContact, makeGlass, makePaint, rollOver } from './carModel.js';
+import { MUD, paintOf, makeContact, makeGlass, makePaint, rollOver } from './carModel.js';
 import { damp } from '../sim/noise.js';
 import { HEAD } from './cameraRig.js';
 import { CABINS, createCabin } from './cabin.js';
@@ -33,7 +33,7 @@ export async function loadGarageModel(id, spec) {
     const rest = g.clone(); rest.setIndex(go); g.setIndex(stay); geometries.push(rest); plain = new THREE.Mesh(rest, M.trim); plain.name = 'body-trim-cabin'; plain.castShadow = plain.receiveShadow = true; body.add(plain); ownWheel = steer.children[0] ?? new THREE.Group(); cabin = createCabin(id, { body, steer, mount });
   }
   const contact = makeContact(spec.halfWidth * 2.65, spec.length * 1.2); root.add(contact); const lamp = { head: 0, tail: 0 }, target = new THREE.Color(), soiled = new THREE.Color(), clean = { rough: 0.3, metal: 0.3 }, eul = new THREE.Euler(0, 0, 0, 'YXZ'), glass = body.children.find(m => m.name === 'body-glass');
-  function setPaint(pid, instant) { const p = PAINTS.find(x => x.id === pid) ?? PAINTS[0]; target.setRGB(...p.a); clean.rough = p.rough; clean.metal = p.metal; if (instant) M.paint.color.copy(target); }
+  function setPaint(pid, instant) { const p = paintOf(pid); target.setRGB(...p.a); clean.rough = p.rough; clean.metal = p.metal; if (instant) M.paint.color.copy(target); }
   function update(car, dt, view) {
     const p = car.pose, m = car.motion; M.paint.color.lerp(soiled.copy(target).lerp(MUD, (car.grime ?? 0) * 0.62), 1 - Math.exp(-dt * 7)); M.paint.roughness = clean.rough + (0.85 - clean.rough) * (car.grime ?? 0); M.paint.metalness = clean.metal * (1 - (car.grime ?? 0)); root.position.set(view.x, view.y, view.z); root.quaternion.setFromEuler(eul.set(p.groundPitch, p.yaw, p.groundRoll)); rollOver(root, p, view); const sway = view.cockpit ? HEAD : 1; body.rotation.set((p.pitch + (p.joltPitch ?? 0)) * sway, 0, (p.roll + (p.joltRoll ?? 0)) * sway); body.position.y = (p.heave + (p.jolt ?? 0)) * sway;
     wheels.forEach((w, i) => { w.hub.position.y = w.y - 0.004 + car.wheels[i].travel; w.hub.rotation.y = i < 2 ? m.wheelAngle : 0; w.spin.rotation.x = car.wheels[i].spin; }); if (steer) steer.rotation.z = m.steer * 1.9;
