@@ -68,14 +68,14 @@ const slideOf = m => Math.abs(m.slip) * 57.3;
 
 test('the car is quick: launch, top speed and brakes', () => {
   const car = onPad(0); let hundred = 0; hold(car, 40, { throttle: 1 }, (m, t) => { if (!hundred && m.speed * 3.6 >= 100) hundred = t; });
-  assert.ok(hundred > 2.3 && hundred < 3.5, `0-100 in ${hundred}`); assert.ok(Math.abs(car.motion.speed * 3.6 - 255) < 6, `top ${car.motion.speed * 3.6}`);
-  const b = onPad(100), z = b.motion.z; hold(b, 5, { brake: 1 }, m => { if (m.speed < 0.3) b.done ??= m.z - z; }); assert.ok(b.done > 18 && b.done < 32, `100-0 in ${b.done}`);
+  assert.ok(hundred > 3.0 && hundred < 4.2, `0-100 in ${hundred}`); assert.ok(Math.abs(car.motion.speed * 3.6 - 255) < 6, `top ${car.motion.speed * 3.6}`);
+  const b = onPad(100), z = b.motion.z; hold(b, 6, { brake: 1 }, m => { if (m.speed < 0.3) b.done ??= m.z - z; }); assert.ok(b.done > 24 && b.done < 40, `100-0 in ${b.done}`);
 });
 
 test('steering answers at once at every speed, and lets go just as fast', () => {
   for (const kmh of [40, 80, 130, 180, 230]) for (const side of [1, -1]) {
     const car = onPad(kmh), rates = []; hold(car, 1.2, { throttle: 0.6, steer: side }, m => rates.push(-m.yawRate * side)); const steady = rates.at(-1), ninety = rates.findIndex(r => r > steady * 0.9) / 60;
-    assert.ok(steady * car.motion.speed / 9.81 > 1.5, `only ${steady * car.motion.speed / 9.81} g at ${kmh}`); assert.ok(ninety < 0.25, `slow turn-in ${ninety} at ${kmh}`); assert.ok(slideOf(car.motion) < 8, 'grip driving must not slide');
+    assert.ok(steady * car.motion.speed / 9.81 > 1.25, `only ${steady * car.motion.speed / 9.81} g at ${kmh}`); assert.ok(ninety < 0.25, `slow turn-in ${ninety} at ${kmh}`); assert.ok(slideOf(car.motion) < 8, 'grip driving must not slide');
     hold(car, 0.4, { throttle: 0.6 }); assert.ok(Math.abs(car.motion.yawRate) < steady * 0.12, `still turning after release at ${kmh}`);
   }
 });
@@ -779,7 +779,7 @@ test('the automatic is always in the right gear: down through the box under brak
 test('the handbrake stops the car properly, a little longer than the brakes, and both together shortest', () => {
   const stop = input => { const c = onPad(100), z = c.motion.z; let far = 0; hold(c, 6, input, m => { if (m.speed < 0.4 && !far) far = m.z - z; }); return far; };
   const foot = stop({ brake: 1 }), hand = stop({ handbrake: true }), both = stop({ brake: 1, handbrake: true });
-  assert.ok(foot > 20 && foot < 28, `foot ${foot}`); assert.ok(hand > foot * 1.1 && hand < foot * 1.3, `hand ${hand}, foot ${foot}`); assert.ok(both < foot && both > foot * 0.8, `both ${both}`);
+  assert.ok(foot > 24 && foot < 36, `foot ${foot}`); assert.ok(hand > foot * 1.1 && hand < foot * 1.3, `hand ${hand}, foot ${foot}`); assert.ok(both < foot && both > foot * 0.8, `both ${both}`);
 });
 
 test('full opposite lock on the gas swings a drift to the other side in under a second, again and again; less lock still ends it', () => {
